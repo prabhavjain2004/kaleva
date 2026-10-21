@@ -1,0 +1,342 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens (UX_0.6.1). Three layers:
+ *   1. primitive: raw values            --teal-600
+ *   2. semantic:  purpose names         --color-primary
+ *   3. component: per-component names   --button-bg
+ * Components use only semantic or component tokens. A raw hex value in a component is a defect.
+ * Hex values live in this file and nowhere else.
+ */
+
+/* ---------- 1. Primitive ---------- */
+:root {
+  --ink-900: #12161c;
+  --white: #ffffff;
+  --slate-50: #f4f6f8;
+  --slate-100: #e9ecf0;
+  --slate-200: #d5dae1;
+  --slate-400: #8c97a7;
+  --slate-500: #667085;
+  --slate-600: #4b5565;
+  --slate-700: #353d4b;
+  --teal-50: #e7f4f6;
+  --teal-500: #1b8a9b;
+  --teal-600: #0f6e7d;
+  --teal-700: #0b5866;
+  --turmeric-400: #f2b33d;
+  --turmeric-500: #e8a317;
+  --green-600: #187a41;
+  --amber-600: #9c5a00;
+  --red-600: #c62828;
+  --blue-600: #2761cc;
+
+  /* dark surfaces (UX_0.6.2) */
+  --night-950: #0e1217;
+  --night-900: #171c23;
+  --night-700: #2a323d;
+  --fog-100: #e8ecf1;
+  --fog-400: #a5afbd;
+  --teal-300: #5cc2d0;
+  --green-400: #4cc07d;
+  --amber-400: #f0a53a;
+  --red-400: #ff7a72;
+  --blue-400: #6ea0ff;
+
+  /* restaurant accent choices (UX_0.6.5): owners pick from this list */
+  --accent-chilli: #b3261e;
+  --accent-saffron: #b45a0a;
+  --accent-basil: #2e7d32;
+  --accent-teal: #0f6e7d;
+  --accent-plum: #7b2d6e;
+  --accent-indigo: #3949ab;
+  --accent-charcoal: #262b33;
+  --accent-rose: #c2185b;
+}
+
+/* ---------- 2. Semantic (light, the default) ---------- */
+@theme static {
+  --color-bg: var(--slate-50);
+  --color-surface: var(--white);
+  --color-surface-sunken: var(--slate-100);
+  --color-text: var(--ink-900);
+  --color-text-muted: var(--slate-600);
+  --color-border: var(--slate-200);
+  --color-border-strong: var(--slate-400);
+  --color-primary: var(--teal-600);
+  --color-primary-hover: var(--teal-700);
+  --color-primary-soft: var(--teal-50);
+  --color-on-primary: var(--white);
+  --color-accent: var(--turmeric-500);
+  --color-on-accent: var(--ink-900);
+  --color-focus: var(--teal-500);
+  --color-overlay: rgb(18 22 28 / 0.5);
+
+  --color-success: var(--green-600);
+  --color-warning: var(--amber-600);
+  --color-danger: var(--red-600);
+  --color-info: var(--blue-600);
+  --color-on-status: var(--white);
+
+  /* order and ticket states (UX_0.6.2, UX_0.6.7) */
+  --color-state-queued: var(--slate-500);
+  --color-state-accepted: var(--blue-600);
+  --color-state-preparing: var(--amber-600);
+  --color-state-ready: var(--green-600);
+  --color-state-late: var(--red-600);
+
+  /* restaurant theme variables: public pages override these on their root (UX_0.6.5) */
+  --color-restaurant-accent: var(--accent-teal);
+  --color-restaurant-on-accent: var(--white);
+
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --font-display: var(--font-bricolage), var(--font-plex-sans), ui-sans-serif, sans-serif;
+  --font-restaurant-heading: var(--font-plex-sans), ui-sans-serif, sans-serif;
+  --font-restaurant-body: var(--font-plex-sans), ui-sans-serif, sans-serif;
+
+  /* type scale (UX_0.6.3): 12 14 16 18 20 24 30 36 48 64 */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 1.875rem;
+  --text-4xl: 2.25rem;
+  --text-5xl: 3rem;
+  --text-6xl: 4rem;
+
+  /* shape (UX_0.6.4): hierarchy matters, not everything has the same radius */
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-sheet: 16px;
+
+  /* elevation: borders do most of the work. Two shadow levels, floating layers only. */
+  --shadow-float: 0 4px 16px -4px rgb(18 22 28 / 0.18), 0 1px 3px rgb(18 22 28 / 0.1);
+  --shadow-overlay: 0 16px 48px -8px rgb(18 22 28 / 0.28), 0 4px 12px rgb(18 22 28 / 0.12);
+
+  /* motion */
+  --ease-out-soft: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-in-soft: cubic-bezier(0.5, 0, 0.9, 0.4);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-sheet: 320ms;
+}
+
+/* ---------- 2b. Semantic (dark) ---------- */
+[data-theme="dark"] {
+  --color-bg: var(--night-950);
+  --color-surface: var(--night-900);
+  --color-surface-sunken: var(--night-950);
+  --color-text: var(--fog-100);
+  --color-text-muted: var(--fog-400);
+  --color-border: var(--night-700);
+  --color-border-strong: var(--slate-500);
+  --color-primary: var(--teal-300);
+  --color-primary-hover: var(--teal-500);
+  --color-primary-soft: var(--night-700);
+  --color-on-primary: var(--ink-900);
+  --color-focus: var(--teal-300);
+  --color-success: var(--green-400);
+  --color-warning: var(--amber-400);
+  --color-danger: var(--red-400);
+  --color-info: var(--blue-400);
+  --color-on-status: var(--ink-900);
+  --color-state-queued: var(--fog-400);
+  --color-state-accepted: var(--blue-400);
+  --color-state-preparing: var(--amber-400);
+  --color-state-ready: var(--green-400);
+  --color-state-late: var(--red-400);
+  --shadow-float: 0 4px 16px -4px rgb(0 0 0 / 0.6), 0 1px 3px rgb(0 0 0 / 0.5);
+  --shadow-overlay: 0 16px 48px -8px rgb(0 0 0 / 0.7), 0 4px 12px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+
+/* No explicit choice yet: follow the device. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --color-bg: var(--night-950);
+    --color-surface: var(--night-900);
+    --color-surface-sunken: var(--night-950);
+    --color-text: var(--fog-100);
+    --color-text-muted: var(--fog-400);
+    --color-border: var(--night-700);
+    --color-border-strong: var(--slate-500);
+    --color-primary: var(--teal-300);
+    --color-primary-hover: var(--teal-500);
+    --color-primary-soft: var(--night-700);
+    --color-on-primary: var(--ink-900);
+    --color-focus: var(--teal-300);
+    --color-success: var(--green-400);
+    --color-warning: var(--amber-400);
+    --color-danger: var(--red-400);
+    --color-info: var(--blue-400);
+    --color-on-status: var(--ink-900);
+    --color-state-queued: var(--fog-400);
+    --color-state-accepted: var(--blue-400);
+    --color-state-preparing: var(--amber-400);
+    --color-state-ready: var(--green-400);
+    --color-state-late: var(--red-400);
+    --shadow-float: 0 4px 16px -4px rgb(0 0 0 / 0.6), 0 1px 3px rgb(0 0 0 / 0.5);
+    --shadow-overlay: 0 16px 48px -8px rgb(0 0 0 / 0.7), 0 4px 12px rgb(0 0 0 / 0.5);
+    color-scheme: dark;
+  }
+}
+
+/* ---------- 3. Component tokens ---------- */
+:root {
+  --button-radius: var(--radius-control);
+  --button-height: 2.5rem;
+  --button-height-touch: 3rem;
+  --input-radius: var(--radius-control);
+  --input-height: 2.75rem;
+  --card-radius: var(--radius-card);
+  --sheet-radius: var(--radius-sheet);
+  --chip-radius: 9999px;
+  --target-min: 2.75rem; /* 44px */
+  --target-touch: 3rem; /* 48px: customer ordering and kitchen screens */
+  --ticket-notch: 7px;
+}
+
+/* ---------- Base ---------- */
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  /* Money and numbers use tabular figures so columns line up (UX_0.6.3). */
+  .tabular,
+  .money {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+  }
+}
+
+/* ---------- Ticket slip (UX_0.1.2): built once, used for orders and receipts only ---------- */
+.ticket-slip {
+  --notch: var(--ticket-notch);
+  background: var(--color-surface);
+  /* The notched top edge is a CSS mask, not an image. */
+  -webkit-mask:
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% 0 /
+      calc(var(--notch) * 2) var(--notch) repeat-x,
+    linear-gradient(#000 0 0) 0 var(--notch) / 100% calc(100% - var(--notch)) no-repeat;
+  mask:
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% 0 /
+      calc(var(--notch) * 2) var(--notch) repeat-x,
+    linear-gradient(#000 0 0) 0 var(--notch) / 100% calc(100% - var(--notch)) no-repeat;
+}
+.ticket-slip-frame {
+  filter: drop-shadow(0 0 0.5px var(--color-border-strong))
+    drop-shadow(0 1px 1px rgb(18 22 28 / 0.08));
+}
+
+/* ---------- Motion ---------- */
+@keyframes kaleva-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes kaleva-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes kaleva-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes kaleva-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@utility animate-fade-in {
+  animation: kaleva-fade-in var(--duration-base) var(--ease-out-soft) both;
+}
+@utility animate-pop {
+  animation: kaleva-pop var(--duration-base) var(--ease-out-soft) both;
+}
+@utility animate-sheet-up {
+  animation: kaleva-sheet-up var(--duration-sheet) var(--ease-out-soft) both;
+}
+@utility animate-skeleton {
+  animation: kaleva-pulse 1.6s ease-in-out infinite;
+}
+
+/* Reduced motion: movement becomes a quick fade (UX_0.6.4, UX_0.6.9). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-sheet-up,
+  .animate-pop {
+    animation: kaleva-fade-in var(--duration-fast) linear both !important;
+  }
+}
+
+/* Safe areas on phones with notches (UX_0.6.10). */
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 0.75rem);
+}
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+/* Visually hidden but available to screen readers. */
+.sr-only-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

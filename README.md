@@ -2,7 +2,29 @@
 
 Kaleva is a multi-tenant restaurant operating platform by NexGen FC. Guests find a restaurant's page or scan a table QR code, browse the menu for free and order from their phones. Orders reach the kitchen, the service team and the cashier, and owners see how the business is doing. One platform serves independent restaurants and chains, with strict isolation between them.
 
-**Status:** planning is complete and written down. The application code has not been started. The first task is Phase 0 in [docs/progress.md](./docs/progress.md).
+**Status:** under construction, phase by phase. Progress is tracked in [docs/progress.md](./docs/progress.md).
+
+## Run it locally
+
+Requirements: Node 24 (see `.nvmrc`) and pnpm (`corepack enable`). A Neon database connection goes in `.env` as `NEON_DB` (see `.env.example` for every variable name). There is no Docker and no local database.
+
+```bash
+pnpm install
+pnpm db:setup        # once: creates the roles and the application schema, writes generated passwords to .env.local
+pnpm db:migrate      # applies the committed migrations
+pnpm dev             # http://localhost:3000   (component gallery at /dev/ui)
+```
+
+| Command | What it does |
+|---|---|
+| `pnpm lint`, `pnpm typecheck` | Static checks |
+| `pnpm test:unit` | Fast tests, no database |
+| `pnpm test:integration`, `pnpm test:isolation` | Tests on Neon. Each test file creates its own uniquely named schema, applies the migrations, and drops only that schema |
+| `pnpm build && pnpm e2e` | Playwright journeys against a production build |
+| `pnpm db:generate` | Generate a migration after changing a `schema.ts` |
+| `pnpm db:verify` | Fail if the schema in code and the committed migrations differ |
+
+Structure: `src/app` (routes, thin), `src/modules/<name>` (domain modules, imported only through `index.ts`), `src/components` (`ui` for shadcn-style primitives, `shared` for Kaleva components), `src/lib` (db, errors, money, time, env, logging), `drizzle` (generated migrations), `tests` (integration, isolation, e2e). Deployment and GitHub setup: [docs/deployment.md](./docs/deployment.md).
 
 ## Where to start
 

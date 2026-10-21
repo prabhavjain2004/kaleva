@@ -122,3 +122,24 @@ Nothing here is planned.
 - `docs/onboarding-ux.md` is the detailed onboarding flow. `PRD_2.1` and `UX_2.1` summarise it.
 - Topic numbers (`P.T`) are the same in the PRD, tech approach, HLD, UX docs and `progress.md`. If a topic is added, add it to all sets and keep numbers aligned. Skip a number in a set that has nothing to say about it.
 - Status words in the docs: `[Decided]`, `[Proposed]`, `[Future scope]`, `[Open]`.
+
+---
+
+## Autonomous decisions
+
+Choices made during the autonomous build, with the reason. Each is easy to reverse unless noted. The final list is repeated in the Handover section.
+
+| # | Phase | Decision | Reason |
+|---|---|---|---|
+| A1 | 0 | Next.js 16 (current), React 19, TypeScript 6, Tailwind 4, Zod 4, Vitest 5, Drizzle 0.45 with drizzle-kit 0.31, pnpm 12. All pinned exactly. The `middleware` file is called `proxy.ts` in Next 16. | These were the current releases. Next 16 ships its own docs in `node_modules/next/dist/docs`. |
+| A2 | 0 | The `cacheComponents` mode is **off**. Pages use the previous model (`force-dynamic`, `unstable_cache` with tags, `revalidateTag`). | The docs describe tags and revalidation (`Tech_3.2.4`, `Tech_4.1.3`). The previous model is simpler to reason about and matches them. |
+| A3 | 0 | The application schema is named `kaleva`, not `public`. The runtime and owner roles have it as their default `search_path`. | The Neon database is shared. A named schema keeps Kaleva's tables apart from anything else and lets tests use their own schemas. |
+| A4 | 0 | The Neon connection in `.env` is a single variable, `NEON_DB` (the pooled URL of the project role). The direct URL is derived by removing `-pooler`. The runtime and owner URLs are derived from it with the generated role passwords in `.env.local`. The project role is used only to create roles and schemas. | Matches the variables actually present. `env.ts` and `.env.example` accept explicit `DATABASE_URL` and `DATABASE_URL_UNPOOLED` for Vercel. |
+| A5 | 0 | Test isolation is **one schema per test file** (a superset of per run and per worker). The helper creates `kt_<time>_<random>`, applies all migrations as one multi-statement query as `kaleva_owner`, and drops only that schema. `pnpm db:clean-test-schemas` removes leftovers older than two hours, matching the prefix only. | Safe on a shared database. One round trip per migration set keeps it fast on a remote database. |
+| A6 | 0 | Row-level security uses the settings `app.org_id` and `app.branch_ids` (a comma list or `*`), read with `current_setting(..., true)`. A missing setting yields no rows. The table owner is not forced through RLS (no `FORCE ROW LEVEL SECURITY`), so fixtures can be arranged as `kaleva_owner`. | Fail closed for the runtime role. Tests that prove RLS always run as `kaleva_app`. |
+| A7 | 0 | `idempotency_records` is an infrastructure table without `organization_id`. The tenant is carried in the scope string. `outbox_events` has `organization_id` and gets RLS in Phase 1. | The idempotency key must work for public, unauthenticated requests (orders from a table QR). |
+| A8 | 0 | Contrast checks changed four colours so every text pair reaches 4.5:1 as `UX_0.6.2` requires: Green 600 `#187A41`, Amber 600 `#9C5A00`, Blue 600 `#2761CC`, and the Saffron accent `#B45A0A`. `docs/ui-ux/phase-0-foundation.md` was updated. | The original values measured 4.1 to 4.2 against white. A test now guards every pair. |
+| A9 | 0 | The `/dev/ui` gallery is open in development and on Vercel previews, closed when `VERCEL_ENV=production`, and closed on a plain local production build unless `ENABLE_DEV_UI=1`. | Satisfies "404 in production" while still allowing the Playwright run against a local production build. |
+| A10 | 0 | Veg, non-veg and egg marks use a square outline with a circle (veg, egg) or triangle (non-veg), coloured by status tokens. | Unreviewed: confirm the current official marks and colours before release (see Risks). |
+| A11 | 0 | Sentry is wired but only starts when `SENTRY_DSN` is set. Source-map upload is not configured. | No account yet. Needs a human (H.4). Unverified without a DSN. |
+| A12 | 0 | The CI workflow uses a temporary Neon branch only when `NEON_API_KEY` exists. Otherwise it uses per-run schemas. The branch steps are untested. | No API key available (H-list). |

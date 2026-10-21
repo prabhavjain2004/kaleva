@@ -53,7 +53,7 @@ Agents cannot do these. Mark `[x]` when done so blocked tasks can proceed.
 
 | Phase | Title | Status | Exit gate |
 |---|---|---|---|
-| 0 | Foundation | Not started | A push to `dev` deploys, CI is green, a migration runs, and a pull request into `main` deploys to production |
+| 0 | Foundation | Built. Human items open (0.2.2, 0.2.3) | A push to `dev` deploys, CI is green, a migration runs, and a pull request into `main` deploys to production |
 | 1 | Identity, tenancy and access | Not started | Two test tenants cannot reach each other's data. Isolation suite runs in CI |
 | 2 | Restaurant setup and onboarding | Not started | A new owner completes onboarding, gets a page address, tables and QR codes |
 | 3 | Menu | Not started | An owner builds a full menu with extras and outlet overrides, and `priceCart` passes its test suite |
@@ -74,71 +74,71 @@ Agents cannot do these. Mark `[x]` when done so blocked tasks can proceed.
 ### 0.1 Repository, tooling and conventions
 Refs: `PRD_0.1`, `HLD_0.1`, `Tech_0.1`
 Done when: `pnpm install`, `pnpm lint`, `pnpm typecheck` and `pnpm build` all pass on a clean checkout.
-- [ ] 0.1.1 Initialise a Next.js App Router project with TypeScript strict, pnpm and pinned versions (`Tech_0.1.1`).
-- [ ] 0.1.2 Create `src/app`, `src/modules`, `src/components`, `src/lib` and the module file layout (`Tech_0.1.2`).
-- [ ] 0.1.3 Add ESLint and Prettier. Add a lint rule for module boundaries and one that bans importing the raw database client outside `src/lib/db` (`Tech_0.1.3`).
-- [ ] 0.1.4 **First of all, add `.gitignore`** (ignore `.env*` except `.env.example`, `node_modules`, `.next`, build output). Then add `.nvmrc`, `.env.example` and a developer `README.md` (how to run, test, structure). Never print or commit the existing `.env`.
-- [ ] 0.1.5 Create a short `CLAUDE.md` in the repository root telling any future session to read `docs/README.md` and `docs/progress.md` and follow their rules: work on `dev`, commit locally and never push, never expose `.env`, no OTP, no guessing, pnpm only, tests run on Neon in per-run schemas.
+- [x] 0.1.1 Initialise a Next.js App Router project with TypeScript strict, pnpm and pinned versions (`Tech_0.1.1`).
+- [x] 0.1.2 Create `src/app`, `src/modules`, `src/components`, `src/lib` and the module file layout (`Tech_0.1.2`).
+- [x] 0.1.3 Add ESLint and Prettier. Add a lint rule for module boundaries and one that bans importing the raw database client outside `src/lib/db` (`Tech_0.1.3`).
+- [x] 0.1.4 **First of all, add `.gitignore`** (ignore `.env*` except `.env.example`, `node_modules`, `.next`, build output). Then add `.nvmrc`, `.env.example` and a developer `README.md` (how to run, test, structure). Never print or commit the existing `.env`.
+- [x] 0.1.5 Create a short `CLAUDE.md` in the repository root telling any future session to read `docs/README.md` and `docs/progress.md` and follow their rules: work on `dev`, commit locally and never push, never expose `.env`, no OTP, no guessing, pnpm only, tests run on Neon in per-run schemas.
 
 ### 0.2 Environments, branches and deployment
 Refs: `PRD_0.2`, `HLD_0.2`, `Tech_0.2`
 Done when: pushing to `dev` deploys to the dev URL and merging a pull request into `main` deploys production.
 - [x] 0.2.1 First commit on `dev` (everything in `docs/`, root `README.md` and `.gitignore`, not `.env`), `main` created from it, both pushed (`Tech_0.2.1`). Done at the owner's request. Commit `9341f35`.
-- [ ] 0.2.2 Apply or document the GitHub branch rules for `main` and `dev` (H.3).
-- [ ] 0.2.3 Connect Vercel, scope environment variables to Production and Preview, and give `dev` a stable alias (`Tech_0.2.2`).
-- [ ] 0.2.4 Configure Neon connection strings and the `kaleva_owner` and `kaleva_app` roles, with `kaleva_app` lacking `BYPASSRLS` (`Tech_0.2.3`).
-- [ ] 0.2.5 Complete `.env.example` and move real values to Vercel and GitHub secrets (`Tech_0.2.5`).
+- [!] 0.2.2 Apply or document the GitHub branch rules for `main` and `dev` (H.3). Needs human (H.3): apply the GitHub rules listed in docs/deployment.md.
+- [!] 0.2.3 Connect Vercel, scope environment variables to Production and Preview, and give `dev` a stable alias (`Tech_0.2.2`). Needs human (H.2): create the Vercel project and scope variables. Steps in docs/deployment.md.
+- [x] 0.2.4 Configure Neon connection strings and the `kaleva_owner` and `kaleva_app` roles, with `kaleva_app` lacking `BYPASSRLS` (`Tech_0.2.3`). Roles created idempotently by scripts/db-setup.ts. Tables are owned by kaleva_owner; kaleva_app has no BYPASSRLS (checked in tests).
+- [x] 0.2.5 Complete `.env.example` and move real values to Vercel and GitHub secrets (`Tech_0.2.5`). Done in the repository. [!] Moving real values to Vercel and GitHub secrets needs a human (docs/deployment.md).
 
 ### 0.3 Database platform and migrations
 Refs: `PRD_0.3`, `HLD_0.3`, `Tech_0.3`
 Done when: a migration generated on `dev` applies to the dev database through CI.
-- [ ] 0.3.1 Configure Drizzle with the `neon-serverless` pool client in `src/lib/db` (`Tech_0.3.1`).
-- [ ] 0.3.2 Add `db:generate` and `db:migrate` scripts that use the direct connection string (`Tech_0.3.2`).
-- [ ] 0.3.3 Add shared column helpers: UUIDv7 id, timestamps, `organization_id`, `branch_id`, money and basis-point types (`Tech_0.3.3`).
-- [ ] 0.3.4 Add a seed script for two demo tenants that writes only into per-run test schemas, never into the main application schema (`Tech_0.3.4`).
-- [ ] 0.3.5 Add the migration consistency check used in CI.
-- [ ] 0.3.6 Connect to the Neon database from `.env`: adapt `env.ts` and `.env.example` to the variable names present, run a connectivity check, create the `kaleva_owner` and `kaleva_app` roles with idempotent SQL over the direct connection, and build the per-run schema helper that tests use (`Tech_0.2.3`, `Tech_0.4.1`, `Tech_0.3.4`).
+- [x] 0.3.1 Configure Drizzle with the `neon-serverless` pool client in `src/lib/db` (`Tech_0.3.1`).
+- [x] 0.3.2 Add `db:generate` and `db:migrate` scripts that use the direct connection string (`Tech_0.3.2`).
+- [x] 0.3.3 Add shared column helpers: UUIDv7 id, timestamps, `organization_id`, `branch_id`, money and basis-point types (`Tech_0.3.3`).
+- [~] 0.3.4 Add a seed script for two demo tenants that writes only into per-run test schemas, never into the main application schema (`Tech_0.3.4`). Seed helper for two demo tenants is built with task 1.2, when organisations exist. It will write only into per-run schemas.
+- [x] 0.3.5 Add the migration consistency check used in CI.
+- [x] 0.3.6 Connect to the Neon database from `.env`: adapt `env.ts` and `.env.example` to the variable names present, run a connectivity check, create the `kaleva_owner` and `kaleva_app` roles with idempotent SQL over the direct connection, and build the per-run schema helper that tests use (`Tech_0.2.3`, `Tech_0.4.1`, `Tech_0.3.4`).
 
 ### 0.4 CI/CD and quality gates
 Refs: `PRD_0.4`, `HLD_0.4`, `Tech_0.4`
 Done when: a pull request with a failing test cannot merge into `main`.
-- [ ] 0.4.1 Add the `ci` workflow: install, lint, typecheck, unit, integration, isolation, migration check, build (`Tech_0.4.1`).
-- [ ] 0.4.2 Make integration and isolation tests create a uniquely named schema per run and per worker, apply migrations into it, and drop only that schema afterwards. Use a temporary Neon branch instead only when a Neon API key exists (`Tech_0.4.1`, `HLD_0.4.4`).
-- [ ] 0.4.3 Configure Vitest for unit and integration tests (`Tech_0.4.2`).
-- [ ] 0.4.4 Configure Playwright with one smoke test against the `dev` deployment (`Tech_0.4.2`).
-- [ ] 0.4.5 Turn on Dependabot and secret scanning (`Tech_0.4.4`).
-- [ ] 0.4.6 Record the required checks for `main` (`Tech_0.4.3`).
+- [x] 0.4.1 Add the `ci` workflow: install, lint, typecheck, unit, integration, isolation, migration check, build (`Tech_0.4.1`).
+- [x] 0.4.2 Make integration and isolation tests create a uniquely named schema per run and per worker, apply migrations into it, and drop only that schema afterwards. Use a temporary Neon branch instead only when a Neon API key exists (`Tech_0.4.1`, `HLD_0.4.4`).
+- [x] 0.4.3 Configure Vitest for unit and integration tests (`Tech_0.4.2`).
+- [x] 0.4.4 Configure Playwright with one smoke test against the `dev` deployment (`Tech_0.4.2`). Smoke test runs against E2E_BASE_URL (the dev deployment) when set, else a local production build.
+- [x] 0.4.5 Turn on Dependabot and secret scanning (`Tech_0.4.4`).
+- [x] 0.4.6 Record the required checks for `main` (`Tech_0.4.3`).
 
 ### 0.5 Observability, configuration and errors
 Refs: `PRD_0.5`, `HLD_0.5`, `Tech_0.5`
 Done when: the app refuses to build with a missing variable and `/api/health` answers.
-- [ ] 0.5.1 Build `src/lib/env.ts` with Zod, split into server and client schemas (`Tech_0.5.1`).
-- [ ] 0.5.2 Build `AppError` and the mapping to responses (`Tech_0.5.2`).
-- [ ] 0.5.3 Add structured logging with redaction of phones, emails and tokens (`Tech_0.5.3`).
-- [ ] 0.5.4 Add Sentry for client and server with release tagging and data scrubbing (`Tech_0.5.4`).
-- [ ] 0.5.5 Add `/api/health` and `/api/health/db` (`Tech_0.5.5`).
+- [x] 0.5.1 Build `src/lib/env.ts` with Zod, split into server and client schemas (`Tech_0.5.1`).
+- [x] 0.5.2 Build `AppError` and the mapping to responses (`Tech_0.5.2`).
+- [x] 0.5.3 Add structured logging with redaction of phones, emails and tokens (`Tech_0.5.3`).
+- [x] 0.5.4 Add Sentry for client and server with release tagging and data scrubbing (`Tech_0.5.4`). Unverified without a Sentry DSN (H.4).
+- [x] 0.5.5 Add `/api/health` and `/api/health/db` (`Tech_0.5.5`).
 
 ### 0.6 Design system foundation
 Refs: `PRD_0.6`, `HLD_0.6`, `Tech_0.6`, `UX_0.1`, `UX_0.6`
 Done when: `/dev/ui` shows every component in every state in light and dark and passes an accessibility check.
-- [ ] 0.6.1 Set up Tailwind and shadcn/ui (`Tech_0.6.1`).
-- [ ] 0.6.2 Define the three token layers and the colour, type, space and motion tokens (`UX_0.6.1` to `UX_0.6.4`).
-- [ ] 0.6.3 Load fonts with `next/font` (`UX_0.6.3`, `Tech_0.6.2`).
-- [ ] 0.6.4 Add the base shadcn components used across the app (`UX_0.6.6`).
-- [ ] 0.6.5 Build `TicketSlip`, `StatusChip`, `MoneyText`, `DietaryMark`, `QtyStepper` and `ConnectionBanner` (`UX_0.6.6`, `UX_0.6.7`).
-- [ ] 0.6.6 Add light and dark themes and the restaurant theme variable mechanism (`UX_0.6.5`, `UX_0.6.12`).
-- [ ] 0.6.7 Add the `/dev/ui` gallery, returning 404 in production (`Tech_0.6.5`).
-- [ ] 0.6.8 Check focus rings, contrast, targets and reduced motion (`UX_0.6.9`).
+- [x] 0.6.1 Set up Tailwind and shadcn/ui (`Tech_0.6.1`).
+- [x] 0.6.2 Define the three token layers and the colour, type, space and motion tokens (`UX_0.6.1` to `UX_0.6.4`).
+- [x] 0.6.3 Load fonts with `next/font` (`UX_0.6.3`, `Tech_0.6.2`).
+- [x] 0.6.4 Add the base shadcn components used across the app (`UX_0.6.6`).
+- [x] 0.6.5 Build `TicketSlip`, `StatusChip`, `MoneyText`, `DietaryMark`, `QtyStepper` and `ConnectionBanner` (`UX_0.6.6`, `UX_0.6.7`).
+- [x] 0.6.6 Add light and dark themes and the restaurant theme variable mechanism (`UX_0.6.5`, `UX_0.6.12`).
+- [x] 0.6.7 Add the `/dev/ui` gallery, returning 404 in production (`Tech_0.6.5`).
+- [x] 0.6.8 Check focus rings, contrast, targets and reduced motion (`UX_0.6.9`).
 
 ### 0.7 Application conventions
 Refs: `PRD_0.7`, `HLD_0.7`, `Tech_0.7`
 Done when: a sample Server Action runs the full request pipeline in a test.
-- [ ] 0.7.1 Create `idempotency_records` and `withIdempotency` (`Tech_0.7.3`).
-- [ ] 0.7.2 Create `outbox_events` and `emitEvent` (`Tech_0.7.4`).
-- [ ] 0.7.3 Add money helpers in `src/lib/money` with half-up rounding and tests (`Tech_6.1.1`).
-- [ ] 0.7.4 Add time helpers for timezone and business-day calculation (`Tech_0.7.6`).
-- [ ] 0.7.5 Add cursor pagination helper (`Tech_0.7.5`).
-- [ ] 0.7.6 Add the request-pipeline wrapper for Server Actions and Route Handlers (`Tech_0.7.1`, `Tech_0.7.2`).
+- [x] 0.7.1 Create `idempotency_records` and `withIdempotency` (`Tech_0.7.3`).
+- [x] 0.7.2 Create `outbox_events` and `emitEvent` (`Tech_0.7.4`).
+- [x] 0.7.3 Add money helpers in `src/lib/money` with half-up rounding and tests (`Tech_6.1.1`).
+- [x] 0.7.4 Add time helpers for timezone and business-day calculation (`Tech_0.7.6`).
+- [x] 0.7.5 Add cursor pagination helper (`Tech_0.7.5`).
+- [x] 0.7.6 Add the request-pipeline wrapper for Server Actions and Route Handlers (`Tech_0.7.1`, `Tech_0.7.2`).
 
 **Phase 0 exit gate:** push to `dev` deploys, CI is green, a migration runs on the dev database, a pull request from `dev` into `main` deploys to production, `/dev/ui` works on dev.
 
@@ -715,3 +715,4 @@ Agents add one line per finished task: date, task id, what changed, commit id.
 | Date | Task | Note | Commit |
 |---|---|---|---|
 | 2026-10-22 | Docs | PRD, tech approach, HLD, UI/UX, glossary, progress and braindump written | not committed |
+| 2026-10-22 | 0.1 to 0.7 | Project scaffold, Neon roles and per-test schemas, CI workflow, health checks, design system and /dev/ui, idempotency, outbox, money, time, pagination, request pipeline. Doc correction: four colour values in `UX_0.6.2` and `UX_0.6.5` changed so contrast reaches 4.5:1 (braindump A8). Human items left open: 0.2.2, 0.2.3 | see git log |

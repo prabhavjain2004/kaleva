@@ -1,0 +1,129 @@
+import { z } from "zod";
+
+/**
+ * Environment validation (Tech_0.5.1). Server and client schemas are split. The build
+ * fails when a required variable is missing or malformed. Third-party services are all
+ * optional: when a key is absent a local stand-in is used (see src/lib/providers).
+ *
+ * Real values live in `.env` / `.env.local` locally and in Vercel and GitHub secrets
+ * elsewhere. Nothing in this file prints a value.
+ */
+
+const optionalString = z
+  .string()
+  .optional()
+  .transform((v) => (v && v.trim() !== "" ? v : undefined));
+
+const serverSchema = z
+  .object({
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    APP_URL: z.url().default("http://localhost:3000"),
+    LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).optional(),
+
+    // Database (Tech_0.2.3). NEON_DB is the project's pooled connection string.
+    NEON_DB: optionalString,
+    DATABASE_URL: optionalString,
+    DATABASE_URL_UNPOOLED: optionalString,
+    KALEVA_APP_PASSWORD: optionalString,
+    KALEVA_OWNER_PASSWORD: optionalString,
+    DB_SCHEMA: z
+      .string()
+      .regex(/^[a-z_][a-z0-9_]{0,62}$/)
+      .default("kaleva"),
+
+    // Secrets generated locally into .env.local (phase 1 onwards)
+    AUTH_SECRET: optionalString,
+    DATA_ENCRYPTION_KEY: optionalString,
+    QR_PEPPER: optionalString,
+
+    // Optional third-party services. Absent means the local stand-in is used.
+    RESEND_API_KEY: optionalString,
+    EMAIL_FROM: optionalString,
+    UPSTASH_REDIS_REST_URL: optionalString,
+    UPSTASH_REDIS_REST_TOKEN: optionalString,
+    ABLY_API_KEY: optionalString,
+    INNGEST_EVENT_KEY: optionalString,
+    INNGEST_SIGNING_KEY: optionalString,
+    BLOB_READ_WRITE_TOKEN: optionalString,
+    SENTRY_DSN: optionalString,
+    SENTRY_AUTH_TOKEN: optionalString,
+    RAZORPAY_KEY_ID: optionalString,
+    RAZORPAY_KEY_SECRET: optionalString,
+    PHONE_VERIFIER: z.enum(["none", "dev"]).default("none"),
+    CRON_SECRET: optionalString,
+  })
+  .superRefine((env, ctx) => {
+    if (!env.DATABASE_URL && !env.NEON_DB) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["NEON_DB"],
+        message: "Set NEON_DB (the Neon connection string) or DATABASE_URL.",
+      });
+    }
+    if (!env.DATABASE_URL && env.NEON_DB && !env.KALEVA_APP_PASSWORD) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["KALEVA_APP_PASSWORD"],
+        message:
+          "Missing. Run `pnpm db:setup` to create the database roles and store their passwords in .env.local.",
+      });
+    }
+    if (env.NODE_ENV === "production" && env.PHONE_VERIFIER === "dev") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["PHONE_VERIFIER"],
+        message: "The dev phone verifier must never run in production.",
+      });
+    }
+  });
+
+const clientSchema = z.object({
+  NEXT_PUBLIC_APP_URL: z.url().default("http://localhost:3000"),
+  NEXT_PUBLIC_ENVIRONMENT: z.enum(["development", "preview", "production"]).default("development"),
+  NEXT_PUBLIC_SENTRY_DSN: optionalString,
+});
+
+export type ServerEnv = z.infer<typeof serverSchema>;
+export type ClientEnv = z.infer<typeof clientSchema>;
+
+function format(error: z.ZodError): string {
+  return error.issues.map((i) => `  - ${i.path.join(".") || "(root)"}: ${i.message}`).join("\n");
+}
+
+let cachedServer: ServerEnv | undefined;
+
+/** Validated server environment. Throws a readable error naming the variables (never values). */
+export function serverEnv(): ServerEnv {
+  if (cachedServer) return cachedServer;
+  const parsed = serverSchema.safeParse(process.env);
+  if (!parsed.success) {
+    throw new Error(`Invalid server environment:\n${format(parsed.error)}`);
+  }
+  cachedServer = parsed.data;
+  return cachedServer;
+}
+
+export function clientEnv(): ClientEnv {
+  // Next.js inlines NEXT_PUBLIC_* only when they are read by name.
+  const parsed = clientSchema.safeParse({
+    NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
+    NEXT_PUBLIC_ENVIRONMENT: process.env.NEXT_PUBLIC_ENVIRONMENT,
+    NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN,
+  });
+  if (!parsed.success) {
+    throw new Error(`Invalid client environment:\n${format(parsed.error)}`);
+  }
+  return parsed.data;
+}
+
+/** Used by next.config.ts so a build with a missing variable fails early. */
+export function assertEnvironment(): void {
+  if (process.env.SKIP_ENV_VALIDATION === "1") return;
+  serverEnv();
+  clientEnv();
+}
+
+/** Test helper: forget the cached environment. */
+export function resetEnvCache(): void {
+  cachedServer = undefined;
+}

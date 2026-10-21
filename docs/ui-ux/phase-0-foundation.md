@@ -71,10 +71,10 @@ Primitives (verify every text pair reaches 4.5:1, large text 3:1, before shippin
 | Slate 400 / 500 / 600 / 700 | `#8C97A7` / `#667085` / `#4B5565` / `#353D4B` | Muted text, icons |
 | Teal 50 / 500 / 600 / 700 | `#E7F4F6` / `#1B8A9B` / `#0F6E7D` / `#0B5866` | Brand and primary actions |
 | Turmeric 400 / 500 | `#F2B33D` / `#E8A317` | Highlights, badges. Never as text on white. |
-| Green 600 | `#1E8E4E` | Success, ready |
-| Amber 600 | `#B46A00` | Warning, preparing |
+| Green 600 | `#187A41` | Success, ready |
+| Amber 600 | `#9C5A00` | Warning, preparing |
 | Red 600 | `#C62828` | Error, late, destructive |
-| Blue 600 | `#2F6FDE` | Information, accepted |
+| Blue 600 | `#2761CC` | Information, accepted |
 
 Semantic tokens (light): `--color-bg` Slate 50, `--color-surface` white, `--color-text` Ink 900, `--color-text-muted` Slate 600, `--color-border` Slate 200, `--color-primary` Teal 600, `--color-on-primary` white, `--color-accent` Turmeric 500, `--color-focus` Teal 500.
 Dark (staff app, kitchen default): `--color-bg #0E1217`, `--color-surface #171C23`, `--color-text #E8ECF1`, `--color-text-muted #A5AFBD`, `--color-border #2A323D`.
@@ -104,7 +104,7 @@ Public restaurant pages and the table menu apply one preset plus one accent colo
 | Modern | Bricolage Grotesque | IBM Plex Sans | Contemporary |
 | Street | Archivo (heavy weights) | IBM Plex Sans | Bold, casual |
 | Minimal | IBM Plex Sans | IBM Plex Sans | Quiet, neutral |
-Accent choices (owners pick from this list, not free colour): Chilli `#B3261E`, Saffron `#C2610C`, Basil `#2E7D32`, Teal `#0F6E7D`, Plum `#7B2D6E`, Indigo `#3949AB`, Charcoal `#262B33`, Rose `#C2185B`. White text on each must meet 4.5:1, checked in a test. A custom colour is allowed only if the server confirms contrast and computes the readable text colour.
+Accent choices (owners pick from this list, not free colour): Chilli `#B3261E`, Saffron `#B45A0A`, Basil `#2E7D32`, Teal `#0F6E7D`, Plum `#7B2D6E`, Indigo `#3949AB`, Charcoal `#262B33`, Rose `#C2185B`. White text on each must meet 4.5:1, checked in a test. A custom colour is allowed only if the server confirms contrast and computes the readable text colour.
 
 ### UX_0.6.6 — Component kit [Decided]
 Base: shadcn/ui components copied into the project, styled with the tokens. Custom components built for Kaleva:

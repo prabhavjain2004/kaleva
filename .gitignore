@@ -39,3 +39,4 @@ Thumbs.db
 
 # Local tool settings
 .claude/settings.local.json
+.drizzle-check/
