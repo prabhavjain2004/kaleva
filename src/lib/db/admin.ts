@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Pool, PoolClient } from "@neondatabase/serverless";
-import { APP_ROLE, OWNER_ROLE, quoteIdent, quoteLiteral } from "./urls";
+import { APP_ROLE, OWNER_ROLE, PLATFORM_ROLE, quoteIdent, quoteLiteral } from "./urls";
 
 /**
  * Database administration used by scripts and tests (roles, schemas, migrations,
@@ -35,12 +35,23 @@ export async function ensureRoles(
         create role ${quoteIdent(role)} login password ${quoteLiteral(password)}
           nosuperuser nocreatedb nocreaterole nobypassrls noreplication;
       else
-        alter role ${quoteIdent(role)} with login password ${quoteLiteral(password)}
-          nosuperuser nocreatedb nocreaterole nobypassrls noreplication;
+        alter role ${quoteIdent(role)} with login password ${quoteLiteral(password)};
       end if;
     end $$;`;
   await admin.query(roleSql(OWNER_ROLE, passwords.owner));
   await admin.query(roleSql(APP_ROLE, passwords.app));
+  // The platform role cannot log in. The runtime role may switch to it inside a transaction
+  // (SET LOCAL ROLE) but does not inherit its privileges (Tech_1.6.3).
+  await admin.query(`
+    do $$
+    begin
+      if not exists (select 1 from pg_roles where rolname = ${quoteLiteral(PLATFORM_ROLE)}) then
+        create role ${quoteIdent(PLATFORM_ROLE)} nologin nosuperuser nocreatedb nocreaterole nobypassrls noreplication;
+      end if;
+    end $$;`);
+  await admin.query(
+    `grant ${quoteIdent(PLATFORM_ROLE)} to ${quoteIdent(APP_ROLE)} with inherit false, set true`,
+  );
   // The bootstrap role must be able to create schemas owned by kaleva_owner.
   try {
     await admin.query(
@@ -72,28 +83,74 @@ export function readMigrations(dir = join(process.cwd(), "drizzle")): Migration[
     entries: { tag: string }[];
   };
   return journal.entries.map(({ tag }) => {
-    const sql = readFileSync(join(dir, `${tag}.sql`), "utf8");
-    return { tag, sql, hash: createHash("sha256").update(sql).digest("hex") };
+    const raw = readFileSync(join(dir, `${tag}.sql`), "utf8");
+    // drizzle-kit qualifies foreign key targets with "public". The application schema is named,
+    // so references must resolve through the search_path instead. The hash covers the file as committed.
+    const sql = raw.replaceAll('"public".', "");
+    return { tag, sql, hash: createHash("sha256").update(raw).digest("hex") };
   });
 }
 
-/** Grants the runtime role what it needs inside one schema and removes write access from append-only tables. */
+/** Tables only the platform realm may touch: the runtime role has no privileges on them at all. */
+export const PLATFORM_ONLY_TABLES = ["platform_admins", "platform_sessions"] as const;
+
+/** Global identity and infrastructure tables the platform role must not read (it gets a few columns of users). */
+export const PLATFORM_DENIED_TABLES = [
+  "sessions",
+  "accounts",
+  "verifications",
+  "idempotency_records",
+] as const;
+
+function ifTable(schema: string, table: string, statement: string): string {
+  return `
+    do $$ begin
+      if to_regclass(${quoteLiteral(`${schema}.${table}`)}) is not null then
+        execute ${quoteLiteral(statement)};
+      end if;
+    end $$;`;
+}
+
+/**
+ * Grants the runtime and platform roles what they need inside one schema, removes write access
+ * from append-only tables, and keeps platform-only tables away from the runtime role.
+ */
 export function grantStatements(schema: string): string {
   const s = quoteIdent(schema);
   const app = quoteIdent(APP_ROLE);
-  const revokes = APPEND_ONLY_TABLES.map(
-    (t) => `
-    do $$ begin
-      if to_regclass(${quoteLiteral(`${schema}.${t}`)}) is not null then
-        execute 'revoke update, delete, truncate on ${s}.${quoteIdent(t)} from ${app}';
-      end if;
-    end $$;`,
-  ).join("\n");
+  const platform = quoteIdent(PLATFORM_ROLE);
+  const appRevokes = APPEND_ONLY_TABLES.map((t) =>
+    ifTable(schema, t, `revoke update, delete, truncate on ${s}.${quoteIdent(t)} from ${app}`),
+  );
+  const appDenied = PLATFORM_ONLY_TABLES.map((t) =>
+    ifTable(schema, t, `revoke all on ${s}.${quoteIdent(t)} from ${app}`),
+  );
+  const platformGrants = PLATFORM_ONLY_TABLES.map((t) =>
+    ifTable(
+      schema,
+      t,
+      `grant select, insert, update, delete on ${s}.${quoteIdent(t)} to ${platform}`,
+    ),
+  );
+  const platformDenied = PLATFORM_DENIED_TABLES.map((t) =>
+    ifTable(schema, t, `revoke all on ${s}.${quoteIdent(t)} from ${platform}`),
+  );
+  const lines = (xs: string[]) => xs.join("\n");
   return `
     grant usage on schema ${s} to ${app};
     grant select, insert, update, delete on all tables in schema ${s} to ${app};
     grant usage, select on all sequences in schema ${s} to ${app};
-    ${revokes}`;
+    ${lines(appRevokes)}
+    ${lines(appDenied)}
+    grant usage on schema ${s} to ${platform};
+    grant select on all tables in schema ${s} to ${platform};
+    ${lines(platformDenied)}
+    ${lines(platformGrants)}
+    ${ifTable(schema, "users", `revoke all on ${s}.users from ${platform}`)}
+    ${ifTable(schema, "users", `grant select (id, name, email) on ${s}.users to ${platform}`)}
+    ${ifTable(schema, "support_access_grants", `grant insert, update on ${s}.support_access_grants to ${platform}`)}
+    ${ifTable(schema, "audit_logs", `revoke update, delete, truncate on ${s}.audit_logs from ${platform}`)}
+    ${ifTable(schema, "audit_logs", `grant insert on ${s}.audit_logs to ${platform}`)}`;
 }
 
 /**

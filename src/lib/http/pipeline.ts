@@ -19,14 +19,14 @@ import { reportError } from "../observability/reporter";
 
 export type OperationMeta = {
   name: string;
-  kind: "action" | "route";
+  kind: "action" | "route" | "service";
   /** False only for deliberately public operations (landing, health, public reader). */
   tenantScoped: boolean;
 };
 
 export const operationRegistry = new Map<string, OperationMeta>();
 
-function register(meta: OperationMeta): void {
+export function registerOperation(meta: OperationMeta): void {
   operationRegistry.set(meta.name, meta);
 }
 
@@ -104,7 +104,7 @@ export function createPipeline<Actor, Scope>(steps: PipelineSteps<Actor, Scope>)
 
   /** A Server Action: takes plain input, returns a result object instead of throwing. */
   function action<I, O>(def: OperationDef<I, O, Actor, Scope>) {
-    register({ name: def.name, kind: "action", tenantScoped: def.tenantScoped ?? true });
+    registerOperation({ name: def.name, kind: "action", tenantScoped: def.tenantScoped ?? true });
     const run = async (rawInput: unknown): Promise<ActionResult<O>> => {
       const requestId = randomUUID();
       const log = logger.child({ requestId });
@@ -122,7 +122,7 @@ export function createPipeline<Actor, Scope>(steps: PipelineSteps<Actor, Scope>)
     def: OperationDef<I, O, Actor, Scope>,
     options: { successStatus?: number } = {},
   ) {
-    register({ name: def.name, kind: "route", tenantScoped: def.tenantScoped ?? true });
+    registerOperation({ name: def.name, kind: "route", tenantScoped: def.tenantScoped ?? true });
     const handle = async (request: Request): Promise<Response> => {
       const requestId = newRequestId(request);
       const log = logger.child({ requestId });
@@ -156,4 +156,18 @@ export function createPipeline<Actor, Scope>(steps: PipelineSteps<Actor, Scope>)
   }
 
   return { action, route };
+}
+
+/**
+ * Registers a service function in the tenant-isolation registry and returns it unchanged
+ * (Tech_1.3.5). Every service that takes an organisation-scoped context must be wrapped, so a
+ * missing cross-tenant test fails the suite.
+ */
+export function defineService<F extends (...args: never[]) => Promise<unknown>>(
+  name: string,
+  fn: F,
+  options: { tenantScoped?: boolean } = {},
+): F {
+  registerOperation({ name, kind: "service", tenantScoped: options.tenantScoped ?? true });
+  return fn;
 }

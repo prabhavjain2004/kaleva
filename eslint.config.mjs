@@ -13,6 +13,14 @@ const deepModuleImport = {
     "Import a module only through its index: @/modules/<name>. Never from its internal files.",
 };
 
+// Inside a module, reaching into another module by a relative path would bypass its index.
+// Schema files may reference another module's tables (for foreign keys) and the platform module
+// reads tenant tables through the platform role by design.
+const relativeParentImport = {
+  group: ["../*", "../../*/*"],
+  message: "Import another module only through its index: @/modules/<name>.",
+};
+
 export default defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -24,6 +32,16 @@ export default defineConfig([
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
       ],
       "no-restricted-imports": ["error", { patterns: [rawDbClients, deepModuleImport] }],
+    },
+  },
+  {
+    files: ["src/modules/**/*.{ts,tsx}"],
+    ignores: ["src/modules/**/schema.ts", "src/modules/platform/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { patterns: [rawDbClients, deepModuleImport, relativeParentImport] },
+      ],
     },
   },
   {

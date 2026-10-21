@@ -6,6 +6,7 @@ import { withIdempotency } from "../../src/lib/idempotency";
 import { emitEvent, outboxEvents } from "../../src/lib/outbox";
 import { createPipeline } from "../../src/lib/http/pipeline";
 import { uuidv7 } from "../../src/lib/id";
+import { withScope } from "../../src/lib/db/scope";
 import { AppError } from "../../src/lib/errors";
 
 let t: TestDb;
@@ -78,26 +79,34 @@ describe("withIdempotency", () => {
 describe("outbox", () => {
   it("writes the event only when the transaction commits", async () => {
     const org = uuidv7();
+    const handle = t.app;
     await expect(
-      t.app.db.transaction(async (tx) => {
-        await emitEvent(tx, {
-          organizationId: org,
-          type: "x.rolled_back",
-          aggregateType: "x",
-          aggregateId: "1",
-          payload: {},
-        });
-        throw new Error("boom");
-      }),
+      withScope(
+        { orgId: org },
+        async (tx) => {
+          await emitEvent(tx, {
+            organizationId: org,
+            type: "x.rolled_back",
+            aggregateType: "x",
+            aggregateId: "1",
+            payload: {},
+          });
+          throw new Error("boom");
+        },
+        handle,
+      ),
     ).rejects.toThrow("boom");
-    await t.app.db.transaction((tx) =>
-      emitEvent(tx, {
-        organizationId: org,
-        type: "x.committed",
-        aggregateType: "x",
-        aggregateId: "2",
-        payload: { n: 1 },
-      }),
+    await withScope(
+      { orgId: org },
+      (tx) =>
+        emitEvent(tx, {
+          organizationId: org,
+          type: "x.committed",
+          aggregateType: "x",
+          aggregateId: "2",
+          payload: { n: 1 },
+        }),
+      handle,
     );
     const rows = await t.owner.db
       .select()

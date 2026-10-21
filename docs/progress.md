@@ -151,65 +151,65 @@ Done when: a sample Server Action runs the full request pipeline in a test.
 ### 1.1 Staff authentication
 Refs: `PRD_1.1`, `HLD_1.1`, `Tech_1.1`, `UX_1.1`
 Done when: a person can register, verify email, sign in, reset a password and sign out, and an unverified account cannot reach `/app`.
-- [ ] 1.1.1 Add Better Auth with the Drizzle adapter and the `users`, `accounts`, `sessions`, `verifications` tables (`Tech_1.1.1`).
+- [x] 1.1.1 Add Better Auth with the Drizzle adapter and the `users`, `accounts`, `sessions`, `verifications` tables (`Tech_1.1.1`).
 - [ ] 1.1.2 Build verification and reset flows with Resend and single-use hashed tokens (`Tech_1.1.2`).
 - [ ] 1.1.3 Configure cookies, session timeouts and revocation (`Tech_1.1.3`).
 - [ ] 1.1.4 Add Origin checks for mutating Route Handlers (`Tech_1.1.4`).
 - [ ] 1.1.5 Keep staff, Super Admin and customer cookies and middleware separate (`Tech_1.1.5`).
-- [ ] 1.1.6 Record the organisation-plugin decision as a short ADR (`Tech_1.1.6`).
+- [x] 1.1.6 Record the organisation-plugin decision as a short ADR (`Tech_1.1.6`).
 - [ ] 1.1.7 Build the sign-in, sign-up, check-email, forgot and reset screens (`UX_1.1`).
 
 ### 1.2 Organisations, outlets and memberships
 Refs: `PRD_1.2`, `HLD_1.2`, `Tech_1.2`
 Done when: a user can belong to two organisations and switch between them with revalidation.
-- [ ] 1.2.1 Create `organizations`, `branches` and `organization_memberships` with the single-owner index (`Tech_1.2.1`).
-- [ ] 1.2.2 Store and revalidate the active organisation on the session (`Tech_1.2.2`).
+- [x] 1.2.1 Create `organizations`, `branches` and `organization_memberships` with the single-owner index (`Tech_1.2.1`).
+- [x] 1.2.2 Store and revalidate the active organisation on the session (`Tech_1.2.2`).
 - [ ] 1.2.3 Build the organisation chooser and switch action (`UX_1.1.1`, `UX_1.2.3`).
 
 ### 1.3 Tenant isolation enforcement
 Refs: `PRD_1.3`, `HLD_1.3`, `Tech_1.3`
 Done when: the isolation suite passes in CI and a test proves every tenant table has RLS.
-- [ ] 1.3.1 Implement `requireTenantContext()` (`Tech_1.3.1`).
-- [ ] 1.3.2 Implement `db.forTenant(ctx, fn)` that sets `app.org_id` and `app.branch_ids` inside a transaction (`Tech_1.3.2`).
-- [ ] 1.3.3 Add RLS policies and a migration template, and a test that inspects the catalog (`Tech_1.3.3`).
+- [x] 1.3.1 Implement `requireTenantContext()` (`Tech_1.3.1`).
+- [x] 1.3.2 Implement `db.forTenant(ctx, fn)` that sets `app.org_id` and `app.branch_ids` inside a transaction (`Tech_1.3.2`).
+- [x] 1.3.3 Add RLS policies and a migration template, and a test that inspects the catalog (`Tech_1.3.3`).
 - [ ] 1.3.4 Add outlet-level policies (`Tech_1.3.4`).
-- [ ] 1.3.5 Build the isolation test suite with its endpoint registry and the "missing entry fails" check (`Tech_1.3.5`).
-- [ ] 1.3.6 Add the public-reader pattern for public and customer paths (`Tech_1.3.6`).
+- [x] 1.3.5 Build the isolation test suite with its endpoint registry and the "missing entry fails" check (`Tech_1.3.5`).
+- [x] 1.3.6 Add the public-reader pattern for public and customer paths (`Tech_1.3.6`).
 
 ### 1.4 Permission catalog, sets and assignments
 Refs: `PRD_1.4`, `HLD_1.4`, `Tech_1.4`, `UX_1.4`
 Done when: an Admin can build an access level, assign it, and a change takes effect on the next request.
-- [ ] 1.4.1 Define the typed permission catalog with sensitive and admin-only flags (`Tech_1.4.1`, `PRD_1.4.5`).
-- [ ] 1.4.2 Create `permission_sets`, `permission_set_items`, `staff_assignments` and join tables (`Tech_1.4.2`).
-- [ ] 1.4.3 Implement `can()` with scope and limits (`Tech_1.4.3`).
-- [ ] 1.4.4 Add starter templates copied at organisation creation (`Tech_1.4.4`).
-- [ ] 1.4.5 Enforce the guardrails: last Admin, self-escalation, set in use, cross-organisation ids (`Tech_1.4.5`, `PRD_1.4.8`).
-- [ ] 1.4.6 Implement `homeRouteFor(ctx)` (`Tech_1.4.6`).
+- [x] 1.4.1 Define the typed permission catalog with sensitive and admin-only flags (`Tech_1.4.1`, `PRD_1.4.5`).
+- [x] 1.4.2 Create `permission_sets`, `permission_set_items`, `staff_assignments` and join tables (`Tech_1.4.2`).
+- [x] 1.4.3 Implement `can()` with scope and limits (`Tech_1.4.3`).
+- [x] 1.4.4 Add starter templates copied at organisation creation (`Tech_1.4.4`).
+- [x] 1.4.5 Enforce the guardrails: last Admin, self-escalation, set in use, cross-organisation ids (`Tech_1.4.5`, `PRD_1.4.8`).
+- [x] 1.4.6 Implement `homeRouteFor(ctx)` (`Tech_1.4.6`).
 - [ ] 1.4.7 Build the access-level list and editor with `PermissionMatrix` and the live summary (`UX_1.4`).
 
 ### 1.5 Staff invitations and management
 Refs: `PRD_1.5`, `HLD_1.5`, `Tech_1.5`, `UX_1.5`
 Done when: an invited person accepts once, and a used or expired link fails.
-- [ ] 1.5.1 Create `invitations` and the accept flow (`Tech_1.5.1`).
-- [ ] 1.5.2 Implement deactivation with immediate effect (`Tech_1.5.2`).
-- [ ] 1.5.3 Build the invitation email (`Tech_1.5.3`).
+- [x] 1.5.1 Create `invitations` and the accept flow (`Tech_1.5.1`).
+- [x] 1.5.2 Implement deactivation with immediate effect (`Tech_1.5.2`).
+- [x] 1.5.3 Build the invitation email (`Tech_1.5.3`).
 - [ ] 1.5.4 Build the team list, invite dialog and accept page (`UX_1.5`).
 - [ ] 1.5.5 Build the application shell, navigation from permissions and the "no access" state (`UX_1.2`, `UX_1.3`).
 
 ### 1.6 Platform Super Admin and audited access
 Refs: `PRD_1.6`, `HLD_1.6`, `Tech_1.6`, `UX_1.6`
 Done when: a Super Admin can read a tenant only through a live, reasoned, logged grant.
-- [ ] 1.6.1 Create `platform_admins` and the separate `/platform/login` with TOTP (`Tech_1.6.1`).
-- [ ] 1.6.2 Create `support_access_grants` and the owner notification email (`Tech_1.6.2`).
-- [ ] 1.6.3 Add the platform data path with the `kaleva_platform` role and audited functions (`Tech_1.6.3`).
+- [x] 1.6.1 Create `platform_admins` and the separate `/platform/login` with TOTP (`Tech_1.6.1`).
+- [x] 1.6.2 Create `support_access_grants` and the owner notification email (`Tech_1.6.2`).
+- [x] 1.6.3 Add the platform data path with the `kaleva_platform` role and audited functions (`Tech_1.6.3`).
 - [ ] 1.6.4 Build the platform sign-in and the access-reason dialog (`UX_1.6`).
 
 ### 1.7 Audit logging
 Refs: `PRD_1.7`, `HLD_1.7`, `Tech_1.7`, `UX_1.7`
 Done when: sensitive actions write rows that the runtime role cannot change or delete.
-- [ ] 1.7.1 Create `audit_logs` (`Tech_1.7.1`).
-- [ ] 1.7.2 Revoke `UPDATE` and `DELETE` for the runtime role and test it (`Tech_1.7.2`).
-- [ ] 1.7.3 Add the `audit()` helper and the catalogue of audited actions (`Tech_1.7.3`).
+- [x] 1.7.1 Create `audit_logs` (`Tech_1.7.1`).
+- [x] 1.7.2 Revoke `UPDATE` and `DELETE` for the runtime role and test it (`Tech_1.7.2`).
+- [x] 1.7.3 Add the `audit()` helper and the catalogue of audited actions (`Tech_1.7.3`).
 - [ ] 1.7.4 Build the audit list view (`UX_1.7`).
 
 ### 1.8 Rate limiting and security baseline

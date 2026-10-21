@@ -8,10 +8,19 @@ export { createDb } from "./client";
 export { kalevaApp, tenantPolicies, branchPolicies, currentOrg } from "./rls";
 export { id, timestamps, createdAtOnly, organizationId, branchId, paise, bps } from "./columns";
 
-const globalForDb = globalThis as unknown as { __kalevaDb?: DbHandle };
+const globalForDb = globalThis as unknown as {
+  __kalevaDb?: DbHandle;
+  __kalevaOverride?: DbHandle | undefined;
+};
+
+/** Tests point the whole data layer at their own per-run schema. Pass undefined to restore. */
+export function overrideDbHandle(handle: DbHandle | undefined): void {
+  globalForDb.__kalevaOverride = handle;
+}
 
 /** The shared runtime handle (kaleva_app over the pooled connection). One per server process. */
 export function getDbHandle(): DbHandle {
+  if (globalForDb.__kalevaOverride) return globalForDb.__kalevaOverride;
   if (!globalForDb.__kalevaDb) {
     const env = serverEnv();
     const urls = deriveDbUrls(env);

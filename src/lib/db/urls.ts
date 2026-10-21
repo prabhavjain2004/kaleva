@@ -11,6 +11,7 @@
 
 export const OWNER_ROLE = "kaleva_owner";
 export const APP_ROLE = "kaleva_app";
+export const PLATFORM_ROLE = "kaleva_platform";
 export const DEFAULT_SCHEMA = "kaleva";
 
 export type DbEnvInput = {

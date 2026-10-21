@@ -29,3 +29,14 @@ export function dbUrls(): DbUrls {
 export function poolFor(url: string, max = 2): Pool {
   return new Pool({ connectionString: url, max });
 }
+
+// Scripts never print a stack or the failing SQL: a driver error can carry statement text.
+function report(error: unknown): never {
+  const e = error as { message?: string; code?: string };
+  console.error(
+    `error: ${String(e.message ?? error).slice(0, 200)}${e.code ? ` (code ${e.code})` : ""}`,
+  );
+  process.exit(1);
+}
+process.on("uncaughtException", report);
+process.on("unhandledRejection", report);

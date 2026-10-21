@@ -1,0 +1,186 @@
+import { cache } from "react";
+import { headers } from "next/headers";
+import { eq, inArray } from "drizzle-orm";
+import type { Tx } from "@/lib/db";
+import { withScope } from "@/lib/db/scope";
+import { AppError } from "@/lib/errors";
+import { logger } from "@/lib/observability/logger";
+import { getStaffSessionFromHeaders, revokeSession, type StaffSession } from "@/modules/identity";
+import {
+  findMembership,
+  getActiveOrganizationId,
+  listMyOrganizations,
+  setActiveOrganization,
+} from "@/modules/tenancy";
+import { isPermissionId, limitsSchema, type PermissionId } from "./catalog";
+import { reachableBranchIds, type AssignmentScope, type TenantContext } from "./evaluate";
+import {
+  permissionSetItems,
+  permissionSets,
+  staffAssignmentBranches,
+  staffAssignmentStations,
+  staffAssignments,
+} from "./schema";
+
+/**
+ * Tenant context (Tech_1.3.1). Built from the session, an active membership and the staff
+ * assignments, on every request. It never reads an organisation or outlet from the request
+ * body, query or headers (HLD_1.3.2). Permission changes therefore apply on the next request.
+ */
+
+/** Loads the context for a person in an organisation, or null when they have no active membership there. */
+export async function loadTenantContext(args: {
+  userId: string;
+  orgId: string;
+  requestId?: string;
+}): Promise<TenantContext | null> {
+  return withScope({ userId: args.userId, orgId: args.orgId }, async (tx) => {
+    const membership = await findMembership(tx, args.userId, args.orgId);
+    if (!membership || membership.status !== "active") return null;
+    const base = {
+      userId: args.userId,
+      orgId: args.orgId,
+      kind: membership.kind,
+      isOwner: membership.isOwner,
+      ...(args.requestId ? { requestId: args.requestId } : {}),
+    } as const;
+    if (membership.kind === "admin") return { ...base, assignments: [] };
+    return { ...base, assignments: await loadAssignments(tx, args.userId) };
+  });
+}
+
+async function loadAssignments(tx: Tx, userId: string): Promise<AssignmentScope[]> {
+  const rows = await tx.select().from(staffAssignments).where(eq(staffAssignments.userId, userId));
+  if (rows.length === 0) return [];
+  const assignmentIds = rows.map((r) => r.id);
+  const setIds = [...new Set(rows.map((r) => r.permissionSetId))];
+  const [branchRows, stationRows, itemRows, setRows] = await Promise.all([
+    tx
+      .select()
+      .from(staffAssignmentBranches)
+      .where(inArray(staffAssignmentBranches.assignmentId, assignmentIds)),
+    tx
+      .select()
+      .from(staffAssignmentStations)
+      .where(inArray(staffAssignmentStations.assignmentId, assignmentIds)),
+    tx.select().from(permissionSetItems).where(inArray(permissionSetItems.permissionSetId, setIds)),
+    tx.select().from(permissionSets).where(inArray(permissionSets.id, setIds)),
+  ]);
+  const unknown = new Set<string>();
+  const permsBySet = new Map<string, Set<PermissionId>>();
+  for (const item of itemRows) {
+    if (!isPermissionId(item.permission)) {
+      unknown.add(item.permission);
+      continue;
+    }
+    const set = permsBySet.get(item.permissionSetId) ?? new Set<PermissionId>();
+    set.add(item.permission);
+    permsBySet.set(item.permissionSetId, set);
+  }
+  if (unknown.size > 0) logger.warn("unknown permissions ignored", { permissions: [...unknown] });
+  const limitsBySet = new Map(setRows.map((s) => [s.id, limitsSchema.safeParse(s.limits)]));
+  return rows.map((r) => {
+    const parsed = limitsBySet.get(r.permissionSetId);
+    return {
+      assignmentId: r.id,
+      permissionSetId: r.permissionSetId,
+      permissions: permsBySet.get(r.permissionSetId) ?? new Set<PermissionId>(),
+      limits: parsed?.success ? parsed.data : {},
+      allBranches: r.allBranches,
+      branchIds: branchRows.filter((b) => b.assignmentId === r.id).map((b) => b.branchId),
+      stationIds: stationRows.filter((s) => s.assignmentId === r.id).map((s) => s.stationId),
+    };
+  });
+}
+
+/**
+ * The scoped data layer for tenant work (Tech_1.3.2). Opens a transaction on which the organisation
+ * and the reachable outlets are set, so row-level security applies to everything inside.
+ */
+export function forTenant<T>(ctx: TenantContext, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return withScope(
+    { orgId: ctx.orgId, userId: ctx.userId, branchIds: reachableBranchIds(ctx) },
+    fn,
+  );
+}
+
+/* ---------- Session policy ---------- */
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Station-only people (kitchen and counter devices) need long sessions (Tech_1.1.3). */
+export function isStationOnly(ctx: TenantContext): boolean {
+  if (ctx.kind !== "staff" || ctx.assignments.length === 0) return false;
+  return ctx.assignments.every((a) =>
+    [...a.permissions].every(
+      (p) => p.startsWith("tickets.") || p === "orders.view" || p === "menu.availability",
+    ),
+  );
+}
+
+export function sessionLimits(ctx: TenantContext): { idleMs: number; absoluteMs: number } {
+  return isStationOnly(ctx)
+    ? { idleMs: 30 * DAY, absoluteMs: 90 * DAY }
+    : { idleMs: 7 * DAY, absoluteMs: 30 * DAY };
+}
+
+export function sessionExpired(
+  session: Pick<StaffSession, "createdAt" | "updatedAt">,
+  ctx: TenantContext,
+  now = Date.now(),
+): boolean {
+  const { idleMs, absoluteMs } = sessionLimits(ctx);
+  return (
+    now - session.updatedAt.getTime() > idleMs || now - session.createdAt.getTime() > absoluteMs
+  );
+}
+
+/* ---------- Request entry points ---------- */
+
+export type StaffRequest = {
+  session: StaffSession;
+  ctx: TenantContext | null;
+  organizationCount: number;
+};
+
+/**
+ * Resolves who is calling and which organisation they act in, once per request. When the person
+ * belongs to exactly one organisation it becomes active automatically; with several they must
+ * choose (UX_1.1.1).
+ */
+export const resolveStaffRequest = cache(async (): Promise<StaffRequest | null> => {
+  const session = await getStaffSessionFromHeaders(await headers());
+  if (!session) return null;
+  const mine = await listMyOrganizations(session.user.id);
+  let activeId = await getActiveOrganizationId(session.sessionId, session.user.id);
+  if (activeId && !mine.some((m) => m.organizationId === activeId)) activeId = null;
+  if (!activeId && mine.length === 1 && mine[0]) {
+    activeId = mine[0].organizationId;
+    await setActiveOrganization(session.sessionId, session.user.id, activeId);
+  }
+  if (!activeId) return { session, ctx: null, organizationCount: mine.length };
+  const ctx = await loadTenantContext({ userId: session.user.id, orgId: activeId });
+  if (!ctx) return { session, ctx: null, organizationCount: mine.length };
+  if (sessionExpired(session, ctx)) {
+    await revokeSession(session.sessionId);
+    return null;
+  }
+  return { session, ctx, organizationCount: mine.length };
+});
+
+/** For Server Actions and Route Handlers: the tenant context or a fail-closed error. */
+export async function requireTenantContext(): Promise<TenantContext> {
+  const req = await resolveStaffRequest();
+  if (!req) throw AppError.unauthenticated();
+  if (!req.ctx)
+    throw new AppError("forbidden", "Choose a restaurant to continue.", {
+      details: { reason: "choose_organization" },
+    });
+  return req.ctx;
+}
+
+export async function requireStaffSession(): Promise<StaffSession> {
+  const req = await resolveStaffRequest();
+  if (!req) throw AppError.unauthenticated();
+  return req.session;
+}

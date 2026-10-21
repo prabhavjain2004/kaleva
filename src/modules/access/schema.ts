@@ -1,0 +1,157 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  index,
+  jsonb,
+  pgPolicy,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { id, organizationId, timestamps } from "../../lib/db/columns";
+import { kalevaApp, platformReadPolicies, tenantPolicies } from "../../lib/db/rls";
+import { organizations } from "../tenancy/schema";
+import { users } from "../identity/schema";
+
+/**
+ * Access (Tech_1.4.2, Tech_1.5.1): permission sets, their items, staff assignments and
+ * invitations. Every table carries `organization_id` and is scoped by row-level security.
+ */
+export const permissionSets = pgTable(
+  "permission_sets",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    /** Limits such as a maximum discount percentage. Validated against the catalog on write. */
+    limits: jsonb("limits").$type<Record<string, unknown>>().notNull().default({}),
+    /** The template this set was copied from, for display only. Never a live link. */
+    templateKey: text("template_key"),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("permission_sets_org_name_uq").on(t.organizationId, sql`lower(${t.name})`),
+    ...tenantPolicies("permission_sets"),
+    ...platformReadPolicies("permission_sets"),
+  ],
+);
+
+export const permissionSetItems = pgTable(
+  "permission_set_items",
+  {
+    permissionSetId: uuid("permission_set_id")
+      .notNull()
+      .references(() => permissionSets.id, { onDelete: "cascade" }),
+    permission: text("permission").notNull(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.permissionSetId, t.permission] }),
+    index("permission_set_items_org_idx").on(t.organizationId),
+    ...tenantPolicies("permission_set_items"),
+    ...platformReadPolicies("permission_set_items"),
+  ],
+);
+
+export const staffAssignments = pgTable(
+  "staff_assignments",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // A set in use cannot be deleted until its people are moved (HLD_1.4.7).
+    permissionSetId: uuid("permission_set_id")
+      .notNull()
+      .references(() => permissionSets.id, { onDelete: "restrict" }),
+    allBranches: boolean("all_branches").notNull().default(false),
+    ...timestamps(),
+  },
+  (t) => [
+    index("staff_assignments_org_user_idx").on(t.organizationId, t.userId),
+    index("staff_assignments_set_idx").on(t.permissionSetId),
+    ...tenantPolicies("staff_assignments"),
+    ...platformReadPolicies("staff_assignments"),
+  ],
+);
+
+export const staffAssignmentBranches = pgTable(
+  "staff_assignment_branches",
+  {
+    assignmentId: uuid("assignment_id")
+      .notNull()
+      .references(() => staffAssignments.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.assignmentId, t.branchId] }),
+    index("staff_assignment_branches_org_idx").on(t.organizationId),
+    ...tenantPolicies("staff_assignment_branches"),
+  ],
+);
+
+/** Kitchen counter scope. The stations table arrives in Phase 2, which adds the foreign key. */
+export const staffAssignmentStations = pgTable(
+  "staff_assignment_stations",
+  {
+    assignmentId: uuid("assignment_id")
+      .notNull()
+      .references(() => staffAssignments.id, { onDelete: "cascade" }),
+    stationId: uuid("station_id").notNull(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.assignmentId, t.stationId] }),
+    index("staff_assignment_stations_org_idx").on(t.organizationId),
+    ...tenantPolicies("staff_assignment_stations"),
+  ],
+);
+
+export const invitations = pgTable(
+  "invitations",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    /** `admin` invitations carry no permission set: Admins hold every permission. */
+    kind: text("kind").notNull().default("staff"),
+    permissionSetId: uuid("permission_set_id").references(() => permissionSets.id, {
+      onDelete: "restrict",
+    }),
+    allBranches: boolean("all_branches").notNull().default(false),
+    branchIds: uuid("branch_ids")
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    stationIds: uuid("station_ids")
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    /** SHA-256 of the token that was emailed. The token itself is never stored. */
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    invitedBy: uuid("invited_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("invitations_token_hash_uq").on(t.tokenHash),
+    index("invitations_org_email_idx").on(t.organizationId, t.email),
+    ...tenantPolicies("invitations"),
+    // The accept page has no organisation yet: it proves itself with the emailed token.
+    pgPolicy("invitations_by_token", {
+      for: "all",
+      to: kalevaApp,
+      using: sql`token_hash = nullif(current_setting('app.invite_token_hash', true), '')`,
+      withCheck: sql`token_hash = nullif(current_setting('app.invite_token_hash', true), '')`,
+    }),
+    ...platformReadPolicies("invitations"),
+  ],
+);
