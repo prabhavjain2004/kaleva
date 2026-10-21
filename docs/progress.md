@@ -1,0 +1,699 @@
+# Kaleva — Progress
+
+This is the working list for agents. It says **what to build, in what order, and where to read the details**. It does not explain the product. The explanations live in four documentation sets, and every task here points to them by ID.
+
+| Set | Where | ID format |
+|---|---|---|
+| Product requirements | [prd.md](./prd.md) | `PRD_P.T.S` |
+| Tech approach | [tech-approach/](./tech-approach/README.md) | `Tech_P.T.S` |
+| High-level design decisions | [hld/](./hld/README.md) | `HLD_P.T.S` |
+| UI and UX | [ui-ux/](./ui-ux/README.md) | `UX_P.T.S` |
+| Shared vocabulary | [glossary.md](./glossary.md) | — |
+| Ideas and open questions | [braindump.md](./braindump.md) | — |
+
+`P` is the phase, `T` the topic, `S` the item. **The same `P.T` is the same topic in all four sets and in this file.** Task `4.6` here matches `PRD_4.6`, `HLD_4.6`, `Tech_4.6` and `UX_4.6`.
+
+---
+
+## Rules for agents
+
+1. **Read before you build.** For the task you pick up, open every ID on its `Refs` line and read those items fully. Also skim [glossary.md](./glossary.md).
+2. **Go in order.** Finish tasks in order within a phase. Do not start a phase before the previous phase's exit gate passes, unless the task says it can run in parallel.
+3. **Work on `dev` only.** Commit directly to `dev`. There are no other branches. Releases happen only by pull request from `dev` into `main` (`PRD_0.2`). Never push to `main`.
+4. **Do not build `[Future scope]` items.** In particular, **phone OTP sending is not built** (`PRD_4.5.2`, `PRD_9.8`). Phase 4 builds only the name and phone step and the verifier interface.
+5. **Definition of done** is `PRD_0.4.1`. A task is done only when it has validation and server-side authorisation, organisation and outlet scoping, migrations, tests (unit, integration, negative permission, and concurrency or idempotency where relevant), loading, empty and error states, audit events for sensitive actions, updated docs and verified behaviour on `dev`.
+6. **Every new endpoint, Server Action or service function** must be added to the tenant-isolation registry and covered by a cross-tenant negative test (`Tech_1.3.5`). A missing entry fails CI.
+7. **Use the user-facing words** from `UX_0.1.4` in any text a person reads. Use `branch`, `organisation`, `station` in code (see the glossary).
+8. **No raw hex colours in components.** Use tokens (`UX_0.6.1`). No emoji as icons.
+9. **Do not guess.** If a document does not decide something, pick the safest option, write the question in [braindump.md](./braindump.md) under "Questions", note it on the task and carry on only if the choice is easy to reverse. Otherwise mark the subtask `[!]` and stop.
+10. **IDs never change.** If a document needs correcting, edit the text, keep the ID, and mention it in the log below.
+11. **Secrets never go in the repository.** Update `.env.example` whenever a variable is added. A real `.env` file already exists in the repository root. **Never open, print, copy or commit it.** Create `.gitignore` (covering `.env*` except `.env.example`) before the first commit, and check `git status` before every commit.
+12. **After finishing a subtask:** tick it, and add a short note and the commit id on the task if anything was non-obvious. After finishing a task, add one line to the log at the bottom.
+
+### Status marks
+`[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked (say why) · `[-]` deferred or future scope, do not build
+
+---
+
+## Actions only a human can do
+
+Agents cannot do these. Mark `[x]` when done so blocked tasks can proceed.
+
+- [ ] H.1 Create the Neon project with a production branch and a `dev` branch (`Tech_0.2.3`). Provide the pooled and direct connection strings for each, as environment variables.
+- [ ] H.2 Create the Vercel project linked to this GitHub repository. Production branch `main`. Attach a domain. Choose a Pro plan before real restaurants use it (`Tech_0.2.2`).
+- [ ] H.3 In GitHub, make `dev` the default branch and add the branch rules for `main` and `dev` if the agent cannot (`Tech_0.2.1`).
+- [ ] H.4 Create accounts and keys when their task starts: Sentry (Phase 0), Resend (Phase 1), Upstash Redis (Phase 1), Ably (Phase 5), Inngest (Phase 5), Vercel Blob (Phase 3).
+- [ ] H.5 Decide the product domain name (`braindump.md` question Q1).
+- [ ] H.6 Arrange a chartered accountant review of GST and invoices before Phase 6 is released (`HLD_6.1.3`).
+
+---
+
+## Phase overview
+
+| Phase | Title | Status | Exit gate |
+|---|---|---|---|
+| 0 | Foundation | Not started | A push to `dev` deploys, CI is green, a migration runs, and a pull request into `main` deploys to production |
+| 1 | Identity, tenancy and access | Not started | Two test tenants cannot reach each other's data. Isolation suite runs in CI |
+| 2 | Restaurant setup and onboarding | Not started | A new owner completes onboarding, gets a page address, tables and QR codes |
+| 3 | Menu | Not started | An owner builds a full menu with extras and outlet overrides, and `priceCart` passes its test suite |
+| 4 | Public site and customer ordering | Not started | A visitor reads a menu at `/<handle>`, scans a table, and places an order that two phones can share |
+| 5 | Confirmation, kitchen and service | Not started | End-to-end test: scan, order, confirm, kitchen, ready, served, with two phones in one session |
+| 6 | Billing and payments | Not started | A simulated service day reconciles to zero difference |
+| 7 | Reports and daily operations | Not started | Report totals equal sums over source transactions. Daily close works |
+| 8 | Platform admin and subscriptions | Not started | A tenant can subscribe, be limited, be suspended and recover |
+| 9 | Back office and expansion | Not scheduled | Scheduled module by module |
+
+---
+
+# Phase 0 — Foundation
+
+**Goal:** an empty app that deploys, with the safety rails already in place. **Depends on:** human actions H.1 to H.3.
+
+### 0.1 Repository, tooling and conventions
+Refs: `PRD_0.1`, `HLD_0.1`, `Tech_0.1`
+Done when: `pnpm install`, `pnpm lint`, `pnpm typecheck` and `pnpm build` all pass on a clean checkout.
+- [ ] 0.1.1 Initialise a Next.js App Router project with TypeScript strict, pnpm and pinned versions (`Tech_0.1.1`).
+- [ ] 0.1.2 Create `src/app`, `src/modules`, `src/components`, `src/lib` and the module file layout (`Tech_0.1.2`).
+- [ ] 0.1.3 Add ESLint and Prettier. Add a lint rule for module boundaries and one that bans importing the raw database client outside `src/lib/db` (`Tech_0.1.3`).
+- [ ] 0.1.4 **First of all, add `.gitignore`** (ignore `.env*` except `.env.example`, `node_modules`, `.next`, build output). Then add `.nvmrc`, `.env.example` and a developer `README.md` (how to run, test, structure). Never read or commit the existing `.env`.
+
+### 0.2 Environments, branches and deployment
+Refs: `PRD_0.2`, `HLD_0.2`, `Tech_0.2`
+Done when: pushing to `dev` deploys to the dev URL and merging a pull request into `main` deploys production.
+- [ ] 0.2.1 Make the first commit on `dev` (including everything in `docs/`, but not `.env`), create `main` from it and push both (`Tech_0.2.1`).
+- [ ] 0.2.2 Apply or document the GitHub branch rules for `main` and `dev` (H.3).
+- [ ] 0.2.3 Connect Vercel, scope environment variables to Production and Preview, and give `dev` a stable alias (`Tech_0.2.2`).
+- [ ] 0.2.4 Configure Neon connection strings and the `kaleva_owner` and `kaleva_app` roles, with `kaleva_app` lacking `BYPASSRLS` (`Tech_0.2.3`).
+- [ ] 0.2.5 Complete `.env.example` and move real values to Vercel and GitHub secrets (`Tech_0.2.5`).
+
+### 0.3 Database platform and migrations
+Refs: `PRD_0.3`, `HLD_0.3`, `Tech_0.3`
+Done when: a migration generated on `dev` applies to the dev database through CI.
+- [ ] 0.3.1 Configure Drizzle with the `neon-serverless` pool client in `src/lib/db` (`Tech_0.3.1`).
+- [ ] 0.3.2 Add `db:generate` and `db:migrate` scripts that use the direct connection string (`Tech_0.3.2`).
+- [ ] 0.3.3 Add shared column helpers: UUIDv7 id, timestamps, `organization_id`, `branch_id`, money and basis-point types (`Tech_0.3.3`).
+- [ ] 0.3.4 Add a seed script for two demo tenants that refuses to run against production (`Tech_0.3.4`).
+- [ ] 0.3.5 Add the migration consistency check used in CI.
+
+### 0.4 CI/CD and quality gates
+Refs: `PRD_0.4`, `HLD_0.4`, `Tech_0.4`
+Done when: a pull request with a failing test cannot merge into `main`.
+- [ ] 0.4.1 Add the `ci` workflow: install, lint, typecheck, unit, integration, isolation, migration check, build (`Tech_0.4.1`).
+- [ ] 0.4.2 Create and delete a temporary Neon branch for each CI run for integration tests (`Tech_0.4.1`).
+- [ ] 0.4.3 Configure Vitest for unit and integration tests (`Tech_0.4.2`).
+- [ ] 0.4.4 Configure Playwright with one smoke test against the `dev` deployment (`Tech_0.4.2`).
+- [ ] 0.4.5 Turn on Dependabot and secret scanning (`Tech_0.4.4`).
+- [ ] 0.4.6 Record the required checks for `main` (`Tech_0.4.3`).
+
+### 0.5 Observability, configuration and errors
+Refs: `PRD_0.5`, `HLD_0.5`, `Tech_0.5`
+Done when: the app refuses to build with a missing variable and `/api/health` answers.
+- [ ] 0.5.1 Build `src/lib/env.ts` with Zod, split into server and client schemas (`Tech_0.5.1`).
+- [ ] 0.5.2 Build `AppError` and the mapping to responses (`Tech_0.5.2`).
+- [ ] 0.5.3 Add structured logging with redaction of phones, emails and tokens (`Tech_0.5.3`).
+- [ ] 0.5.4 Add Sentry for client and server with release tagging and data scrubbing (`Tech_0.5.4`).
+- [ ] 0.5.5 Add `/api/health` and `/api/health/db` (`Tech_0.5.5`).
+
+### 0.6 Design system foundation
+Refs: `PRD_0.6`, `HLD_0.6`, `Tech_0.6`, `UX_0.1`, `UX_0.6`
+Done when: `/dev/ui` shows every component in every state in light and dark and passes an accessibility check.
+- [ ] 0.6.1 Set up Tailwind and shadcn/ui (`Tech_0.6.1`).
+- [ ] 0.6.2 Define the three token layers and the colour, type, space and motion tokens (`UX_0.6.1` to `UX_0.6.4`).
+- [ ] 0.6.3 Load fonts with `next/font` (`UX_0.6.3`, `Tech_0.6.2`).
+- [ ] 0.6.4 Add the base shadcn components used across the app (`UX_0.6.6`).
+- [ ] 0.6.5 Build `TicketSlip`, `StatusChip`, `MoneyText`, `DietaryMark`, `QtyStepper` and `ConnectionBanner` (`UX_0.6.6`, `UX_0.6.7`).
+- [ ] 0.6.6 Add light and dark themes and the restaurant theme variable mechanism (`UX_0.6.5`, `UX_0.6.12`).
+- [ ] 0.6.7 Add the `/dev/ui` gallery, returning 404 in production (`Tech_0.6.5`).
+- [ ] 0.6.8 Check focus rings, contrast, targets and reduced motion (`UX_0.6.9`).
+
+### 0.7 Application conventions
+Refs: `PRD_0.7`, `HLD_0.7`, `Tech_0.7`
+Done when: a sample Server Action runs the full request pipeline in a test.
+- [ ] 0.7.1 Create `idempotency_records` and `withIdempotency` (`Tech_0.7.3`).
+- [ ] 0.7.2 Create `outbox_events` and `emitEvent` (`Tech_0.7.4`).
+- [ ] 0.7.3 Add money helpers in `src/lib/money` with half-up rounding and tests (`Tech_6.1.1`).
+- [ ] 0.7.4 Add time helpers for timezone and business-day calculation (`Tech_0.7.6`).
+- [ ] 0.7.5 Add cursor pagination helper (`Tech_0.7.5`).
+- [ ] 0.7.6 Add the request-pipeline wrapper for Server Actions and Route Handlers (`Tech_0.7.1`, `Tech_0.7.2`).
+
+**Phase 0 exit gate:** push to `dev` deploys, CI is green, a migration runs on the dev database, a pull request from `dev` into `main` deploys to production, `/dev/ui` works on dev.
+
+---
+
+# Phase 1 — Identity, tenancy and access
+
+**Goal:** sign-in, organisations and outlets, strict isolation, permission sets, staff management, Super Admin and audit. **Depends on:** Phase 0, H.4 (Resend, Upstash).
+
+### 1.1 Staff authentication
+Refs: `PRD_1.1`, `HLD_1.1`, `Tech_1.1`, `UX_1.1`
+Done when: a person can register, verify email, sign in, reset a password and sign out, and an unverified account cannot reach `/app`.
+- [ ] 1.1.1 Add Better Auth with the Drizzle adapter and the `users`, `accounts`, `sessions`, `verifications` tables (`Tech_1.1.1`).
+- [ ] 1.1.2 Build verification and reset flows with Resend and single-use hashed tokens (`Tech_1.1.2`).
+- [ ] 1.1.3 Configure cookies, session timeouts and revocation (`Tech_1.1.3`).
+- [ ] 1.1.4 Add Origin checks for mutating Route Handlers (`Tech_1.1.4`).
+- [ ] 1.1.5 Keep staff, Super Admin and customer cookies and middleware separate (`Tech_1.1.5`).
+- [ ] 1.1.6 Record the organisation-plugin decision as a short ADR (`Tech_1.1.6`).
+- [ ] 1.1.7 Build the sign-in, sign-up, check-email, forgot and reset screens (`UX_1.1`).
+
+### 1.2 Organisations, outlets and memberships
+Refs: `PRD_1.2`, `HLD_1.2`, `Tech_1.2`
+Done when: a user can belong to two organisations and switch between them with revalidation.
+- [ ] 1.2.1 Create `organizations`, `branches` and `organization_memberships` with the single-owner index (`Tech_1.2.1`).
+- [ ] 1.2.2 Store and revalidate the active organisation on the session (`Tech_1.2.2`).
+- [ ] 1.2.3 Build the organisation chooser and switch action (`UX_1.1.1`, `UX_1.2.3`).
+
+### 1.3 Tenant isolation enforcement
+Refs: `PRD_1.3`, `HLD_1.3`, `Tech_1.3`
+Done when: the isolation suite passes in CI and a test proves every tenant table has RLS.
+- [ ] 1.3.1 Implement `requireTenantContext()` (`Tech_1.3.1`).
+- [ ] 1.3.2 Implement `db.forTenant(ctx, fn)` that sets `app.org_id` and `app.branch_ids` inside a transaction (`Tech_1.3.2`).
+- [ ] 1.3.3 Add RLS policies and a migration template, and a test that inspects the catalog (`Tech_1.3.3`).
+- [ ] 1.3.4 Add outlet-level policies (`Tech_1.3.4`).
+- [ ] 1.3.5 Build the isolation test suite with its endpoint registry and the "missing entry fails" check (`Tech_1.3.5`).
+- [ ] 1.3.6 Add the public-reader pattern for public and customer paths (`Tech_1.3.6`).
+
+### 1.4 Permission catalog, sets and assignments
+Refs: `PRD_1.4`, `HLD_1.4`, `Tech_1.4`, `UX_1.4`
+Done when: an Admin can build an access level, assign it, and a change takes effect on the next request.
+- [ ] 1.4.1 Define the typed permission catalog with sensitive and admin-only flags (`Tech_1.4.1`, `PRD_1.4.5`).
+- [ ] 1.4.2 Create `permission_sets`, `permission_set_items`, `staff_assignments` and join tables (`Tech_1.4.2`).
+- [ ] 1.4.3 Implement `can()` with scope and limits (`Tech_1.4.3`).
+- [ ] 1.4.4 Add starter templates copied at organisation creation (`Tech_1.4.4`).
+- [ ] 1.4.5 Enforce the guardrails: last Admin, self-escalation, set in use, cross-organisation ids (`Tech_1.4.5`, `PRD_1.4.8`).
+- [ ] 1.4.6 Implement `homeRouteFor(ctx)` (`Tech_1.4.6`).
+- [ ] 1.4.7 Build the access-level list and editor with `PermissionMatrix` and the live summary (`UX_1.4`).
+
+### 1.5 Staff invitations and management
+Refs: `PRD_1.5`, `HLD_1.5`, `Tech_1.5`, `UX_1.5`
+Done when: an invited person accepts once, and a used or expired link fails.
+- [ ] 1.5.1 Create `invitations` and the accept flow (`Tech_1.5.1`).
+- [ ] 1.5.2 Implement deactivation with immediate effect (`Tech_1.5.2`).
+- [ ] 1.5.3 Build the invitation email (`Tech_1.5.3`).
+- [ ] 1.5.4 Build the team list, invite dialog and accept page (`UX_1.5`).
+- [ ] 1.5.5 Build the application shell, navigation from permissions and the "no access" state (`UX_1.2`, `UX_1.3`).
+
+### 1.6 Platform Super Admin and audited access
+Refs: `PRD_1.6`, `HLD_1.6`, `Tech_1.6`, `UX_1.6`
+Done when: a Super Admin can read a tenant only through a live, reasoned, logged grant.
+- [ ] 1.6.1 Create `platform_admins` and the separate `/platform/login` with TOTP (`Tech_1.6.1`).
+- [ ] 1.6.2 Create `support_access_grants` and the owner notification email (`Tech_1.6.2`).
+- [ ] 1.6.3 Add the platform data path with the `kaleva_platform` role and audited functions (`Tech_1.6.3`).
+- [ ] 1.6.4 Build the platform sign-in and the access-reason dialog (`UX_1.6`).
+
+### 1.7 Audit logging
+Refs: `PRD_1.7`, `HLD_1.7`, `Tech_1.7`, `UX_1.7`
+Done when: sensitive actions write rows that the runtime role cannot change or delete.
+- [ ] 1.7.1 Create `audit_logs` (`Tech_1.7.1`).
+- [ ] 1.7.2 Revoke `UPDATE` and `DELETE` for the runtime role and test it (`Tech_1.7.2`).
+- [ ] 1.7.3 Add the `audit()` helper and the catalogue of audited actions (`Tech_1.7.3`).
+- [ ] 1.7.4 Build the audit list view (`UX_1.7`).
+
+### 1.8 Rate limiting and security baseline
+Refs: `PRD_1.8`, `HLD_1.8`, `Tech_1.8`
+Done when: repeated sign-in attempts are limited and security headers are present on every response.
+- [ ] 1.8.1 Add Upstash rate limiting to sign-in, reset, invitations and sensitive actions (`Tech_1.8.1`).
+- [ ] 1.8.2 Add security headers and a camera policy limited to the scan page (`Tech_1.8.2`).
+- [ ] 1.8.3 Confirm Zod validation at every boundary and no unsafe HTML for user content (`Tech_1.8.3`).
+
+**Phase 1 exit gate:** two seeded tenants cannot read or change each other's data through any endpoint or SQL path. The isolation suite runs in CI and blocks merges.
+
+---
+
+# Phase 2 — Restaurant setup and onboarding
+
+**Goal:** guided onboarding, outlet settings, handle, tables and QR, stations, taxes, go-live checklist. **Depends on:** Phase 1.
+
+### 2.1 Onboarding wizard and profile
+Refs: `PRD_2.1`, `HLD_2.1`, `Tech_2.1`, `UX_2.1`, [onboarding-ux.md](./onboarding-ux.md)
+Done when: a new owner can finish onboarding on a phone and resume after closing the tab.
+- [ ] 2.1.1 Create `onboarding_progress` and profile columns, with autosave actions (`Tech_2.1.1`).
+- [ ] 2.1.2 Add `outlet_mode` and the single and multi interface switch (`Tech_2.1.2`).
+- [ ] 2.1.3 Record funnel events (`Tech_2.1.3`).
+- [ ] 2.1.4 Build the organisation creation transaction with defaults (`Tech_2.1.4`).
+- [ ] 2.1.5 Build the wizard screens, stepper, question cards and skip behaviour (`UX_2.1.1`, `UX_2.1.2`).
+
+### 2.2 Outlet settings
+Refs: `PRD_2.2`, `HLD_2.2`, `Tech_2.2`, `UX_2.2`
+Done when: an Admin can change both switches, others cannot, and every change is audited.
+- [ ] 2.2.1 Create `branch_settings` with the confirmation and tax columns (`Tech_2.2.1`).
+- [ ] 2.2.2 Create `branch_hours` and the open-or-closed computation (`Tech_2.2.2`).
+- [ ] 2.2.3 Store the setting snapshot on orders later; add the helper now (`Tech_2.2.3`).
+- [ ] 2.2.4 Implement "Add another outlet" with copy (`Tech_2.2.4`).
+- [ ] 2.2.5 Build the Ordering and Billing and tax settings sections with the warning dialogs (`UX_2.2.2`, `UX_2.2.3`).
+- [ ] 2.2.6 Build the hours editor (`UX_2.2.4`).
+
+### 2.3 Restaurant public identity
+Refs: `PRD_2.3`, `HLD_2.3`, `Tech_2.3`, `UX_2.3`
+Done when: an owner can claim a handle, change it, and the old one redirects.
+- [ ] 2.3.1 Create `handles` with the uniqueness and redirect fields (`Tech_2.3.1`).
+- [ ] 2.3.2 Build the availability check endpoint with suggestions (`Tech_2.3.2`).
+- [ ] 2.3.3 Create `public_page_settings` with contrast validation (`Tech_2.3.3`).
+- [ ] 2.3.4 Add `RESERVED_HANDLES` and the test that compares it with `src/app` (`Tech_2.3.4`).
+- [ ] 2.3.5 Build the page address picker and public page editor with preview (`UX_2.3`).
+
+### 2.4 Tables, areas and QR credentials
+Refs: `PRD_2.4`, `HLD_2.4`, `Tech_2.4`, `UX_2.4`
+Done when: an Admin can create tables in bulk, print QR codes and replace one.
+- [ ] 2.4.1 Create `areas` and `tables` (`Tech_2.4.1`).
+- [ ] 2.4.2 Create `qr_credentials` with hashed lookup and encrypted copy (`Tech_2.4.2`).
+- [ ] 2.4.3 Render QR codes and the print sheet (`Tech_2.4.3`, `Tech_2.4.4`).
+- [ ] 2.4.4 Add bulk creation and revoke or rotate (`Tech_2.4.5`, `Tech_2.4.6`).
+- [ ] 2.4.5 Build the tables screen and QR actions (`UX_2.4`).
+
+### 2.5 Preparation stations
+Refs: `PRD_2.5`, `HLD_2.5`, `Tech_2.5`, `UX_2.5`
+Done when: a single-counter outlet shows no station screens and a multi-counter outlet can manage them.
+- [ ] 2.5.1 Create `stations` with keys and a default (`Tech_2.5.1`).
+- [ ] 2.5.2 Create the station scope join used by assignments (`Tech_2.5.2`).
+- [ ] 2.5.3 Build the kitchen counters screen (`UX_2.5`).
+
+### 2.6 Taxes and service charge
+Refs: `PRD_2.6`, `HLD_2.6`, `Tech_2.6`, `UX_2.6`
+Done when: tax rates have effective dates and GSTIN is validated.
+- [ ] 2.6.1 Create `tax_rates` (`Tech_2.6.1`).
+- [ ] 2.6.2 Store and validate GSTIN and legal name (`Tech_2.6.2`).
+- [ ] 2.6.3 Create `service_charge_settings` (`Tech_2.6.3`).
+- [ ] 2.6.4 Build the taxes screen (`UX_2.6`).
+
+### 2.7 Go-live checklist
+Refs: `PRD_2.7`, `HLD_2.7`, `Tech_2.7`, `UX_2.7`
+Done when: the checklist reflects real data and flips to "ready" when the last item is done.
+- [ ] 2.7.1 Compute the checklist from data (`Tech_2.7.1`).
+- [ ] 2.7.2 Add `is_test` to orders and sessions with report exclusion (`Tech_2.7.2`).
+- [ ] 2.7.3 Build `SetupChecklist` and the ready card (`UX_2.7`).
+
+**Phase 2 exit gate:** a brand-new owner registers, sets an outlet and tables, claims a handle, prints QR codes and reaches a checklist that is complete except the menu and test order.
+
+---
+
+# Phase 3 — Menu
+
+**Goal:** the menu system and the pricing engine. **Depends on:** Phase 2, H.4 (Vercel Blob).
+
+### 3.1 Menu data model
+Refs: `PRD_3.1`, `HLD_3.1`, `Tech_3.1`, `UX_3.1`
+Done when: an owner can create categories, items, variants and extras in the builder.
+- [ ] 3.1.1 Create the menu tables (`Tech_3.1.1`).
+- [ ] 3.1.2 Enforce one default variant and price on the variant (`Tech_3.1.2`).
+- [ ] 3.1.3 Add dietary marks and item attributes (`Tech_3.1.3`).
+- [ ] 3.1.4 Add ordering columns and reorder actions (`Tech_3.1.4`).
+- [ ] 3.1.5 Build the menu builder layout, item editor, quick actions and money input (`UX_3.1`).
+- [ ] 3.1.6 Build the extras group editor (`UX_3.2.1`).
+
+### 3.2 Outlet overrides, availability and schedules
+Refs: `PRD_3.2`, `HLD_3.2`, `Tech_3.2`, `UX_3.2`
+Done when: an outlet's price override shows on its menu and nowhere else.
+- [ ] 3.2.1 Create `branch_item_overrides` and `loadEffectiveMenu` (`Tech_3.2.1`).
+- [ ] 3.2.2 Add the sold-out toggle and optional daily reset (`Tech_3.2.2`).
+- [ ] 3.2.3 Create `menu_schedules` and evaluate them in the outlet timezone (`Tech_3.2.3`).
+- [ ] 3.2.4 Add cache tags and revalidation (`Tech_3.2.4`).
+- [ ] 3.2.5 Build the outlet differences tab and time-based menu controls (`UX_3.2.2`, `UX_3.2.3`).
+
+### 3.3 Images and file storage
+Refs: `PRD_3.3`, `HLD_3.3`, `Tech_3.3`, `UX_3.3`
+Done when: an uploaded photo appears on the menu through `next/image` and unused files are cleaned up.
+- [ ] 3.3.1 Build the upload route with token, type, size and path checks and `media_assets` (`Tech_3.3.1`).
+- [ ] 3.3.2 Configure `next/image` serving (`Tech_3.3.2`).
+- [ ] 3.3.3 Add the unused-asset cleanup job (`Tech_3.3.3`).
+- [ ] 3.3.4 Build the image uploader with cropping and errors (`UX_3.3.1`).
+
+### 3.4 Publishing, preview and history
+Refs: `PRD_3.4`, `HLD_3.4`, `Tech_3.4`, `UX_3.4`
+Done when: only published items appear to customers and staff can preview unpublished ones.
+- [ ] 3.4.1 Add draft and published status with revalidation (`Tech_3.4.1`).
+- [ ] 3.4.2 Build the staff-only preview (`Tech_3.4.2`).
+- [ ] 3.4.3 Create `menu_change_log` and the history drawer (`Tech_3.4.3`, `UX_3.4.2`).
+- [ ] 3.4.4 Build the preview in a `PhoneFrame` (`UX_3.4.1`).
+
+### 3.5 Import and export
+Refs: `PRD_3.5`, `HLD_3.5`, `Tech_3.5`, `UX_3.5`
+Done when: a CSV with one bad row imports nothing and reports the row.
+- [ ] 3.5.1 Define the CSV format and template (`Tech_3.5.1`).
+- [ ] 3.5.2 Build validation, dry run and all-or-nothing apply (`Tech_3.5.2`).
+- [ ] 3.5.3 Build export (`Tech_3.5.3`).
+- [ ] 3.5.4 Build the import wizard (`UX_3.5`).
+
+### 3.6 Pricing engine
+Refs: `PRD_3.6`, `HLD_3.6`, `Tech_3.6`
+Done when: unit and property tests pass and a tampered-price test fails safely.
+- [ ] 3.6.1 Build the pure `priceCart` in `src/modules/pricing` (`Tech_3.6.1`).
+- [ ] 3.6.2 Implement all validation rules and structured issues (`Tech_3.6.2`).
+- [ ] 3.6.3 Produce the line snapshot and totals shape (`Tech_3.6.3`).
+- [ ] 3.6.4 Add golden and property-based tests (`Tech_3.6.4`).
+
+### 3.7 Featured dishes
+Refs: `PRD_3.7`, `HLD_3.7`, `Tech_3.7`, `UX_3.7`
+Done when: chosen dishes can be saved, ordered and read by the public reader.
+- [ ] 3.7.1 Create `featured_items` with a maximum (`Tech_3.7.1`).
+- [ ] 3.7.2 Expose them through the public reader (`Tech_3.7.2`).
+- [ ] 3.7.3 Build the featured dishes picker (`UX_3.7`).
+
+**Phase 3 exit gate:** a seeded restaurant with two outlets has a complete menu with extras, an outlet price override, scheduled items and photos, and `priceCart` has full test coverage.
+
+---
+
+# Phase 4 — Public site and customer ordering
+
+**Goal:** landing page, restaurant pages, QR scanning, customer details, shared table sessions, cart, checkout and tracking. **Depends on:** Phases 2 and 3.
+
+### 4.1 Public routing and URL structure
+Refs: `PRD_4.1`, `HLD_4.1`, `Tech_4.1`, `UX_4.1`
+Done when: `/HOTELDEEPALI` and `/hoteldeepali` serve the same page and reserved words never resolve to a restaurant.
+- [ ] 4.1.1 Create the route map (`Tech_4.1.1`).
+- [ ] 4.1.2 Add handle middleware: lowercase, old-handle redirect (`Tech_4.1.2`).
+- [ ] 4.1.3 Set rendering strategy and cache tags per route (`Tech_4.1.3`).
+- [ ] 4.1.4 Add metadata, canonical, Open Graph images, sitemap, robots and structured data (`Tech_4.1.4`).
+- [ ] 4.1.5 Add `noindex` and no-referrer to `/t/` and `/r/` (`Tech_4.1.5`).
+
+### 4.2 Landing page and staff sign-in entry
+Refs: `PRD_4.2`, `HLD_4.2`, `Tech_4.2`, `UX_4.2`
+Done when: a visitor sees the landing page, finds "Sign in" at once, and the page loads fast on mobile.
+- [ ] 4.2.1 Build the static landing page and sections (`UX_4.2.1`, `Tech_4.2.1`).
+- [ ] 4.2.2 Build the hero demo animation with reduced-motion fallback (`UX_4.2.2`).
+- [ ] 4.2.3 Wire sign-in and create-restaurant actions (`Tech_4.2.2`, `Tech_4.2.3`).
+- [ ] 4.2.4 Check performance and accessibility targets (`UX_4.2.5`).
+
+### 4.3 Restaurant public page
+Refs: `PRD_4.3`, `HLD_4.3`, `Tech_4.3`, `UX_4.3`
+Done when: an anonymous visitor reads the menu at `/<handle>` and cannot order from it.
+- [ ] 4.3.1 Build `getPublicRestaurant` returning explicit published-only data (`Tech_4.3.1`).
+- [ ] 4.3.2 Build the shared `MenuBrowser` for view and order modes (`Tech_4.3.2`).
+- [ ] 4.3.3 Build the page layout, open-now state, famous dishes row, filters and theming (`UX_4.3.1`, `UX_4.3.5`).
+- [ ] 4.3.4 Build outlet list and outlet pages (`Tech_4.3.4`, `UX_4.3.2`).
+- [ ] 4.3.5 Build the scan screen and scanner with all states (`Tech_4.3.3`, `UX_4.3.3`).
+- [ ] 4.3.6 Return not-found for hidden pages (`Tech_4.3.5`, `UX_4.3.4`).
+
+### 4.4 QR scanning and table context
+Refs: `PRD_4.4`, `HLD_4.4`, `Tech_4.4`, `UX_4.4`
+Done when: valid, revoked and unknown codes behave as specified and invalid ones look identical.
+- [ ] 4.4.1 Build the `/t/[token]` handler and neutral not-found (`Tech_4.4.1`, `UX_4.4.3`).
+- [ ] 4.4.2 Set and verify the signed table-context cookie (`Tech_4.4.2`).
+- [ ] 4.4.3 Load the table menu with schedules and open-or-closed state (`Tech_4.4.3`, `UX_4.4.1`, `UX_4.4.2`).
+
+### 4.5 Customer identity (OTP is future scope)
+Refs: `PRD_4.5`, `HLD_4.5`, `Tech_4.5`, `UX_4.5`
+Done when: a customer can place an order after giving a name and phone, stored as unverified, and no verification code is ever sent.
+- [ ] 4.5.1 Build the name and phone sheet with validation (`Tech_4.5.1`, `UX_4.5.2`).
+- [ ] 4.5.2 Create `session_participants` with encrypted phone and hashed lookup (`Tech_4.5.2`).
+- [ ] 4.5.3 Add the `PhoneVerifier` interface with `none` and dev-only `dev` providers and the platform setting (`Tech_4.5.3`).
+- [ ] 4.5.4 Issue and check the participant token (`Tech_4.5.4`).
+- [ ] 4.5.5 Add phone encryption, masking and log redaction (`Tech_4.5.5`).
+- [-] 4.5.6 Phone OTP sending and the code-entry screen. **Future scope. Do not build.** (`PRD_9.8`, `Tech_9.8`, `UX_4.5.4`)
+
+### 4.6 Table sessions
+Refs: `PRD_4.6`, `HLD_4.6`, `Tech_4.6`
+Done when: two phones ordering at the same moment end up in one session and a second live session cannot exist.
+- [ ] 4.6.1 Create `table_sessions` with the partial unique index (`Tech_4.6.1`).
+- [ ] 4.6.2 Build `getOrCreateOpenSession` and test it concurrently (`Tech_4.6.2`).
+- [ ] 4.6.3 Implement join rules for bill-requested, disabled and closed (`Tech_4.6.3`).
+- [ ] 4.6.4 Add the stale-session alert job (`Tech_4.6.4`).
+- [ ] 4.6.5 Build the "2 people ordering" and "bill requested" messages (`UX_4.6`).
+
+### 4.7 Cart, checkout and order creation
+Refs: `PRD_4.7`, `HLD_4.7`, `Tech_4.7`, `UX_4.7`
+Done when: submitting the same request twice makes one order, and a tampered price never wins.
+- [ ] 4.7.1 Build the client cart with backup storage (`Tech_4.7.1`).
+- [ ] 4.7.2 Build `POST /api/orders` with the single transaction (`Tech_4.7.2`).
+- [ ] 4.7.3 Add `branch_counters` and order numbers (`Tech_4.7.3`).
+- [ ] 4.7.4 Add idempotency and a concurrency test (`Tech_4.7.4`).
+- [ ] 4.7.5 Return structured pricing issues (`Tech_4.7.5`).
+- [ ] 4.7.6 Support test orders (`Tech_4.7.6`).
+- [ ] 4.7.7 Build the item sheet, cart bar, cart sheet, server-error messages and the order-sent screen (`UX_4.7`).
+
+### 4.8 Customer order tracking
+Refs: `PRD_4.8`, `HLD_4.8`, `Tech_4.8`, `UX_4.8`
+Done when: everyone in a session sees the session's orders, and nobody sees another table's.
+- [ ] 4.8.1 Build the tracking endpoint and polling (`Tech_4.8.1`).
+- [ ] 4.8.2 Support additional orders in the same session (`Tech_4.8.2`).
+- [ ] 4.8.3 Map statuses to customer wording (`Tech_4.8.3`, `UX_4.8.1`).
+- [ ] 4.8.4 Build the tracking screen and its actions (`UX_4.8.2`, `UX_4.8.4`, `UX_4.8.5`).
+- [ ] 4.8.5 Build the offline banner and the thank-you screen (`UX_4.8.6`, `UX_4.8.7`).
+
+**Phase 4 exit gate:** a visitor reads a menu at `/<handle>`, scans a table QR, enters name and phone, orders, and a second phone joins and orders into the same session. Isolation tests cover every new endpoint.
+
+---
+
+# Phase 5 — Confirmation, kitchen and service
+
+**Goal:** the order lifecycle, confirmation, station tickets, dashboards, realtime and table control. **Depends on:** Phase 4, H.4 (Ably, Inngest).
+
+### 5.1 Order lifecycle and confirmation switch
+Refs: `PRD_5.1`, `PRD_2.2.1`, `HLD_5.1`, `Tech_5.1`, `UX_5.1`
+Done when: with the switch on orders wait, with it off they go straight to the kitchen, and illegal transitions throw.
+- [ ] 5.1.1 Implement the transition map and `transitionOrder` with row locking (`Tech_5.1.1`).
+- [ ] 5.1.2 Implement the auto-accept path and history entry (`Tech_5.1.2`).
+- [ ] 5.1.3 Store and use the confirmation snapshot on orders (`Tech_5.1.3`).
+- [ ] 5.1.4 Add the confirmation timeout escalation (`Tech_5.1.4`).
+- [ ] 5.1.5 Apply status presentation and setting-aware views (`UX_5.1`).
+
+### 5.2 Pending-orders inbox
+Refs: `PRD_5.2`, `HLD_5.2`, `Tech_5.2`, `UX_5.2`
+Done when: staff can confirm, decline and edit-then-confirm, and the customer is told.
+- [ ] 5.2.1 Build the inbox query and actions (`Tech_5.2.1`).
+- [ ] 5.2.2 Build edit-before-confirm with revisions (`Tech_5.2.2`).
+- [ ] 5.2.3 Build the confirm transaction (`Tech_5.2.3`).
+- [ ] 5.2.4 Build the inbox UI, alerts, age warnings and decline reasons (`UX_5.2`).
+
+### 5.3 Tickets and station routing
+Refs: `PRD_5.3`, `HLD_5.3`, `Tech_5.3`, `UX_5.3`
+Done when: an order with two stations makes two tickets, and the order is ready only when both are.
+- [ ] 5.3.1 Create ticket tables with the order and station uniqueness (`Tech_5.3.1`).
+- [ ] 5.3.2 Implement routing by station key with fallback and exception queue (`Tech_5.3.2`).
+- [ ] 5.3.3 Implement ticket transitions and the derived order status (`Tech_5.3.3`).
+- [ ] 5.3.4 Enforce permission and station scope (`Tech_5.3.4`).
+
+### 5.4 Boards and dashboards
+Refs: `PRD_5.4`, `HLD_5.4`, `Tech_5.4`, `UX_5.4`, `UX_5.3`
+Done when: the kitchen board runs on a tablet in landscape with sound and keep-awake.
+- [ ] 5.4.1 Create the branch dashboard routes (`Tech_5.4.1`).
+- [ ] 5.4.2 Prefetch and hydrate data (`Tech_5.4.2`).
+- [ ] 5.4.3 Build the kitchen board, cards, timers, undo and station picker (`UX_5.3`).
+- [ ] 5.4.4 Add wake lock and sound unlock (`Tech_5.4.3`).
+- [ ] 5.4.5 Build the waiter home and manager overview (`UX_5.4.1`, `UX_5.4.2`).
+
+### 5.5 Realtime and outbox
+Refs: `PRD_5.5`, `HLD_5.5`, `Tech_5.5`, `UX_5.5`
+Done when: a state change reaches an open board within seconds, and a dropped connection recovers by itself.
+- [ ] 5.5.1 Use the outbox in every state change (`Tech_5.5.1`).
+- [ ] 5.5.2 Build immediate dispatch and the Inngest sweeper (`Tech_5.5.2`).
+- [ ] 5.5.3 Build Ably channels and the token endpoint (`Tech_5.5.3`).
+- [ ] 5.5.4 Build resync and polling fallback (`Tech_5.5.4`).
+- [ ] 5.5.5 Wrap Ably behind a `Realtime` interface (`Tech_5.5.5`).
+- [ ] 5.5.6 Build `ConnectionBanner` behaviour on all live screens (`UX_5.5`).
+
+### 5.6 Waiter calls, bill requests and notifications
+Refs: `PRD_5.6`, `HLD_5.6`, `Tech_5.6`, `UX_5.6`
+Done when: a bill request blocks new orders and staff can unlock them.
+- [ ] 5.6.1 Create `service_requests` with duplicate folding (`Tech_5.6.1`).
+- [ ] 5.6.2 Implement bill request and unlock (`Tech_5.6.2`).
+- [ ] 5.6.3 Create `notifications` and in-app alerts (`Tech_5.6.3`).
+- [ ] 5.6.4 Build the alert strip and the bill request effects (`UX_5.6`).
+
+### 5.7 Cancellations and exceptions
+Refs: `PRD_5.7`, `HLD_5.7`, `Tech_5.7`, `UX_5.7`
+Done when: cancelling follows the cutoff and reasons are recorded.
+- [ ] 5.7.1 Implement cancel rules by state and permission (`Tech_5.7.1`).
+- [ ] 5.7.2 Implement ticket reassignment (`Tech_5.7.2`).
+- [ ] 5.7.3 Add configurable reasons (`Tech_5.7.3`).
+- [ ] 5.7.4 Build the cancel dialog and unrouted-item card (`UX_5.7`).
+
+### 5.8 Table board, transfer and manual close
+Refs: `PRD_5.8`, `HLD_5.8`, `Tech_5.8`, `UX_5.8`
+Done when: staff can move and close a session with a reason, and the unpaid amount is recorded.
+- [ ] 5.8.1 Build the board query (`Tech_5.8.1`).
+- [ ] 5.8.2 Implement transfer (`Tech_5.8.2`).
+- [ ] 5.8.3 Implement manual close with unpaid amount (`Tech_5.8.3`).
+- [ ] 5.8.4 Build the table board, transfer and close dialogs (`UX_5.8`).
+
+**Phase 5 exit gate:** a Playwright test runs scan, order, confirm, kitchen, ready, served with two phones in one session, in both switch positions.
+
+---
+
+# Phase 6 — Billing and payments
+
+**Goal:** accurate bills, discounts, cash and manual payments, closing, receipts, corrections, reconciliation. **Depends on:** Phase 5, H.6 for release.
+
+### 6.1 Money and tax engine
+Refs: `PRD_6.1`, `HLD_6.1`, `Tech_6.1`
+Done when: golden fixtures from the accountant pass.
+- [ ] 6.1.1 Finish money helpers (`Tech_6.1.1`).
+- [ ] 6.1.2 Implement the calculation order (`Tech_6.1.2`).
+- [ ] 6.1.3 Implement tax-inclusive extraction (`Tech_6.1.3`).
+- [ ] 6.1.4 Add golden fixtures (`Tech_6.1.4`).
+
+### 6.2 Bills
+Refs: `PRD_6.2`, `HLD_6.2`, `Tech_6.2`, `UX_6.2`
+Done when: a session's orders produce one bill that freezes at the first payment.
+- [ ] 6.2.1 Create `bills` and `bill_lines` (`Tech_6.2.1`).
+- [ ] 6.2.2 Implement recalculation and freezing (`Tech_6.2.2`).
+- [ ] 6.2.3 Store totals and tax breakup (`Tech_6.2.3`, `Tech_6.2.4`).
+- [ ] 6.2.4 Build the bill screen (`UX_6.2`).
+
+### 6.3 Discounts, comps and voids
+Refs: `PRD_6.3`, `HLD_6.3`, `Tech_6.3`, `UX_6.3`
+Done when: a discount above a person's limit needs an approver and is audited.
+- [ ] 6.3.1 Create `bill_adjustments` (`Tech_6.3.1`).
+- [ ] 6.3.2 Implement limits and approval by password re-entry (`Tech_6.3.2`).
+- [ ] 6.3.3 Build the discount, comp and void dialogs (`UX_6.3`).
+
+### 6.4 Payments
+Refs: `PRD_6.4`, `HLD_6.4`, `Tech_6.4`, `UX_6.4`
+Done when: the same payment recorded twice is stored once, and overpayment is rejected.
+- [ ] 6.4.1 Create `payments` with idempotency and cash change (`Tech_6.4.1`).
+- [ ] 6.4.2 Lock the bill while recording (`Tech_6.4.2`).
+- [ ] 6.4.3 Implement partial and split payments (`Tech_6.4.3`).
+- [ ] 6.4.4 Define the `PaymentProvider` interface (`Tech_6.4.4`).
+- [ ] 6.4.5 Build the payment sheet and split bill (`UX_6.4`).
+
+### 6.5 Session close rules
+Refs: `PRD_6.5`, `HLD_6.5`, `Tech_6.5`, `UX_6.5`
+Done when: a fully paid bill closes the session and a closed session rejects edits.
+- [ ] 6.5.1 Close on full payment inside the payment transaction (`Tech_6.5.1`).
+- [ ] 6.5.2 Add the `no_billable_orders` close (`Tech_6.5.2`).
+- [ ] 6.5.3 Enforce immutability in the service and with triggers (`Tech_6.5.3`).
+- [ ] 6.5.4 Build the paid and closed states (`UX_6.5`).
+
+### 6.6 Receipts and invoices
+Refs: `PRD_6.6`, `HLD_6.6`, `Tech_6.6`, `UX_6.6`
+Done when: a receipt prints on 80 mm and A4 and the customer link expires.
+- [ ] 6.6.1 Build the receipt view and print styles (`Tech_6.6.1`).
+- [ ] 6.6.2 Implement gapless invoice numbers (`Tech_6.6.2`).
+- [ ] 6.6.3 Build the customer receipt link (`Tech_6.6.3`).
+- [ ] 6.6.4 Build the receipt layout and actions (`UX_6.6`).
+
+### 6.7 Refunds and corrections
+Refs: `PRD_6.7`, `HLD_6.7`, `Tech_6.7`, `UX_6.7`
+Done when: a refund on a closed bill adds an entry and leaves the original untouched.
+- [ ] 6.7.1 Create `refunds` and `bill_corrections` (`Tech_6.7.1`).
+- [ ] 6.7.2 Enforce permission, reason and audit (`Tech_6.7.2`).
+- [ ] 6.7.3 Build the correction dialog (`UX_6.7`).
+
+### 6.8 Reconciliation
+Refs: `PRD_6.8`, `HLD_6.8`, `Tech_6.8`, `UX_6.8`
+Done when: differences between payments and bills are listed, not hidden.
+- [ ] 6.8.1 Build the daily comparison and `reconciliation_records` (`Tech_6.8.1`).
+- [ ] 6.8.2 Build the reconciliation table (`UX_6.8`).
+
+**Phase 6 exit gate:** a simulated service day on `dev` reconciles to zero difference. The accountant has reviewed tax and invoice output before any production release.
+
+---
+
+# Phase 7 — Reports and daily operations
+
+**Goal:** trustworthy reports, daily closing, exports, activity and email. **Depends on:** Phase 6.
+
+### 7.1 Reporting definitions and data model
+Refs: `PRD_7.1`, `HLD_7.1`, `Tech_7.1`, `UX_7.1`
+Done when: report totals equal sums over source transactions in tests.
+- [ ] 7.1.1 Write the glossary of metrics in code and docs (`Tech_7.1.1`).
+- [ ] 7.1.2 Create `report_*` views and indexes (`Tech_7.1.2`).
+- [ ] 7.1.3 Store `business_date` on orders, bills and payments (`Tech_7.1.3`).
+- [ ] 7.1.4 Add reconciliation tests (`Tech_7.1.4`).
+
+### 7.2 Daily closing
+Refs: `PRD_7.2`, `HLD_7.2`, `Tech_7.2`, `UX_7.2`
+Done when: a day can be closed with counted cash and reopened only by an Admin.
+- [ ] 7.2.1 Create `daily_closes` (`Tech_7.2.1`).
+- [ ] 7.2.2 Implement closing and reopening rules (`Tech_7.2.2`).
+- [ ] 7.2.3 Build the daily close wizard (`UX_7.2`).
+
+### 7.3 Reports
+Refs: `PRD_7.3`, `HLD_7.3`, `Tech_7.3`, `UX_7.3`
+Done when: every report respects permission and outlet scope.
+- [ ] 7.3.1 Build the report set queries (`Tech_7.3.1`).
+- [ ] 7.3.2 Add filters, pagination and scope (`Tech_7.3.2`).
+- [ ] 7.3.3 Build the reports home and report pages (`UX_7.3`).
+
+### 7.4 Exports
+Refs: `PRD_7.4`, `HLD_7.4`, `Tech_7.4`, `UX_7.4`
+Done when: every export is permissioned, limited and audited.
+- [ ] 7.4.1 Build streaming CSV exports (`Tech_7.4.1`).
+- [ ] 7.4.2 Build large-export jobs with expiring links (`Tech_7.4.2`).
+- [ ] 7.4.3 Build the export dialog (`UX_7.4`).
+
+### 7.5 Staff activity and operations polish
+Refs: `PRD_7.5`, `HLD_7.5`, `Tech_7.5`, `UX_7.5`
+Done when: Admins can see what each person did within their scope.
+- [ ] 7.5.1 Build the activity view from audit logs (`Tech_7.5.1`, `UX_7.5`).
+- [ ] 7.5.2 Polish deactivation and reassignment (`Tech_7.5.2`).
+
+### 7.6 Email notifications and jobs
+Refs: `PRD_7.6`, `HLD_7.6`, `Tech_7.6`, `UX_7.6`
+Done when: an email event is sent once even if triggered twice.
+- [ ] 7.6.1 Build Inngest email jobs with dedupe keys (`Tech_7.6.1`).
+- [ ] 7.6.2 Build React Email templates (`Tech_7.6.2`, `UX_7.6`).
+- [ ] 7.6.3 Trigger emails from outbox events only (`Tech_7.6.3`).
+
+**Phase 7 exit gate:** reports reconcile with source data, daily close works, exports are audited.
+
+---
+
+# Phase 8 — Platform admin and subscriptions
+
+**Goal:** the Super Admin console, plans, billing, online payments, limits, lifecycle. **Depends on:** Phases 1 and 6. Subtasks are refined when this phase is scheduled.
+
+### 8.1 Platform admin console
+Refs: `PRD_8.1`, `HLD_8.1`, `Tech_8.1`, `UX_8.1`
+- [ ] 8.1.1 Build the tenant directory, detail and health screens (`Tech_8.1.1`, `UX_8.1.2`).
+- [ ] 8.1.2 Build feature flags with overrides (`Tech_8.1.2`).
+- [ ] 8.1.3 Build suspend and reactivate with typed confirmation (`UX_8.1.3`).
+
+### 8.2 Plans, subscriptions and entitlements
+Refs: `PRD_8.2`, `HLD_8.2`, `Tech_8.2`, `UX_8.2`
+- [ ] 8.2.1 Create plan, price, subscription and override tables (`Tech_8.2.1`).
+- [ ] 8.2.2 Enforce entitlements and limits in services (`Tech_8.2.2`).
+- [ ] 8.2.3 Build plan configuration in the console (`Tech_8.2.3`).
+- [ ] 8.2.4 Build the plan and billing page and upgrade prompts (`UX_8.2`).
+
+### 8.3 Subscription billing and webhooks
+Refs: `PRD_8.3`, `HLD_8.3`, `Tech_8.3`, `UX_8.3`
+- [ ] 8.3.1 Confirm the provider and wrap it in `BillingProvider` (`Tech_8.3.1`).
+- [ ] 8.3.2 Build verified, idempotent webhooks (`Tech_8.3.2`).
+- [ ] 8.3.3 Build dunning and state banners (`Tech_8.3.3`, `UX_8.3`).
+- [ ] 8.3.4 Produce service invoices (`Tech_8.3.4`).
+
+### 8.4 Online customer payments
+Refs: `PRD_8.4`, `HLD_8.4`, `Tech_8.4`, `UX_8.4`
+- [!] 8.4.1 Blocked until the gateway-account decision is made (`PRD_8.4.2`, braindump Q8).
+- [ ] 8.4.2 Build the flow with verified webhooks and reconciliation (`Tech_8.4.1`, `Tech_8.4.3`).
+- [ ] 8.4.3 Build the customer and cashier payment views (`UX_8.4`).
+
+### 8.5 Usage tracking and limits
+Refs: `PRD_8.5`, `HLD_8.5`, `Tech_8.5`
+- [ ] 8.5.1 Record usage from events (`Tech_8.5.1`).
+- [ ] 8.5.2 Apply soft and hard limits (`Tech_8.5.2`).
+
+### 8.6 Tenant lifecycle
+Refs: `PRD_8.6`, `HLD_8.6`, `Tech_8.6`, `UX_8.6`
+- [ ] 8.6.1 Implement suspension behaviour (`Tech_8.6.1`).
+- [ ] 8.6.2 Implement data export (`Tech_8.6.2`).
+- [ ] 8.6.3 Implement deletion with grace period (`Tech_8.6.3`, `UX_8.6.1`).
+
+**Phase 8 exit gate:** a tenant subscribes, hits a limit, is suspended and recovers, with no data lost and no open table stranded.
+
+---
+
+# Phase 9 — Back office and expansion
+
+**Goal:** inventory, suppliers, expenses, CRM, printers, integrations, languages. Not scheduled. Subtasks are written when a module is chosen.
+
+| Task | Refs | State |
+|---|---|---|
+| 9.1 Inventory | `PRD_9.1`, `HLD_9.1`, `Tech_9.1`, `UX_9.1` | [ ] Not scheduled |
+| 9.2 Suppliers and purchase orders | `PRD_9.2`, `HLD_9.2`, `Tech_9.2`, `UX_9.2` | [ ] Not scheduled |
+| 9.3 Expenses | `PRD_9.3`, `HLD_9.3`, `Tech_9.3`, `UX_9.3` | [ ] Not scheduled |
+| 9.4 Customer CRM and loyalty | `PRD_9.4`, `HLD_9.4`, `Tech_9.4`, `UX_9.4` | [ ] Not scheduled |
+| 9.5 Printer integrations | `PRD_9.5`, `HLD_9.5`, `Tech_9.5`, `UX_9.5` | [ ] Not scheduled |
+| 9.6 Third-party integrations | `PRD_9.6`, `HLD_9.6`, `Tech_9.6`, `UX_9.6` | [ ] Not scheduled |
+| 9.7 Multi-language | `PRD_9.7`, `HLD_9.7`, `Tech_9.7`, `UX_9.7` | [ ] Not scheduled |
+| 9.8 Customer phone OTP verification | `PRD_9.8`, `HLD_9.8`, `Tech_9.8`, `UX_9.8`, `UX_4.5.4` | [-] Future scope. Do not build. |
+
+---
+
+# Log
+
+Agents add one line per finished task: date, task id, what changed, commit id.
+
+| Date | Task | Note | Commit |
+|---|---|---|---|
+| 2026-10-22 | Docs | PRD, tech approach, HLD, UI/UX, glossary, progress and braindump written | not committed |
