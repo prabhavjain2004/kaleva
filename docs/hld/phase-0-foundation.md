@@ -71,6 +71,9 @@ The isolation suite and the other required checks must pass before anything reac
 ### HLD_0.4.3 — Where coverage matters most
 Pricing, billing, state machines and permissions. Quality there matters more than a global percentage.
 
+### HLD_0.4.4 — Tests run on the real database engine [Decided]
+Integration, isolation and end-to-end tests run on Neon itself, not on Docker or any local stand-in, so row-level security, roles and transactions behave exactly as in production. To keep the shared database safe, every run works in its own uniquely named schema and removes only what it created. No Docker or local database is used anywhere in the project.
+
 ---
 
 ## HLD_0.5 — Observability and errors

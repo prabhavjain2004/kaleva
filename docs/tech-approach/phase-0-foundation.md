@@ -54,7 +54,7 @@ docs/         this documentation
 - Vercel Pro is required before real restaurants use the product, because the Hobby plan is non-commercial.
 
 ### Tech_0.2.3 — Neon projects and roles
-- One Neon project with a `main` branch for production and a `dev` branch for development. CI creates a temporary branch for every run (see `Tech_0.4.1`).
+- One Neon project with a `main` branch for production and a `dev` branch for development. Tests do not use a separate branch. They run in per-run schemas inside the development database (see `Tech_0.4.1`).
 - Two connection strings per environment: pooled for the running app, direct for migrations.
 - Two database roles:
   - `kaleva_owner` runs migrations and owns the tables.
@@ -80,7 +80,7 @@ docs/         this documentation
 - Each module owns a `schema.ts`. The Drizzle config collects them with a glob.
 
 ### Tech_0.3.2 — Migration policy
-- Migrations are generated on `dev`, reviewed in the diff and committed. `drizzle-kit push` is allowed only against a local database.
+- Migrations are generated on `dev`, reviewed in the diff and committed. `drizzle-kit push` is not used. Schema changes always go through generated, committed migrations.
 - They run against the direct connection string: on the `dev` deploy for the development database, and on the `main` deploy for production, before the new app version receives traffic.
 - Migrations are backward compatible. Add first, switch code, remove in a later release. A destructive change takes two releases.
 - A CI step checks that the schema in code and the committed migrations agree.
@@ -93,9 +93,11 @@ docs/         this documentation
 - Enumerations are `text` columns with check constraints, which are easier to evolve than Postgres enums.
 - Soft deletion uses `archived_at` only where history matters. Financial and audit rows are never deleted.
 
-### Tech_0.3.4 — Local development database
-- A local Postgres container or a personal Neon branch. A seed script creates two demo tenants for isolation tests.
-- The seed script refuses to run when the connection string points to production.
+### Tech_0.3.4 — Development database and seed data [Decided]
+- There is no Docker and no local database. Development and all tests use the Neon database configured in `.env` (see `Tech_0.4.1` for how tests stay isolated).
+- Connection settings live in `.env`, which is never read aloud, printed or committed. New secrets generated during development go in `.env.local`, which is also git-ignored. `.env.example` lists names only.
+- A seed script creates two demo tenants for isolation tests. It writes only into a per-run test schema, never into the main application schema.
+- Before any release, confirm that the database in `.env` is the development database and create a separate production branch with its own settings.
 
 ---
 
@@ -103,7 +105,9 @@ docs/         this documentation
 
 ### Tech_0.4.1 — Workflows
 - `ci` runs on every push to `dev` and every pull request into `main`: install with pnpm cache, lint, typecheck, unit tests, integration tests, isolation suite, migration check, build.
-- Integration tests create a temporary Neon branch from `dev`, run migrations, run the tests and delete the branch afterwards.
+- **Tests run on Neon itself, in per-run schemas [Decided].** Every test run, and every parallel test worker, creates a uniquely named schema inside the Neon development database, applies the migrations into it, runs, and then drops only that schema. Tests never read or write any other schema, and never drop, truncate or alter anything they did not create in that run.
+- The roles `kaleva_owner` and `kaleva_app` are created once with idempotent SQL over the direct connection. Isolation and row-level-security tests run as `kaleva_app`, which does not own tables and has no `BYPASSRLS`.
+- When a Neon API key is available in CI, the per-run schema may be replaced by a temporary Neon branch that is deleted afterwards. This is an optional improvement, not a requirement.
 - `e2e` runs the Playwright smoke suite against the `dev` deployment, and against the preview of a pull request into `main`.
 
 ### Tech_0.4.2 — Test layers

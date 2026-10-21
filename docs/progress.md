@@ -19,7 +19,7 @@ This is the working list for agents. It says **what to build, in what order, and
 
 1. **Read before you build.** For the task you pick up, open every ID on its `Refs` line and read those items fully. Also skim [glossary.md](./glossary.md).
 2. **Go in order.** Finish tasks in order within a phase. Do not start a phase before the previous phase's exit gate passes, unless the task says it can run in parallel.
-3. **Work on `dev` only.** Commit directly to `dev`. There are no other branches. Releases happen only by pull request from `dev` into `main` (`PRD_0.2`). Never push to `main`.
+3. **Work on `dev` only.** Commit directly to `dev`. There are no other branches. Releases happen only by pull request from `dev` into `main` (`PRD_0.2`). Never push to `main`. **Do not push anything during a build run. Commit locally on `dev`. The owner reviews the commits and pushes.**
 4. **Do not build `[Future scope]` items.** In particular, **phone OTP sending is not built** (`PRD_4.5.2`, `PRD_9.8`). Phase 4 builds only the name and phone step and the verifier interface.
 5. **Definition of done** is `PRD_0.4.1`. A task is done only when it has validation and server-side authorisation, organisation and outlet scoping, migrations, tests (unit, integration, negative permission, and concurrency or idempotency where relevant), loading, empty and error states, audit events for sensitive actions, updated docs and verified behaviour on `dev`.
 6. **Every new endpoint, Server Action or service function** must be added to the tenant-isolation registry and covered by a cross-tenant negative test (`Tech_1.3.5`). A missing entry fails CI.
@@ -28,7 +28,8 @@ This is the working list for agents. It says **what to build, in what order, and
 9. **Do not guess.** If a document does not decide something, pick the safest option, write the question in [braindump.md](./braindump.md) under "Questions", note it on the task and carry on only if the choice is easy to reverse. Otherwise mark the subtask `[!]` and stop.
 10. **IDs never change.** If a document needs correcting, edit the text, keep the ID, and mention it in the log below.
 11. **Secrets never go in the repository.** Update `.env.example` whenever a variable is added. A real `.env` file already exists in the repository root. **Never open, print, copy or commit it.** Create `.gitignore` (covering `.env*` except `.env.example`) before the first commit, and check `git status` before every commit.
-12. **After finishing a subtask:** tick it, and add a short note and the commit id on the task if anything was non-obvious. After finishing a task, add one line to the log at the bottom.
+12. **Tests run on the Neon database from `.env`, in per-run schemas** (`Tech_0.4.1`, `HLD_0.4.4`). No Docker and no local database. Every run uses its own uniquely named schema and drops only what it created. Never touch other schemas. Secrets you generate go in `.env.local` (git-ignored). Use pnpm only.
+13. **After finishing a subtask:** tick it, and add a short note and the commit id on the task if anything was non-obvious. After finishing a task, add one line to the log at the bottom.
 
 ### Status marks
 `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked (say why) · `[-]` deferred or future scope, do not build
@@ -39,7 +40,7 @@ This is the working list for agents. It says **what to build, in what order, and
 
 Agents cannot do these. Mark `[x]` when done so blocked tasks can proceed.
 
-- [ ] H.1 Create the Neon project with a production branch and a `dev` branch (`Tech_0.2.3`). Provide the pooled and direct connection strings for each, as environment variables.
+- [x] H.1 A Neon database is configured in `.env` and is used for development and tests. Still to do before release: confirm it is the development database, and create a separate production branch with its own connection settings (`Tech_0.2.3`, `Tech_0.3.4`).
 - [ ] H.2 Create the Vercel project linked to this GitHub repository. Production branch `main`. Attach a domain. Choose a Pro plan before real restaurants use it (`Tech_0.2.2`).
 - [ ] H.3 In GitHub, make `dev` the default branch and add the branch rules for `main` and `dev` if the agent cannot (`Tech_0.2.1`).
 - [ ] H.4 Create accounts and keys when their task starts: Sentry (Phase 0), Resend (Phase 1), Upstash Redis (Phase 1), Ably (Phase 5), Inngest (Phase 5), Vercel Blob (Phase 3).
@@ -62,6 +63,7 @@ Agents cannot do these. Mark `[x]` when done so blocked tasks can proceed.
 | 7 | Reports and daily operations | Not started | Report totals equal sums over source transactions. Daily close works |
 | 8 | Platform admin and subscriptions | Not started | A tenant can subscribe, be limited, be suspended and recover |
 | 9 | Back office and expansion | Not scheduled | Scheduled module by module |
+| Final | Real-server verification | Not started | Migrations applied to the Neon database, the real app running against it, end-to-end journeys passing |
 
 ---
 
@@ -75,12 +77,13 @@ Done when: `pnpm install`, `pnpm lint`, `pnpm typecheck` and `pnpm build` all pa
 - [ ] 0.1.1 Initialise a Next.js App Router project with TypeScript strict, pnpm and pinned versions (`Tech_0.1.1`).
 - [ ] 0.1.2 Create `src/app`, `src/modules`, `src/components`, `src/lib` and the module file layout (`Tech_0.1.2`).
 - [ ] 0.1.3 Add ESLint and Prettier. Add a lint rule for module boundaries and one that bans importing the raw database client outside `src/lib/db` (`Tech_0.1.3`).
-- [ ] 0.1.4 **First of all, add `.gitignore`** (ignore `.env*` except `.env.example`, `node_modules`, `.next`, build output). Then add `.nvmrc`, `.env.example` and a developer `README.md` (how to run, test, structure). Never read or commit the existing `.env`.
+- [ ] 0.1.4 **First of all, add `.gitignore`** (ignore `.env*` except `.env.example`, `node_modules`, `.next`, build output). Then add `.nvmrc`, `.env.example` and a developer `README.md` (how to run, test, structure). Never print or commit the existing `.env`.
+- [ ] 0.1.5 Create a short `CLAUDE.md` in the repository root telling any future session to read `docs/README.md` and `docs/progress.md` and follow their rules: work on `dev`, commit locally and never push, never expose `.env`, no OTP, no guessing, pnpm only, tests run on Neon in per-run schemas.
 
 ### 0.2 Environments, branches and deployment
 Refs: `PRD_0.2`, `HLD_0.2`, `Tech_0.2`
 Done when: pushing to `dev` deploys to the dev URL and merging a pull request into `main` deploys production.
-- [ ] 0.2.1 Make the first commit on `dev` (including everything in `docs/`, but not `.env`), create `main` from it and push both (`Tech_0.2.1`).
+- [x] 0.2.1 First commit on `dev` (everything in `docs/`, root `README.md` and `.gitignore`, not `.env`), `main` created from it, both pushed (`Tech_0.2.1`). Done at the owner's request. Commit `9341f35`.
 - [ ] 0.2.2 Apply or document the GitHub branch rules for `main` and `dev` (H.3).
 - [ ] 0.2.3 Connect Vercel, scope environment variables to Production and Preview, and give `dev` a stable alias (`Tech_0.2.2`).
 - [ ] 0.2.4 Configure Neon connection strings and the `kaleva_owner` and `kaleva_app` roles, with `kaleva_app` lacking `BYPASSRLS` (`Tech_0.2.3`).
@@ -92,14 +95,15 @@ Done when: a migration generated on `dev` applies to the dev database through CI
 - [ ] 0.3.1 Configure Drizzle with the `neon-serverless` pool client in `src/lib/db` (`Tech_0.3.1`).
 - [ ] 0.3.2 Add `db:generate` and `db:migrate` scripts that use the direct connection string (`Tech_0.3.2`).
 - [ ] 0.3.3 Add shared column helpers: UUIDv7 id, timestamps, `organization_id`, `branch_id`, money and basis-point types (`Tech_0.3.3`).
-- [ ] 0.3.4 Add a seed script for two demo tenants that refuses to run against production (`Tech_0.3.4`).
+- [ ] 0.3.4 Add a seed script for two demo tenants that writes only into per-run test schemas, never into the main application schema (`Tech_0.3.4`).
 - [ ] 0.3.5 Add the migration consistency check used in CI.
+- [ ] 0.3.6 Connect to the Neon database from `.env`: adapt `env.ts` and `.env.example` to the variable names present, run a connectivity check, create the `kaleva_owner` and `kaleva_app` roles with idempotent SQL over the direct connection, and build the per-run schema helper that tests use (`Tech_0.2.3`, `Tech_0.4.1`, `Tech_0.3.4`).
 
 ### 0.4 CI/CD and quality gates
 Refs: `PRD_0.4`, `HLD_0.4`, `Tech_0.4`
 Done when: a pull request with a failing test cannot merge into `main`.
 - [ ] 0.4.1 Add the `ci` workflow: install, lint, typecheck, unit, integration, isolation, migration check, build (`Tech_0.4.1`).
-- [ ] 0.4.2 Create and delete a temporary Neon branch for each CI run for integration tests (`Tech_0.4.1`).
+- [ ] 0.4.2 Make integration and isolation tests create a uniquely named schema per run and per worker, apply migrations into it, and drop only that schema afterwards. Use a temporary Neon branch instead only when a Neon API key exists (`Tech_0.4.1`, `HLD_0.4.4`).
 - [ ] 0.4.3 Configure Vitest for unit and integration tests (`Tech_0.4.2`).
 - [ ] 0.4.4 Configure Playwright with one smoke test against the `dev` deployment (`Tech_0.4.2`).
 - [ ] 0.4.5 Turn on Dependabot and secret scanning (`Tech_0.4.4`).
@@ -687,6 +691,20 @@ Refs: `PRD_8.6`, `HLD_8.6`, `Tech_8.6`, `UX_8.6`
 | 9.6 Third-party integrations | `PRD_9.6`, `HLD_9.6`, `Tech_9.6`, `UX_9.6` | [ ] Not scheduled |
 | 9.7 Multi-language | `PRD_9.7`, `HLD_9.7`, `Tech_9.7`, `UX_9.7` | [ ] Not scheduled |
 | 9.8 Customer phone OTP verification | `PRD_9.8`, `HLD_9.8`, `Tech_9.8`, `UX_9.8`, `UX_4.5.4` | [-] Future scope. Do not build. |
+
+---
+
+# Final — Real-server verification
+
+Run this after every buildable phase is complete and all automated checks pass. It proves the product works on the real Neon database and a really running server, not just in tests.
+Refs: `PRD_0.2`, `PRD_0.4`, `HLD_0.4.4`, `Tech_0.3`, `Tech_0.4`
+- [ ] F.1 Apply the migrations to the main application schema of the Neon database from `.env`. Additive only. Never drop, truncate or alter anything that was not created by Kaleva.
+- [ ] F.2 Confirm the `kaleva_owner` and `kaleva_app` roles and the row-level security policies exist on the real database, and that the runtime role has no `BYPASSRLS`.
+- [ ] F.3 Build and start the real application against the Neon database (`pnpm build`, then `pnpm start` or the dev server).
+- [ ] F.4 Run the Playwright end-to-end journeys against the running server: onboarding, handle and public page, QR scan, name and phone, two phones ordering into one session, confirmation (switch on and off), kitchen, service requests, bill, cash and split payments, close, receipt, reports, daily close, platform console, subscriptions with limits.
+- [ ] F.5 Run the tenant-isolation checks against the real database.
+- [ ] F.6 Use clearly marked test tenants and remove only the rows created during verification.
+- [ ] F.7 Record the results here and in `braindump.md` under "Handover".
 
 ---
 

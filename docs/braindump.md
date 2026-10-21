@@ -21,6 +21,10 @@ Agents may add to **Questions** when a document does not decide something (see `
 - Chains: one brand page with an outlet list, plus a page per outlet.
 - Customer phone OTP is the target but **not built now**. Name and phone are collected, unverified.
 - No sprints. Phases in `progress.md` replace them.
+- pnpm is the only package manager.
+- No Docker and no local database. Development and all tests run on the Neon database configured in `.env`.
+- Build runs commit locally on `dev` and never push. The owner reviews and pushes.
+- After everything is built, migrations are applied to Neon and the real running app is verified end to end (`progress.md`, section "Final — Real-server verification").
 
 ---
 
@@ -94,6 +98,9 @@ Nothing here is planned.
 
 - **Better Auth organisation plugin.** Decided to use custom tenancy tables. Re-check at the start of Phase 1 and write an ADR (`Tech_1.1.6`).
 - **Neon region.** Confirm a Mumbai region exists on the chosen plan, and turn off scale-to-zero for production.
+- **Shared database for tests.** Tests run in per-run schemas on the one Neon database in `.env` (`HLD_0.4.4`). That is safe for existing data only if every run drops just its own schema. Also confirm that this database is the development one before any release, because roles (`kaleva_owner`, `kaleva_app`) are shared across the whole database and the final verification applies migrations to its main schema.
+- **Test speed on Neon.** Tests talk to a remote database, so they are slower than local ones and need generous timeouts. Keep unit tests free of the database so the fast loop stays fast.
+- **Parallel workers.** Each worker needs its own schema name. Confirm the schema-per-worker helper cannot collide.
 - **Driver choice.** `neon-http` cannot run interactive transactions. Confirm the `neon-serverless` pool works on the Vercel runtime used, including the WebSocket setup.
 - **RLS and roles.** Make sure the runtime role is not a table owner and has no `BYPASSRLS`. Test with raw SQL.
 - **`ON CONFLICT` on a partial unique index.** The conflict target must repeat the index predicate. Prove it in a concurrency test before building on it (`Tech_4.6.2`).

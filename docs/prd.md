@@ -196,9 +196,9 @@ Exactly two permanent Git branches: `dev` (development) and `main` (production).
 |---|---|---|---|
 | Development | `dev` | Neon `dev` branch | Test data only |
 | Production | `main` | Neon production | Real tenant data only |
-| CI | any push or pull request | Temporary Neon branch per run | Generated test data |
+| Tests and CI | any run | A uniquely named schema inside the Neon development database, dropped after the run | Generated test data |
 
-Secrets are separate per environment. Production never receives test or seed data.
+Secrets are separate per environment. Production never receives test or seed data. Automated tests run on the Neon development database inside per-run schemas and never touch other data. No Docker or local database is used.
 
 ### PRD_0.2.3 — Release rules [Decided]
 - `main` is protected: no direct pushes, changes arrive only through a pull request from `dev`.
