@@ -138,6 +138,8 @@ export function formatInr(
   return `${paise < 0 ? "-" : ""}${symbol ? "₹" : ""}${body}`;
 }
 
+export const formatPaise = formatInr;
+
 /** Parses what a person types ("120", "120.5", "1,200.50") into paise. Returns null when it is not a valid amount. */
 export function parseRupees(input: string): Paise | null {
   const cleaned = input.replace(/[₹,\s]/g, "");

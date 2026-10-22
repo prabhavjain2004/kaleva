@@ -13,9 +13,16 @@ export default async function PlatformConsoleLayout({ children }: { children: Re
   return (
     <PlatformFrame>
       <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3 md:px-8">
-        <div className="flex items-center gap-2 text-primary">
-          <ShieldCheck className="size-6" aria-hidden="true" />
-          <span className="text-lg font-semibold">Kaleva Platform</span>
+        <div className="flex items-center gap-6">
+          <div className="flex items-center gap-2 text-primary font-semibold">
+            <ShieldCheck className="size-6" aria-hidden="true" />
+            <span className="text-lg">Kaleva Platform</span>
+          </div>
+          <nav className="hidden items-center gap-4 text-sm md:flex">
+            <a href="/platform" className="hover:text-primary transition-colors">Restaurants</a>
+            <a href="/platform/plans" className="hover:text-primary transition-colors">Plans</a>
+            <a href="/platform/flags" className="hover:text-primary transition-colors">Feature Flags</a>
+          </nav>
         </div>
         <div className="flex items-center gap-3">
           <span className="hidden text-sm text-text-muted sm:inline">{admin.email}</span>

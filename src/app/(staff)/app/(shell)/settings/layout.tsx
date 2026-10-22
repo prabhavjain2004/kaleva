@@ -20,6 +20,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
     { href: "/app/settings/outlets", label: outlets.length > 1 ? "Outlets" : "Outlet" },
     { href: "/app/settings/ordering", label: "Ordering" },
     { href: "/app/settings/billing", label: "Billing and tax" },
+    { href: "/app/settings/subscription", label: "Plan & subscription" },
     { href: "/app/settings/public-page", label: "Public page" },
     ...(several ? [{ href: "/app/settings/counters", label: "Kitchen counters" }] : []),
     { href: "/app/team", label: "Team" },

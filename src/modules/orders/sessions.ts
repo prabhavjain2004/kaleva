@@ -3,6 +3,7 @@ import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { participantTokenHash } from "./participants";
 import { sessionParticipants, tableSessions, type SessionStatus } from "./schema";
+import { organizations } from "../tenancy/schema";
 
 /**
  * Table sessions (Tech_4.6). A table has no session until its first order. The database allows at most one session that is
@@ -34,13 +35,25 @@ export async function getOrCreateOpenSession(
         isTest: tableSessions.isTest,
       });
     const created = inserted[0];
-    if (created)
+    if (created) {
+      const [org] = await tx
+        .select({ status: organizations.status })
+        .from(organizations)
+        .where(eq(organizations.id, at.organizationId))
+        .limit(1);
+      if (org?.status === "suspended") {
+        throw AppError.rule(
+          "Online ordering is paused for this restaurant. Active tables can still be served and billed. Contact management to resume ordering.",
+          { details: { reason: "restaurant_suspended" } },
+        );
+      }
       return {
         id: created.id,
         status: created.status as SessionStatus,
         created: true,
         isTest: created.isTest,
       };
+    }
 
     const [live] = await tx
       .select({ id: tableSessions.id, status: tableSessions.status, isTest: tableSessions.isTest })

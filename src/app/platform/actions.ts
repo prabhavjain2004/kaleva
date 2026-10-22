@@ -16,6 +16,11 @@ import {
   platformSignOut,
   revokeSupportAccess,
 } from "@/modules/platform";
+import {
+  suspendTenant,
+  reactivateTenant,
+  setFeatureFlagOverride,
+} from "@/modules/subscriptions";
 
 const text = (fd: FormData, key: string) => (typeof fd.get(key) === "string" ? (fd.get(key) as string) : "");
 
@@ -68,3 +73,27 @@ export const endAccessAction = platformFormAction("platform.action.endAccess", a
   await revokeSupportAccess(admin.id, text(fd, "grantId"));
   redirect("/platform");
 });
+
+export const suspendTenantAction = platformFormAction("platform.action.suspendTenant", async (admin, fd) => {
+  const orgId = text(fd, "organizationId");
+  const reason = text(fd, "reason");
+  const confirmedName = text(fd, "confirmedName");
+  await suspendTenant(admin.id, orgId, { reason, confirmedName });
+  redirect("/platform");
+});
+
+export const reactivateTenantAction = platformFormAction("platform.action.reactivateTenant", async (admin, fd) => {
+  const orgId = text(fd, "organizationId");
+  const reason = text(fd, "reason");
+  await reactivateTenant(admin.id, orgId, { reason });
+  redirect("/platform");
+});
+
+export const setFlagOverrideAction = platformFormAction("platform.action.setFlagOverride", async (admin, fd) => {
+  const orgId = text(fd, "organizationId");
+  const flagKey = text(fd, "flagKey");
+  const enabled = text(fd, "enabled") === "true";
+  await setFeatureFlagOverride(admin.id, orgId, flagKey, enabled);
+  redirect("/platform/flags");
+});
+

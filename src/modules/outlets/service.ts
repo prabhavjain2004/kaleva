@@ -8,6 +8,7 @@ import { audit } from "@/modules/audit";
 import { ensureOutletHandle } from "@/modules/publicpage";
 import { copyStations, insertDefaultStation } from "@/modules/stations";
 import { copyServiceCharge, insertServiceCharge } from "@/modules/taxes";
+import { checkLimit } from "@/modules/subscriptions";
 import {
   createBranchRow,
   getBranchDetails,
@@ -239,6 +240,7 @@ export const addOutletSchema = z.object({
 /** "Add another outlet": copies settings, hours, counters and the service charge from a chosen outlet, and switches the restaurant to multi-outlet mode. */
 export const addOutlet = defineService("outlets.addOutlet", async (ctx: TenantContext, raw: unknown): Promise<{ branchId: string }> => {
   if (ctx.kind !== "admin") throw AppError.forbidden("Only Admins can add an outlet.");
+  await checkLimit(ctx, "outlets");
   const parsed = addOutletSchema.safeParse(raw);
   if (!parsed.success) throw AppError.validation("Check the highlighted fields.", fieldsFrom(parsed.error));
   return forTenant(ctx, async (tx) => {

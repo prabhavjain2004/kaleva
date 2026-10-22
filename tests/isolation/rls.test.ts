@@ -22,6 +22,10 @@ const GLOBAL_TABLES = new Set([
   "idempotency_records",
   "platform_admins",
   "platform_sessions",
+  "plans",
+  "plan_prices",
+  "feature_flags",
+  "webhook_events",
 ]);
 
 beforeAll(async () => {

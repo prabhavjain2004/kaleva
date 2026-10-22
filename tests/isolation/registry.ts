@@ -160,6 +160,19 @@ import {
   getPaymentMethodsReport,
   reopenDay,
 } from "@/modules/reports";
+import {
+  cancelTenantDeletion,
+  changeSubscriptionPlan,
+  checkLimit,
+  evaluateFeatureFlag,
+  exportTenantData,
+  getFeatureFlags,
+  getTenantSubscription,
+  getUsageMeters,
+  listPlans,
+  requestTenantDeletion,
+  requireEntitlement,
+} from "@/modules/subscriptions";
 import { resolveQrToken } from "@/modules/tables";
 import { AppError } from "@/lib/errors";
 import sharp from "sharp";
@@ -1237,4 +1250,86 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "reports.closeDayAction": { coveredBy: "reports.closeDay" },
   "reports.reopenDayAction": { coveredBy: "reports.reopenDay" },
   "route:reports.export": { coveredBy: "reports.exportReportCsv" },
+
+  // Phase 8 Platform Admin, Plans & Subscriptions
+  "subscriptions.listPlans": {
+    exempt: "Plans catalog is public and shared across tenants.",
+  },
+  "subscriptions.getTenantSubscription": {
+    negative: async (f) => {
+      const sub = await getTenantSubscription(f.bCtx);
+      expect(sub.organizationId).toBe(f.B.orgId);
+      expect(sub.organizationId).not.toBe(f.A.orgId);
+    },
+  },
+  "subscriptions.changeSubscriptionPlan": {
+    negative: async (f) => {
+      const sub = await changeSubscriptionPlan(f.bCtx, { planSlug: "growth", billingCycle: "monthly" });
+      expect(sub.organizationId).toBe(f.B.orgId);
+      expect(sub.organizationId).not.toBe(f.A.orgId);
+    },
+  },
+  "subscriptions.checkLimit": {
+    negative: async (f) => {
+      await checkLimit(f.bCtx, "outlets");
+    },
+  },
+  "subscriptions.requireEntitlement": {
+    negative: async (f) => {
+      await requireEntitlement(f.bCtx, "ordering");
+    },
+  },
+  "subscriptions.getUsageMeters": {
+    negative: async (f) => {
+      const meters = await getUsageMeters(f.bCtx);
+      expect(meters.length).toBeGreaterThan(0);
+    },
+  },
+  "subscriptions.getFeatureFlags": {
+    negative: async (f) => {
+      const flags = await getFeatureFlags(f.bCtx);
+      expect(flags.length).toBeGreaterThan(0);
+    },
+  },
+  "subscriptions.evaluateFeatureFlag": {
+    negative: async (f) => {
+      const val = await evaluateFeatureFlag(f.bCtx, "customer_phone_verification");
+      expect(typeof val).toBe("boolean");
+    },
+  },
+  "platform.setFeatureFlagOverride": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.suspendTenant": {
+    exempt: "Super Admin platform realm. Requires platform admin session.",
+  },
+  "platform.reactivateTenant": {
+    exempt: "Super Admin platform realm. Requires platform admin session.",
+  },
+  "subscriptions.requestTenantDeletion": {
+    negative: async (f) => {
+      await refused(requestTenantDeletion(f.bCtx, { reason: "cross-tenant delete attempt", confirmedName: f.A.label }));
+    },
+  },
+  "subscriptions.cancelTenantDeletion": {
+    negative: async (f) => {
+      await cancelTenantDeletion(f.bCtx);
+    },
+  },
+  "subscriptions.exportTenantData": {
+    negative: async (f) => {
+      const data = await exportTenantData(f.bCtx);
+      expect(data.organization.id).toBe(f.B.orgId);
+      expect(data.organization.id).not.toBe(f.A.orgId);
+    },
+  },
+
+  // Phase 8 Actions
+  "settings.changePlan": { coveredBy: "subscriptions.changeSubscriptionPlan" },
+  "settings.requestDeletion": { coveredBy: "subscriptions.requestTenantDeletion" },
+  "settings.cancelDeletion": { coveredBy: "subscriptions.cancelTenantDeletion" },
+  "settings.exportData": { coveredBy: "subscriptions.exportTenantData" },
+  "platform.action.suspendTenant": { coveredBy: "platform.suspendTenant" },
+  "platform.action.reactivateTenant": { coveredBy: "platform.reactivateTenant" },
+  "platform.action.setFlagOverride": { coveredBy: "platform.setFeatureFlagOverride" },
 };

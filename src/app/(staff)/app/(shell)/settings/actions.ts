@@ -12,6 +12,12 @@ import { saveProfile } from "@/modules/onboarding";
 import { savePublicPageSettings, setHandle, setOutletHandle } from "@/modules/publicpage";
 import { createStation, deleteStation, renameStation } from "@/modules/stations";
 import { addTaxRate, saveServiceCharge, saveTaxDetails } from "@/modules/taxes";
+import {
+  changeSubscriptionPlan,
+  requestTenantDeletion,
+  cancelTenantDeletion,
+  exportTenantData,
+} from "@/modules/subscriptions";
 
 const OUTLET_COOKIE = "kaleva-outlet";
 
@@ -199,3 +205,36 @@ export const deleteStationAction = staffFormAction("settings.deleteStation", asy
   revalidatePath("/app/settings/counters");
   return { status: "ok", message: "Counter removed." };
 });
+
+/* ---------- Subscriptions & Lifecycle ---------- */
+
+export const changePlanAction = staffFormAction("settings.changePlan", async (ctx, fd) => {
+  const planSlug = formText(fd, "planSlug");
+  const billingCycle = (formText(fd, "billingCycle") || "monthly") as "monthly" | "annual";
+  const updated = await changeSubscriptionPlan(ctx, { planSlug, billingCycle });
+  revalidatePath("/app/settings/subscription");
+  revalidatePath("/app", "layout");
+  return { status: "ok", message: `Your plan has been updated to ${updated.planName}.` };
+});
+
+export const requestDeletionAction = staffFormAction("settings.requestDeletion", async (ctx, fd) => {
+  const reason = formText(fd, "reason");
+  const confirmedName = formText(fd, "confirmedName");
+  await requestTenantDeletion(ctx, { reason, confirmedName });
+  revalidatePath("/app/settings/subscription");
+  revalidatePath("/app", "layout");
+  return { status: "ok", message: "Deletion scheduled with a 30-day grace period. You can cancel anytime before it expires." };
+});
+
+export const cancelDeletionAction = staffFormAction("settings.cancelDeletion", async (ctx) => {
+  await cancelTenantDeletion(ctx);
+  revalidatePath("/app/settings/subscription");
+  revalidatePath("/app", "layout");
+  return { status: "ok", message: "Deletion cancelled. Your restaurant is active." };
+});
+
+export const exportDataAction = staffFormAction("settings.exportData", async (ctx) => {
+  await exportTenantData(ctx);
+  return { status: "ok", message: "Data export compiled successfully." };
+});
+

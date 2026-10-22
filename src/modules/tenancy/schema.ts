@@ -76,6 +76,12 @@ export const organizations = pgTable(
       to: kalevaPlatform,
       using: sql`true`,
     }),
+    pgPolicy("organizations_platform_update", {
+      for: "update",
+      to: kalevaPlatform,
+      using: sql`true`,
+      withCheck: sql`true`,
+    }),
   ],
 );
 

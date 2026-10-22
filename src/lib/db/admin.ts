@@ -149,6 +149,16 @@ export function grantStatements(schema: string): string {
     ${ifTable(schema, "users", `revoke all on ${s}.users from ${platform}`)}
     ${ifTable(schema, "users", `grant select (id, name, email) on ${s}.users to ${platform}`)}
     ${ifTable(schema, "support_access_grants", `grant insert, update on ${s}.support_access_grants to ${platform}`)}
+    ${ifTable(schema, "plans", `grant insert, update, delete on ${s}.plans to ${platform}`)}
+    ${ifTable(schema, "plan_prices", `grant insert, update, delete on ${s}.plan_prices to ${platform}`)}
+    ${ifTable(schema, "feature_flags", `grant insert, update, delete on ${s}.feature_flags to ${platform}`)}
+    ${ifTable(schema, "feature_flag_overrides", `grant insert, update, delete on ${s}.feature_flag_overrides to ${platform}`)}
+    ${ifTable(schema, "subscriptions", `grant insert, update on ${s}.subscriptions to ${platform}`)}
+    ${ifTable(schema, "entitlement_overrides", `grant insert, update, delete on ${s}.entitlement_overrides to ${platform}`)}
+    ${ifTable(schema, "usage_records", `grant insert, update, delete on ${s}.usage_records to ${platform}`)}
+    ${ifTable(schema, "tenant_deletions", `grant insert, update on ${s}.tenant_deletions to ${platform}`)}
+    ${ifTable(schema, "organizations", `grant update (status, updated_at) on ${s}.organizations to ${platform}`)}
+    ${ifTable(schema, "webhook_events", `grant insert, update on ${s}.webhook_events to ${platform}`)}
     ${ifTable(schema, "audit_logs", `revoke update, delete, truncate on ${s}.audit_logs from ${platform}`)}
     ${ifTable(schema, "audit_logs", `grant insert on ${s}.audit_logs to ${platform}`)}`;
 }

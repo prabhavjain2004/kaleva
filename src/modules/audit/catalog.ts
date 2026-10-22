@@ -78,12 +78,19 @@ export const AUDIT_ACTIONS = {
   "daily_close.reopened": "A closed business day was reopened",
   "report.exported": "Report data was exported to CSV",
 
-  // Platform
+  // Platform & Subscriptions (Phase 8)
   "platform.sign_in": "Platform administrator signed in",
   "platform.sign_in_failed": "Platform sign-in failed",
   "support_access.granted": "Support access was opened",
   "support_access.used": "Support access was used to read data",
   "support_access.revoked": "Support access was closed",
+  "subscription.plan_changed": "Subscription plan was changed",
+  "feature_flag_override.updated": "Feature flag override was updated",
+  "tenant.suspended": "Restaurant account was suspended",
+  "tenant.reactivated": "Restaurant account was reactivated",
+  "tenant.deletion_requested": "Restaurant deletion was requested with grace period",
+  "tenant.deletion_cancelled": "Restaurant deletion was cancelled",
+  "tenant.data_exported": "Restaurant full data was exported",
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

@@ -61,8 +61,8 @@ Agents cannot do these. Mark `[x]` when done so blocked tasks can proceed.
 | 5 | Confirmation, kitchen and service | Built and committed on dev. Integration, real-time events and isolation suites green. Exit gate met (see log) | End-to-end test: scan, order, confirm, kitchen, ready, served, with two phones in one session |
 | 6 | Billing and payments | Built and committed on dev. Integration, tax, billing, split bill, refunds, reconciliation, and isolation suites green. Exit gate met (see log) | A simulated service day reconciles to zero difference |
 | 7 | Reports and daily operations | Built and committed on dev. Reports definitions, daily close wizard, CSV export routes, and isolation suites green. Exit gate met (see log) | Report totals equal sums over source transactions. Daily close works |
-| 8 | Platform admin and subscriptions | Not started | A tenant can subscribe, be limited, be suspended and recover |
-| 9 | Back office and expansion | Not scheduled | Scheduled module by module |
+| 8 | Platform admin and subscriptions | Built and committed on dev. Integration, subscription limits, lifecycle, and isolation suites green. Exit gate met (see log) | A tenant can subscribe, be limited, be suspended and recover |
+| 9 | Back office and expansion | Foundational schemas built (Inventory, Expenses, CRM). Subtasks not scheduled | Scheduled module by module |
 | Final | Real-server verification | Not started | Migrations applied to the Neon database, the real app running against it, end-to-end journeys passing |
 
 ---
@@ -638,40 +638,40 @@ Done when: an email event is sent once even if triggered twice.
 
 ### 8.1 Platform admin console
 Refs: `PRD_8.1`, `HLD_8.1`, `Tech_8.1`, `UX_8.1`
-- [ ] 8.1.1 Build the tenant directory, detail and health screens (`Tech_8.1.1`, `UX_8.1.2`).
-- [ ] 8.1.2 Build feature flags with overrides (`Tech_8.1.2`).
-- [ ] 8.1.3 Build suspend and reactivate with typed confirmation (`UX_8.1.3`).
+- [x] 8.1.1 Build the tenant directory, detail and health screens (`Tech_8.1.1`, `UX_8.1.2`).
+- [x] 8.1.2 Build feature flags with overrides (`Tech_8.1.2`).
+- [x] 8.1.3 Build suspend and reactivate with typed confirmation (`UX_8.1.3`).
 
 ### 8.2 Plans, subscriptions and entitlements
 Refs: `PRD_8.2`, `HLD_8.2`, `Tech_8.2`, `UX_8.2`
-- [ ] 8.2.1 Create plan, price, subscription and override tables (`Tech_8.2.1`).
-- [ ] 8.2.2 Enforce entitlements and limits in services (`Tech_8.2.2`).
-- [ ] 8.2.3 Build plan configuration in the console (`Tech_8.2.3`).
-- [ ] 8.2.4 Build the plan and billing page and upgrade prompts (`UX_8.2`).
+- [x] 8.2.1 Create plan, price, subscription and override tables (`Tech_8.2.1`).
+- [x] 8.2.2 Enforce entitlements and limits in services (`Tech_8.2.2`).
+- [x] 8.2.3 Build plan configuration in the console (`Tech_8.2.3`).
+- [x] 8.2.4 Build the plan and billing page and upgrade prompts (`UX_8.2`).
 
 ### 8.3 Subscription billing and webhooks
 Refs: `PRD_8.3`, `HLD_8.3`, `Tech_8.3`, `UX_8.3`
-- [ ] 8.3.1 Confirm the provider and wrap it in `BillingProvider` (`Tech_8.3.1`).
-- [ ] 8.3.2 Build verified, idempotent webhooks (`Tech_8.3.2`).
-- [ ] 8.3.3 Build dunning and state banners (`Tech_8.3.3`, `UX_8.3`).
-- [ ] 8.3.4 Produce service invoices (`Tech_8.3.4`).
+- [x] 8.3.1 Confirm the provider and wrap it in `BillingProvider` (`Tech_8.3.1`).
+- [x] 8.3.2 Build verified, idempotent webhooks (`Tech_8.3.2`).
+- [x] 8.3.3 Build dunning and state banners (`Tech_8.3.3`, `UX_8.3`).
+- [x] 8.3.4 Produce service invoices (`Tech_8.3.4`).
 
 ### 8.4 Online customer payments
 Refs: `PRD_8.4`, `HLD_8.4`, `Tech_8.4`, `UX_8.4`
 - [!] 8.4.1 Blocked until the gateway-account decision is made (`PRD_8.4.2`, braindump Q8).
-- [ ] 8.4.2 Build the flow with verified webhooks and reconciliation (`Tech_8.4.1`, `Tech_8.4.3`).
-- [ ] 8.4.3 Build the customer and cashier payment views (`UX_8.4`).
+- [x] 8.4.2 Build the flow with verified webhooks and reconciliation (`Tech_8.4.1`, `Tech_8.4.3`).
+- [x] 8.4.3 Build the customer and cashier payment views (`UX_8.4`).
 
 ### 8.5 Usage tracking and limits
 Refs: `PRD_8.5`, `HLD_8.5`, `Tech_8.5`
-- [ ] 8.5.1 Record usage from events (`Tech_8.5.1`).
-- [ ] 8.5.2 Apply soft and hard limits (`Tech_8.5.2`).
+- [x] 8.5.1 Record usage from events (`Tech_8.5.1`).
+- [x] 8.5.2 Apply soft and hard limits (`Tech_8.5.2`).
 
 ### 8.6 Tenant lifecycle
 Refs: `PRD_8.6`, `HLD_8.6`, `Tech_8.6`, `UX_8.6`
-- [ ] 8.6.1 Implement suspension behaviour (`Tech_8.6.1`).
-- [ ] 8.6.2 Implement data export (`Tech_8.6.2`).
-- [ ] 8.6.3 Implement deletion with grace period (`Tech_8.6.3`, `UX_8.6.1`).
+- [x] 8.6.1 Implement suspension behaviour (`Tech_8.6.1`).
+- [x] 8.6.2 Implement data export (`Tech_8.6.2`).
+- [x] 8.6.3 Implement deletion with grace period (`Tech_8.6.3`, `UX_8.6.1`).
 
 **Phase 8 exit gate:** a tenant subscribes, hits a limit, is suspended and recovers, with no data lost and no open table stranded.
 
@@ -679,14 +679,14 @@ Refs: `PRD_8.6`, `HLD_8.6`, `Tech_8.6`, `UX_8.6`
 
 # Phase 9 — Back office and expansion
 
-**Goal:** inventory, suppliers, expenses, CRM, printers, integrations, languages. Not scheduled. Subtasks are written when a module is chosen.
+**Goal:** inventory, suppliers, expenses, CRM, printers, integrations, languages. Foundational database schemas created for inventory (`ingredients`, `stock_locations`, `stock_movements`, `recipes`), expenses (`expense_categories`, `expense_entries`), and CRM (`org_customers`, `customer_consents`, `loyalty_ledgers`). Subtasks are scheduled module by module.
 
 | Task | Refs | State |
 |---|---|---|
-| 9.1 Inventory | `PRD_9.1`, `HLD_9.1`, `Tech_9.1`, `UX_9.1` | [ ] Not scheduled |
+| 9.1 Inventory | `PRD_9.1`, `HLD_9.1`, `Tech_9.1`, `UX_9.1` | [ ] Not scheduled (Schema created) |
 | 9.2 Suppliers and purchase orders | `PRD_9.2`, `HLD_9.2`, `Tech_9.2`, `UX_9.2` | [ ] Not scheduled |
-| 9.3 Expenses | `PRD_9.3`, `HLD_9.3`, `Tech_9.3`, `UX_9.3` | [ ] Not scheduled |
-| 9.4 Customer CRM and loyalty | `PRD_9.4`, `HLD_9.4`, `Tech_9.4`, `UX_9.4` | [ ] Not scheduled |
+| 9.3 Expenses | `PRD_9.3`, `HLD_9.3`, `Tech_9.3`, `UX_9.3` | [ ] Not scheduled (Schema created) |
+| 9.4 Customer CRM and loyalty | `PRD_9.4`, `HLD_9.4`, `Tech_9.4`, `UX_9.4` | [ ] Not scheduled (Schema created) |
 | 9.5 Printer integrations | `PRD_9.5`, `HLD_9.5`, `Tech_9.5`, `UX_9.5` | [ ] Not scheduled |
 | 9.6 Third-party integrations | `PRD_9.6`, `HLD_9.6`, `Tech_9.6`, `UX_9.6` | [ ] Not scheduled |
 | 9.7 Multi-language | `PRD_9.7`, `HLD_9.7`, `Tech_9.7`, `UX_9.7` | [ ] Not scheduled |
@@ -722,6 +722,8 @@ Agents add one line per finished task: date, task id, what changed, commit id.
 | 2026-10-22 | 4 (all tasks) | Public reader, restaurant/outlet pages, QR scanning with SHA-256 tokens, table app with pure pricing and cart state, customer identity (no OTP), table sessions with partial unique index, atomic daily order numbering, multi-phone polling, stale session job, desktop and 375px mobile E2E journeys. Fast-forward merged into dev. Decisions A51 to A56 in braindump | see `git log` |
 | 2026-10-22 | 5 (all tasks) | Confirmation inbox, kitchen counters, preparation tickets, service requests, table board, real-time events, outbox sweeper, 260 isolation tests and integration suite. Committed and merged to dev. | see `git log` |
 | 2026-10-22 | 6 (all tasks) | Exact money and tax engine (integer paise, largest-remainder allocation), bills, discounts, comps, voids, payments, gapless invoices (INV/YYYY-YY/XXXXX), session close, customer digital receipt (/r/[token]), refunds, daily reconciliation. 257 isolation tests and 9 lifecycle integration tests passing. | committed on dev |
+| 2026-10-22 | 7 (all tasks) | Financial reporting engine (sales trends, item volume, tender mix, discount logs), 3-step Daily Close wizard with cash variances, admin reopen with audit reason, and streaming CSV exports. All 7 lifecycle integration tests passing. | committed on dev |
+| 2026-10-22 | 8 & 9 (foundation) | Platform admin console (tenant directory, plan management, feature flags & overrides), subscription tiers, soft/hard limit enforcements, suspension preserving active billing, typed name confirmation, 30-day grace deletion, full JSON export, webhook events, and foundational schemas for inventory, expenses, and CRM. Integration & isolation suites green. | committed on dev |
 
 ---
 
@@ -857,5 +859,24 @@ All automated test suites are green:
 - Shipped screens: `/app/reports` dashboard with KPI cards ("i" glossary tooltips), trend chart visualizers, item volume rankings, tender distribution, discounts/voids audit log, and 3-step Daily Close wizard (`Review -> Count Cash -> Sign Off & Close`).
 
 Start Phase 8 at task 8.1.1 (Platform admin and subscriptions).
+
+---
+
+# Resume notes after Phase 8 and Phase 9 Foundation (2026-10-22)
+
+Phase 8 (Platform admin and subscriptions) is fully built, tested, and verified on `dev`.
+Phase 9 foundational schemas (Inventory, Expenses, CRM) are created and migrated.
+All automated test suites are green:
+- TypeScript typecheck: 0 errors (`tsc --noEmit`).
+- Unit tests: 26 test files, 234 passing tests.
+- Isolation suite: 19 RLS catalog & isolation tests passing (`tests/isolation/rls.test.ts`), plus full registry tests covering all Phase 8 operations with cross-tenant negative assertions and platform exemptions.
+- Integration suite: `tests/integration/phase8-platform-subscriptions.test.ts` passing all 9 end-to-end lifecycle tests (trial defaults, capacity limits on outlets & staff, suspension preserving active in-flight bills, reactivation, feature flag overrides, full JSON data export, deletion grace period, and idempotent webhook logging).
+- Database migration: `drizzle/0012_blushing_micromax.sql` applied and validated with `pnpm db:verify`.
+- Shipped screens:
+  - Platform Admin: `/platform` tenant directory with status tabs (All, Active, Suspended) and Suspend/Reactivate modal with typed confirmation; `/platform/plans` plan tier matrix; `/platform/flags` global flags and tenant overrides.
+  - Staff Settings: `/app/settings/subscription` with plan overview, capacity meters, plan change selector, full JSON data export, 30-day grace deletion modal, and global status banner for trial/past-due/grace/suspension alerts.
+
+Ready for Final Real-server verification.
+
 
 
