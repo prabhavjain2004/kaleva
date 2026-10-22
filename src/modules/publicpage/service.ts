@@ -300,3 +300,32 @@ export const savePublicPageSettings = defineService("publicpage.savePublicPageSe
 });
 
 export { canAdminOnly };
+
+/** Each outlet's current address name, for outlet pages (`domain/<handle>/<outlet>`). Read inside an existing scoped transaction. */
+export async function readOutletHandles(tx: Tx): Promise<Map<string, string>> {
+  const rows = await tx
+    .select({ branchId: handles.branchId, handle: handles.handle })
+    .from(handles)
+    .where(and(eq(handles.kind, "outlet"), eq(handles.isCurrent, true)));
+  const map = new Map<string, string>();
+  for (const r of rows) if (r.branchId) map.set(r.branchId, r.handle);
+  return map;
+}
+
+/** The outlet a current outlet address names, or null. The address is lower-cased first. */
+export async function findOutletByHandle(tx: Tx, input: string): Promise<string | null> {
+  const handle = input.trim().toLowerCase();
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(handle) || handle.length > 40) return null;
+  const [row] = await tx
+    .select({ branchId: handles.branchId })
+    .from(handles)
+    .where(and(eq(handles.kind, "outlet"), eq(handles.isCurrent, true), eq(sql`lower(${handles.handle})`, handle)))
+    .limit(1);
+  return row?.branchId ?? null;
+}
+
+/** The page settings of a restaurant inside an existing scoped transaction, for the public reader (Tech_4.3.1). */
+export async function readPublicPage(tx: Tx, organizationId: string): Promise<PublicPageView | null> {
+  const [row] = await tx.select().from(publicPageSettings).where(eq(publicPageSettings.organizationId, organizationId)).limit(1);
+  return row ? toView(row) : null;
+}

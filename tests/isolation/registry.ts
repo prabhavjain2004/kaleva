@@ -839,6 +839,9 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
     exempt:
       "Serves public pictures by an unguessable content-hash path, like the Blob store. Takes no tenant input.",
   },
+  "route:jobs.staleSessions": {
+    exempt: "System job authenticated by the cron secret. Takes no input, raises an alert per old session and never closes one.",
+  },
   "route:jobs.mediaCleanup": {
     exempt:
       "System job authenticated by the cron secret. Takes no input and deletes only unused files older than a week.",

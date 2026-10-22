@@ -17,6 +17,7 @@ import {
   type ItemView,
 } from "@/modules/menu";
 import {
+  alertStaleSessions,
   getPhoneVerifier,
   getSessionTracking,
   placeOrder,
@@ -807,5 +808,39 @@ describe("participants of other tables stay apart", () => {
         .where(inArray(tableSessions.tableId, [t1.tableId, t2.tableId])),
     );
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe("stale session alerts (Tech_4.6.4)", () => {
+  const age = (tableId: string, hours: number) =>
+    withScope({ system: true }, (tx) =>
+      tx.update(tableSessions).set({ openedAt: new Date(Date.now() - hours * 3_600_000) }).where(eq(tableSessions.tableId, tableId)),
+    );
+
+  it("alerts once for a session open past its outlet's limit, and never closes it", async () => {
+    const old = await newTable(A, "Stale old");
+    const recent = await newTable(A, "Stale recent");
+    const test = await newTable(A, "Stale test");
+    await placeOrder(old, null, key(), { cart: { lines: [line()] }, customer: customer("Old", "9600000001") });
+    await placeOrder(recent, null, key(), { cart: { lines: [line()] }, customer: customer("Recent", "9600000002") });
+    await placeOrder({ ...test, test: true }, null, key(), { cart: { lines: [line()] }, customer: customer("Test", "9600000003") });
+    await age(old.tableId, 6);
+    await age(recent.tableId, 2);
+    await age(test.tableId, 9);
+
+    const first = await alertStaleSessions();
+    expect(first.alerted).toBeGreaterThanOrEqual(1);
+    const events = await inOrg<{ type: string; payload: { tableId: string } }[]>(A, (tx) =>
+      tx.select({ type: outboxEvents.type, payload: outboxEvents.payload }).from(outboxEvents).where(eq(outboxEvents.type, "session.stale")) as never,
+    );
+    const tables = events.map((e) => e.payload.tableId);
+    expect(tables).toContain(old.tableId);
+    expect(tables).not.toContain(recent.tableId); // under the limit
+    expect(tables).not.toContain(test.tableId); // test sessions never alert
+
+    const again = await alertStaleSessions();
+    expect(again.alerted).toBe(0);
+    const sessions = await inOrg<{ status: string }[]>(A, (tx) => tx.select({ status: tableSessions.status }).from(tableSessions).where(eq(tableSessions.tableId, old.tableId)));
+    expect(sessions).toEqual([{ status: "open" }]);
   });
 });

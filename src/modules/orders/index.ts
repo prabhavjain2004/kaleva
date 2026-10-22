@@ -13,6 +13,7 @@ export {
   type PlaceOrderResult,
 } from "./place-order";
 export { getOrCreateOpenSession } from "./sessions";
+export { alertStaleSessions } from "./stale";
 export {
   TABLE_COOKIE,
   TABLE_CONTEXT_TTL_MS,
