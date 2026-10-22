@@ -67,6 +67,21 @@ export type EffectiveMenu = {
   problems: { itemId: string; problem: "tax_rate_missing" }[];
 };
 
+/**
+ * The outlet value wins when it is set (HLD_3.1.1). An outlet "sold out" switch that has expired under the daily reset
+ * means nothing any more, so the restaurant value applies again; it never turns a restaurant-wide "off" back on.
+ */
+function resolveAvailability(
+  outletValue: boolean | null,
+  outletSoldOutAt: Date | null,
+  restaurantAvailable: boolean,
+  reset: { daily: boolean; now: Date; timezone: string; cutoff: string },
+): boolean {
+  if (outletValue === null) return restaurantAvailable;
+  if (outletValue) return true;
+  return stillAvailable(false, outletSoldOutAt, reset) ? restaurantAvailable : false;
+}
+
 type WindowRow = { days: number[]; startMinute: number; endMinute: number };
 
 function toSet(rows: readonly WindowRow[] | undefined): ScheduleSet {
@@ -171,10 +186,11 @@ export async function loadEffectiveMenu(
   const groupById = new Map(groups.map((g) => [g.id, g]));
   const modsByGroup = Map.groupBy(mods, (m) => m.groupId);
 
+  const categoryById = new Map(categories.map((c) => [c.id, c]));
   const problems: EffectiveMenu["problems"] = [];
   const out: EffectiveItem[] = [];
   for (const item of items) {
-    const category = categories.find((c) => c.id === item.categoryId);
+    const category = categoryById.get(item.categoryId);
     const chain = chainOf(item.categoryId);
     const sets = [
       ...chain.map((id) => toSet(windowsByCategory.get(id))),
@@ -182,11 +198,12 @@ export async function loadEffectiveMenu(
     ];
     const ov = overrideByItem.get(item.id);
     // The outlet value wins when it is set (HLD_3.1.1).
-    const itemAvailable = ov?.available
-      ? true
-      : ov && ov.available === false
-        ? stillAvailable(false, ov.soldOutAt, reset)
-        : stillAvailable(item.available, item.soldOutAt, reset);
+    const itemAvailable = resolveAvailability(
+      ov?.available ?? null,
+      ov?.soldOutAt ?? null,
+      stillAvailable(item.available, item.soldOutAt, reset),
+      reset,
+    );
 
     const rate =
       item.taxRateName === NO_TAX_RATE
@@ -218,12 +235,12 @@ export async function loadEffectiveMenu(
       dietaryMark: item.dietaryMark as MenuItem["dietaryMark"],
       variants: itemVariantRows.map((v) => {
         const vo = overrideByVariant.get(v.id);
-        const available =
-          vo?.available === true
-            ? true
-            : vo?.available === false
-              ? stillAvailable(false, vo.soldOutAt, reset)
-              : stillAvailable(v.available, v.soldOutAt, reset);
+        const available = resolveAvailability(
+          vo?.available ?? null,
+          vo?.soldOutAt ?? null,
+          stillAvailable(v.available, v.soldOutAt, reset),
+          reset,
+        );
         return {
           id: v.id,
           name: v.name,
@@ -246,10 +263,12 @@ export async function loadEffectiveMenu(
                 id: m.id,
                 name: m.name,
                 priceDeltaPaise: m.priceDeltaPaise,
-                available:
-                  mo !== undefined
-                    ? mo.available || stillAvailable(false, mo.soldOutAt, reset)
-                    : stillAvailable(m.available, m.soldOutAt, reset),
+                available: resolveAvailability(
+                  mo?.available ?? null,
+                  mo?.soldOutAt ?? null,
+                  stillAvailable(m.available, m.soldOutAt, reset),
+                  reset,
+                ),
               };
             }),
           },

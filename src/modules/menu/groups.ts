@@ -40,6 +40,7 @@ export async function replaceModifiers(
       name: input.name,
       priceDeltaPaise: input.priceDeltaPaise,
       available: input.available,
+      ...(input.available ? { soldOutAt: null } : {}),
       sortOrder: index * ORDER_STEP,
     };
     if (input.id) {

@@ -132,6 +132,7 @@ function OutletBlock({
                     branchId: row.branchId,
                     itemId,
                     variantId: v.variantId,
+                    what: "price",
                   });
                 }}
               />
@@ -187,7 +188,9 @@ function OutletBlock({
             {row.overrideHidden === true ? (
               <Different
                 disabled={!row.canManage}
-                onReset={() => void run(resetOutletAction, { branchId: row.branchId, itemId })}
+                onReset={() =>
+                  void run(resetOutletAction, { branchId: row.branchId, itemId, what: "hidden" })
+                }
               />
             ) : null}
           </div>

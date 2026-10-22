@@ -254,11 +254,13 @@ export const outletHiddenAction = staffFormAction("menu.outletHiddenAction", asy
 });
 
 export const resetOutletAction = staffFormAction("menu.resetOutletAction", async (ctx, fd) => {
+  const what = formText(fd, "what");
   await resetOutletDifference(
     ctx,
     formText(fd, "branchId"),
     formText(fd, "itemId"),
     formText(fd, "variantId") || null,
+    what === "price" || what === "hidden" || what === "availability" ? what : "all",
   );
   refresh();
   return { status: "ok", message: "Back to the restaurant default." };

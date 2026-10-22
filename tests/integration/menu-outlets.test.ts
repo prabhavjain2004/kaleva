@@ -26,6 +26,7 @@ import {
   setVariantPrice,
   type EffectiveMenu,
   type ItemView,
+  updateItem,
 } from "@/modules/menu";
 import { priceCart } from "@/modules/pricing";
 import { addTaxRate } from "@/modules/taxes";
@@ -277,6 +278,57 @@ describe("sold out (Tech_3.2.2)", () => {
     expect(find(await effective(A.secondBranchId)).soldOut).toBe(false);
     expect(find(await effective(A.branchId)).soldOut).toBe(true);
     await setSoldOutEverywhere(A.ownerCtx, { itemId: item.id }, false);
+    expect(find(await effective(A.branchId)).soldOut).toBe(false);
+  });
+
+  it("never lets an expired outlet switch turn a restaurant-wide 'off' back on", async () => {
+    // A size switched off in the editor has no sold-out time, so it stays off until someone switches it on.
+    const current = (await getBuilderMenu(A.ownerCtx)).items.find((i) => i.id === item.id)!;
+    await updateItem(A.ownerCtx, item.id, {
+      variants: current.variants.map((v) => ({
+        id: v.id,
+        name: v.name,
+        pricePaise: v.pricePaise,
+        available: v.id !== half,
+      })),
+    });
+    await setSoldOut(A.ownerCtx, A.branchId, { variantId: half }, true);
+    await setResetSoldOutDaily(A.ownerCtx, A.branchId, true);
+    const nextDay = new Date(Date.now() + 36 * 3_600_000);
+    // The outlet's own switch has expired, but the restaurant still has this size off.
+    expect(
+      find(await effective(A.branchId, nextDay)).variants.find((v) => v.id === half)?.available,
+    ).toBe(false);
+    await setResetSoldOutDaily(A.ownerCtx, A.branchId, false);
+    await setSoldOutEverywhere(A.ownerCtx, { variantId: half }, false);
+  });
+
+  it("'everywhere' also clears what each outlet had set for itself", async () => {
+    await setSoldOut(A.ownerCtx, A.branchId, { itemId: item.id }, true);
+    await setSoldOut(A.ownerCtx, A.branchId, { variantId: half }, true);
+    await setSoldOut(A.ownerCtx, A.branchId, { modifierId: mint }, true);
+    await setSoldOutEverywhere(A.ownerCtx, { itemId: item.id }, false);
+    await setSoldOutEverywhere(A.ownerCtx, { variantId: half }, false);
+    await setSoldOutEverywhere(A.ownerCtx, { modifierId: mint }, false);
+    const first = find(await effective(A.branchId));
+    expect(first.soldOut).toBe(false);
+    expect(first.variants.every((v) => v.available)).toBe(true);
+    expect(first.modifierGroups[0]?.modifiers[0]?.available).toBe(true);
+    const tab = await getItemOutletDifferences(A.ownerCtx, item.id);
+    expect(tab.find((r) => r.branchId === A.branchId)?.overrideAvailable).toBeNull();
+  });
+
+  it("resets only the field that was named", async () => {
+    await setVariantPrice(A.ownerCtx, A.branchId, full, { pricePaise: 30000 });
+    await setSoldOut(A.ownerCtx, A.branchId, { itemId: item.id }, true);
+    await setItemHidden(A.ownerCtx, A.branchId, item.id, { hidden: true });
+    await resetOutletDifference(A.ownerCtx, A.branchId, item.id, full, "price");
+    await resetOutletDifference(A.ownerCtx, A.branchId, item.id, null, "hidden");
+    const state = find(await effective(A.branchId));
+    expect(state.variants.find((v) => v.id === full)?.pricePaise).toBe(32000);
+    expect(state.hidden).toBe(false);
+    expect(state.soldOut).toBe(true); // untouched by the two resets
+    await resetOutletDifference(A.ownerCtx, A.branchId, item.id, null, "availability");
     expect(find(await effective(A.branchId)).soldOut).toBe(false);
   });
 

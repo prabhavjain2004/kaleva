@@ -115,6 +115,8 @@ export async function replaceVariants(
       name: input.name,
       pricePaise: input.pricePaise,
       available: input.available,
+      // Back on sale means the sold-out time no longer applies; sold out keeps the time it already has.
+      ...(input.available ? { soldOutAt: null } : {}),
       sortOrder: index * ORDER_STEP,
       isDefault: index === 0,
     };

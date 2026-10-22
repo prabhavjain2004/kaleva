@@ -70,6 +70,7 @@ export {
   getItemOutletDifferences,
   getResetSoldOutDaily,
   resetOutletDifference,
+  type ResetWhat,
   setItemHidden,
   setResetSoldOutDaily,
   setSoldOut,
