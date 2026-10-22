@@ -820,6 +820,10 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
     },
   },
 
+  "route:orders.enterTable": { coveredBy: "tables.resolveQrToken" },
+  "route:orders.create": { coveredBy: "orders.placeOrder" },
+  "route:orders.sessionOrders": { coveredBy: "orders.getSessionTracking" },
+
   // Phase 3: pictures (Tech_3.3).
   "media.uploadImage": {
     negative: async (f) => {

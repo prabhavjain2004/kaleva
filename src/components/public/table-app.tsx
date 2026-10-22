@@ -1,0 +1,625 @@
+"use client";
+
+import * as React from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Check, ShoppingBag } from "lucide-react";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { ConnectionBanner, type ConnectionState } from "@/components/shared/connection-banner";
+import { DietaryMark } from "@/components/shared/dietary-mark";
+import { MoneyText } from "@/components/shared/money-text";
+import { QtyStepper } from "@/components/shared/qty-stepper";
+import { formatInr } from "@/lib/money";
+import { formatInZone } from "@/lib/time";
+import { cn } from "@/lib/cn";
+import { priceCart } from "@/modules/pricing";
+import { orderSentCopy, type OrderView, type SessionTracking } from "@/modules/orders/client";
+import type { PublicMenu } from "@/modules/publicsite/client";
+import {
+  cartReducer,
+  itemCount,
+  loadCart,
+  saveCart,
+  toPricingCart,
+  type CartEntry,
+} from "./cart-state";
+import { CustomerSheet } from "./customer-sheet";
+import { ItemSheet } from "./item-sheet";
+import { MenuBrowser } from "./menu-browser";
+import { OrderSlip, OrdersView, orderNumberText } from "./orders-view";
+
+type Item = PublicMenu["items"][number];
+type View = "menu" | "orders" | "sent";
+type ApiError = {
+  error: {
+    code: string;
+    message: string;
+    fields?: Record<string, string[]>;
+    details?: { reason?: string; issues?: { code: string; lineIndex?: number; message: string }[] };
+  };
+};
+
+const POLL_MS = 5000;
+
+function newKey(): string {
+  return `cart-${crypto.randomUUID()}`;
+}
+
+/**
+ * The table menu with ordering (UX_4.4, UX_4.7, UX_4.8). One screen with two views, the menu and "Your orders". It never trusts
+ * itself on prices: the estimate comes from the shared pricing function, the server decides, and a changed price or a sold-out
+ * dish is shown on its line instead of being fixed silently. A retried request carries the same key, so a weak connection can
+ * never place an order twice.
+ */
+export function TableApp({
+  token,
+  testMode,
+  table,
+  brand,
+  outlet,
+  menu,
+  ordering,
+}: {
+  token: string;
+  testMode: boolean;
+  table: { id: string; label: string };
+  brand: { name: string; handle: string };
+  outlet: { name: string; timezone: string };
+  menu: PublicMenu;
+  ordering: { open: boolean; reason: "closed" | "off" | null };
+}) {
+  const router = useRouter();
+  const [entries, dispatch] = useReducer(cartReducer, [] as CartEntry[]);
+  const hydrated = useRef(false);
+  const [view, setView] = useState<View>("menu");
+  const [selected, setSelected] = useState<Item | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [customerOpen, setCustomerOpen] = useState(false);
+  const [tracking, setTracking] = useState<SessionTracking | null>(null);
+  const [nowMs, setNowMs] = useState(0);
+  const [connection, setConnection] = useState<ConnectionState>("online");
+  const [submitting, setSubmitting] = useState(false);
+  const [stillTrying, setStillTrying] = useState(false);
+  const [lineIssues, setLineIssues] = useState<Record<string, string>>({});
+  const [generalError, setGeneralError] = useState<string | null>(null);
+  const [customerErrors, setCustomerErrors] = useState<{ name?: string; phone?: string }>({});
+  const [lastOrder, setLastOrder] = useState<OrderView | null>(null);
+  const [pausedByServer, setPausedByServer] = useState(false);
+  const attemptKey = useRef<string | null>(null);
+  const entered = useRef<Promise<boolean> | null>(null);
+
+  /* ---------- Entering the table, the cart backup, and tracking ---------- */
+
+  const enter = useCallback((): Promise<boolean> => {
+    entered.current ??= fetch("/api/table/enter", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token, test: testMode }),
+    })
+      .then((r) => r.ok)
+      .catch(() => false);
+    return entered.current;
+  }, [token, testMode]);
+
+  const refreshTracking = useCallback(async () => {
+    try {
+      await enter();
+      const res = await fetch("/api/session/orders", { cache: "no-store" });
+      if (!res.ok) throw new Error("tracking failed");
+      setTracking((await res.json()) as SessionTracking);
+      setNowMs(Date.now());
+      setConnection("online");
+    } catch {
+      setConnection(navigator.onLine ? "reconnecting" : "offline");
+    }
+  }, [enter]);
+
+  useEffect(() => {
+    dispatch({ type: "replace", entries: loadCart(table.id) });
+    hydrated.current = true;
+  }, [table.id]);
+
+  useEffect(() => {
+    if (hydrated.current) saveCart(table.id, entries);
+    // Any change to the cart is a new request: the next attempt gets a new key.
+    attemptKey.current = null;
+  }, [entries, table.id]);
+
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState === "visible") void refreshTracking();
+    };
+    // The first look happens right away, then every few seconds while the screen is showing.
+    const first = window.setTimeout(tick, 0);
+    const timer = window.setInterval(tick, POLL_MS);
+    const offline = () => setConnection("offline");
+    const online = () => {
+      setConnection("reconnecting");
+      void refreshTracking();
+    };
+    window.addEventListener("offline", offline);
+    window.addEventListener("online", online);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+      window.removeEventListener("offline", offline);
+      window.removeEventListener("online", online);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [refreshTracking]);
+
+  /* ---------- Estimate ---------- */
+
+  const estimate = useMemo(
+    () =>
+      priceCart(
+        toPricingCart(entries),
+        { items: menu.items },
+        {
+          timezone: menu.timezone,
+          open: ordering.open,
+          orderingEnabled: true,
+          tableEnabled: true,
+          pricesIncludeTax: menu.pricesIncludeTax,
+          serviceChargeBps: menu.serviceCharge.bps,
+          serviceChargeTaxable: menu.serviceCharge.taxable,
+        },
+        new Date(),
+      ),
+    [entries, menu, ordering.open],
+  );
+  const itemsById = useMemo(() => new Map(menu.items.map((i) => [i.id, i])), [menu.items]);
+  const quantities = useMemo(() => {
+    const q: Record<string, number> = {};
+    for (const e of entries) q[e.itemId] = (q[e.itemId] ?? 0) + e.quantity;
+    return q;
+  }, [entries]);
+
+  const closedTable = tracking?.state === "closed";
+  const paused = pausedByServer || tracking?.state === "bill_requested";
+  const canOrder = ordering.open && !paused && !closedTable;
+  const people = tracking?.peopleOrdering ?? 0;
+  const count = itemCount(entries);
+
+  /* ---------- Placing the order ---------- */
+
+  const add = (entry: Omit<CartEntry, "id">) => {
+    dispatch({ type: "add", entry });
+    setLineIssues({});
+    setGeneralError(null);
+  };
+  const quickAdd = (item: Item) => {
+    const variant = item.variants.find((v) => v.available) ?? item.variants[0];
+    if (variant)
+      add({ itemId: item.id, variantId: variant.id, quantity: 1, modifierIds: [], note: "" });
+  };
+
+  async function postOrder(customer?: { name: string; phone: string }): Promise<void> {
+    const key = (attemptKey.current ??= newKey());
+    const body = {
+      cart: {
+        lines: toPricingCart(entries).lines.map((l, i) => {
+          const priced = estimate.lines.find((p) => p.lineIndex === i);
+          return { ...l, ...(priced ? { expectedUnitPaise: priced.unitTotalPaise } : {}) };
+        }),
+      },
+      ...(customer ? { customer } : {}),
+    };
+    let res: Response | null = null;
+    for (const wait of [0, 1200, 3000]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      try {
+        res = await fetch("/api/orders", {
+          method: "POST",
+          headers: { "content-type": "application/json", "idempotency-key": key },
+          body: JSON.stringify(body),
+        });
+        // Only a failure of the network or the server is retried; the same key keeps it safe.
+        if (res.status < 500) break;
+      } catch {
+        res = null;
+      }
+      setStillTrying(true);
+    }
+    setStillTrying(false);
+    if (!res) {
+      setGeneralError(
+        "We could not reach the restaurant. Your order is safe in your cart. Check your connection and try again.",
+      );
+      return;
+    }
+    if (res.ok) {
+      const done = (await res.json()) as { order: OrderView };
+      dispatch({ type: "clear" });
+      attemptKey.current = null;
+      setLastOrder(done.order);
+      setCartOpen(false);
+      setCustomerOpen(false);
+      setView("sent");
+      void refreshTracking();
+      return;
+    }
+    const failure = (await res.json().catch(() => null)) as ApiError | null;
+    const err = failure?.error;
+    if (err?.code === "not_found" || err?.details?.reason === "table_context_missing") {
+      entered.current = null;
+      setGeneralError("Your table session ended. Scan the code on your table again.");
+      return;
+    }
+    if (err?.details?.reason === "customer_required") {
+      setCustomerErrors({ name: err.fields?.["name"]?.[0], phone: err.fields?.["phone"]?.[0] });
+      setCustomerOpen(true);
+      return;
+    }
+    if (err?.details?.reason === "bill_requested") {
+      setPausedByServer(true);
+      setGeneralError(err.message);
+      return;
+    }
+    const issues = err?.details?.issues ?? [];
+    if (issues.length > 0) {
+      const perLine: Record<string, string> = {};
+      const whole: string[] = [];
+      for (const issue of issues) {
+        const entry = issue.lineIndex !== undefined ? entries[issue.lineIndex] : undefined;
+        if (entry) perLine[entry.id] ??= issue.message;
+        else whole.push(issue.message);
+      }
+      setLineIssues(perLine);
+      setGeneralError(
+        whole[0] ??
+          (Object.keys(perLine).length > 0 ? "Some dishes in your order need attention." : null),
+      );
+      if (issues.some((i) => i.code === "price_changed" || i.code === "item_unknown"))
+        router.refresh();
+      return;
+    }
+    setGeneralError(err?.message ?? "Something went wrong. Try again.");
+  }
+
+  const place = async (customer?: { name: string; phone: string }) => {
+    if (submitting) return;
+    setSubmitting(true);
+    setGeneralError(null);
+    setLineIssues({});
+    setCustomerErrors({});
+    try {
+      await postOrder(customer);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  /* ---------- Screens ---------- */
+
+  const status = !ordering.open
+    ? "Ordering is closed right now. You can still look at the menu."
+    : paused
+      ? "The bill has been requested. Ordering is paused. Ask your server if you want to add something."
+      : people >= 2
+        ? `${table.label} · ${people} people ordering`
+        : "You can order from here";
+
+  return (
+    <div className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col bg-bg">
+      <ConnectionBanner state={connection} onRetry={() => void refreshTracking()} />
+      <header className="flex flex-col gap-1 bg-restaurant-accent px-4 py-5 text-restaurant-on-accent">
+        <p className="text-sm opacity-90">{outlet.name}</p>
+        <h1
+          className="text-3xl font-semibold"
+          style={{ fontFamily: "var(--font-restaurant-heading)" }}
+        >
+          {brand.name}
+        </h1>
+        <p className="flex flex-wrap items-center gap-x-3 text-base">
+          <span className="font-medium">{table.label}</span>
+          <span role="status">{status}</span>
+        </p>
+        {testMode ? (
+          <p className="text-sm font-medium">Test order. It will not count in your reports.</p>
+        ) : null}
+      </header>
+
+      {closedTable ? (
+        <ThankYou brand={brand} />
+      ) : (
+        <>
+          <div
+            role="tablist"
+            aria-label="Menu or your orders"
+            className="grid grid-cols-2 border-b border-border bg-surface"
+          >
+            {(
+              [
+                ["menu", "Menu"],
+                [
+                  "orders",
+                  `Your orders${tracking && tracking.orders.length > 0 ? ` (${tracking.orders.length})` : ""}`,
+                ],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={view === value || (view === "sent" && value === "orders")}
+                onClick={() => setView(value)}
+                className={cn(
+                  "min-h-12 border-b-2 px-3 text-base font-medium",
+                  view === value || (view === "sent" && value === "orders")
+                    ? "border-restaurant-accent text-text"
+                    : "border-transparent text-text-muted",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {view === "menu" ? (
+            <MenuBrowser
+              menu={menu}
+              mode="order"
+              ordersOpen={canOrder}
+              onSelectItem={setSelected}
+              onQuickAdd={quickAdd}
+              quantities={quantities}
+            />
+          ) : null}
+          {view === "orders" ? (
+            <OrdersView
+              tracking={tracking}
+              nowMs={nowMs}
+              timezone={outlet.timezone}
+              tableLabel={table.label}
+              canOrder={canOrder}
+              onAddMore={() => setView("menu")}
+            />
+          ) : null}
+          {view === "sent" && lastOrder ? (
+            <OrderSent
+              order={lastOrder}
+              table={table.label}
+              timezone={outlet.timezone}
+              onMore={() => setView("menu")}
+              onOrders={() => setView("orders")}
+            />
+          ) : null}
+        </>
+      )}
+
+      {view === "menu" && canOrder && count > 0 ? (
+        <div className="sticky bottom-0 z-20 border-t border-border bg-surface px-4 py-3 pb-safe shadow-float">
+          <button
+            type="button"
+            onClick={() => setCartOpen(true)}
+            className="flex min-h-12 w-full items-center justify-between gap-3 rounded-(--button-radius) bg-restaurant-accent px-4 text-lg font-medium text-restaurant-on-accent"
+          >
+            <span className="flex items-center gap-2">
+              <ShoppingBag className="size-5" aria-hidden="true" />
+              {count} {count === 1 ? "item" : "items"} ·{" "}
+              {formatInr(estimate.totals.subtotalPaise, { trimZeroDecimals: true })}
+            </span>
+            <span>View order</span>
+          </button>
+        </div>
+      ) : null}
+
+      <footer className="px-4 py-6 text-center text-sm text-text-muted">Powered by Kaleva</footer>
+
+      <ItemSheet
+        item={selected}
+        menu={menu}
+        open={selected !== null}
+        onOpenChange={(o) => !o && setSelected(null)}
+        orderable={canOrder}
+        onAdd={add}
+      />
+
+      <Sheet open={cartOpen} onOpenChange={setCartOpen}>
+        <SheetContent
+          side="bottom"
+          className="mx-auto max-h-[92dvh] w-full max-w-xl overflow-y-auto"
+        >
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1 pr-10">
+              <SheetTitle className="text-2xl font-semibold">Your order</SheetTitle>
+              <SheetDescription className="text-text-muted">
+                Check it, then send it to the restaurant.
+              </SheetDescription>
+            </div>
+            {entries.length === 0 ? (
+              <p className="py-6 text-center text-text-muted">
+                Your order is empty. Add a dish from the menu.
+              </p>
+            ) : (
+              <ul className="flex flex-col divide-y divide-border">
+                {entries.map((e, index) => {
+                  const item = itemsById.get(e.itemId);
+                  const variant = item?.variants.find((v) => v.id === e.variantId);
+                  const priced = estimate.lines.find((l) => l.lineIndex === index);
+                  const extras =
+                    item?.modifierGroups.flatMap((g) =>
+                      g.modifiers.filter((m) => e.modifierIds.includes(m.id)),
+                    ) ?? [];
+                  const issue =
+                    lineIssues[e.id] ?? estimate.issues.find((i) => i.lineIndex === index)?.message;
+                  return (
+                    <li key={e.id} className="flex flex-col gap-2 py-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-1.5">
+                          {item ? <DietaryMark kind={item.dietaryMark} className="mt-0.5" /> : null}
+                          <div>
+                            <p className="font-medium">
+                              {item?.name ?? "A dish that is no longer on the menu"}
+                            </p>
+                            {variant && item && item.variants.length > 1 ? (
+                              <p className="text-sm text-text-muted">{variant.name}</p>
+                            ) : null}
+                            {extras.length > 0 ? (
+                              <p className="text-sm text-text-muted">
+                                {extras.map((m) => m.name).join(", ")}
+                              </p>
+                            ) : null}
+                            {e.note ? (
+                              <p className="text-sm text-text-muted">Note: {e.note}</p>
+                            ) : null}
+                          </div>
+                        </div>
+                        {priced ? (
+                          <MoneyText
+                            paise={priced.lineAmountPaise}
+                            trimZeroDecimals
+                            className="shrink-0"
+                          />
+                        ) : null}
+                      </div>
+                      {issue ? (
+                        <p role="alert" className="text-sm text-danger">
+                          {issue}{" "}
+                          {issue.includes("sold out") || issue.includes("not on the menu")
+                            ? "Remove it to continue."
+                            : ""}
+                        </p>
+                      ) : null}
+                      <QtyStepper
+                        value={e.quantity}
+                        min={0}
+                        max={20}
+                        removable
+                        itemName={item?.name}
+                        onChange={(q) => dispatch({ type: "setQuantity", id: e.id, quantity: q })}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {entries.length > 0 ? (
+              <div className="flex flex-col gap-2 border-t border-border pt-3">
+                <dl className="flex flex-col gap-1">
+                  <Row label="Subtotal" paise={estimate.totals.subtotalPaise} />
+                  {estimate.totals.serviceChargePaise > 0 ? (
+                    <Row label="Service charge" paise={estimate.totals.serviceChargePaise} />
+                  ) : null}
+                  {!menu.pricesIncludeTax && estimate.totals.taxPaise > 0 ? (
+                    <Row label="Taxes" paise={estimate.totals.taxPaise} />
+                  ) : null}
+                  {estimate.totals.roundOffPaise !== 0 ? (
+                    <Row label="Round off" paise={estimate.totals.roundOffPaise} />
+                  ) : null}
+                  <Row label="Total" paise={estimate.totals.totalPaise} strong />
+                </dl>
+                <p className="text-sm text-text-muted">
+                  {menu.pricesIncludeTax ? "Taxes included." : "Taxes added at billing."} The
+                  restaurant confirms the final price.
+                </p>
+              </div>
+            ) : null}
+            {generalError ? (
+              <Alert tone="danger" aria-live="assertive">
+                {generalError}
+              </Alert>
+            ) : null}
+            <Button
+              size="lg"
+              disabled={submitting || entries.length === 0 || !canOrder}
+              onClick={() => void place()}
+              className="bg-restaurant-accent text-restaurant-on-accent hover:opacity-90"
+            >
+              {submitting ? (stillTrying ? "Still trying…" : "Placing your order…") : "Place order"}
+            </Button>
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <CustomerSheet
+        open={customerOpen}
+        onOpenChange={setCustomerOpen}
+        busy={submitting}
+        serverErrors={customerErrors}
+        onSubmit={(c) => {
+          void place(c);
+        }}
+      />
+    </div>
+  );
+}
+
+function Row({ label, paise, strong = false }: { label: string; paise: number; strong?: boolean }) {
+  return (
+    <div
+      className={cn("flex items-center justify-between gap-3", strong && "text-lg font-semibold")}
+    >
+      <dt>{label}</dt>
+      <dd>
+        <MoneyText paise={paise} trimZeroDecimals />
+      </dd>
+    </div>
+  );
+}
+
+/** "Sent to the restaurant" or "Order received" on a ticket slip (UX_4.7.6). */
+function OrderSent({
+  order,
+  table,
+  timezone,
+  onMore,
+  onOrders,
+}: {
+  order: OrderView;
+  table: string;
+  timezone: string;
+  onMore: () => void;
+  onOrders: () => void;
+}) {
+  const copy = orderSentCopy(order.confirmationRequired);
+  return (
+    <div className="flex flex-col gap-4 px-4 py-6" role="status">
+      <div className="flex flex-col gap-1">
+        <h2 className="flex items-center gap-2 text-2xl font-semibold">
+          <Check className="size-6 text-success" aria-hidden="true" />
+          {copy.heading}
+        </h2>
+        <p className="text-text-muted">{copy.body}</p>
+      </div>
+      <OrderSlip order={order} timezone={timezone} tableLabel={table} />
+      <p className="text-sm text-text-muted">
+        Order <span className="font-mono">#{orderNumberText(order.orderNumber)}</span> at{" "}
+        {formatInZone(new Date(order.placedAt), timezone, { hour: "numeric", minute: "2-digit" })}.
+        Keep this number to hand if you ask your server about it.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          onClick={onMore}
+          className="bg-restaurant-accent text-restaurant-on-accent hover:opacity-90"
+        >
+          Add more items
+        </Button>
+        <Button variant="outline" onClick={onOrders}>
+          See your orders
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ThankYou({ brand }: { brand: { name: string; handle: string } }) {
+  return (
+    <div className="flex flex-col items-center gap-3 px-4 py-16 text-center" role="status">
+      <h2 className="text-2xl font-semibold">Thank you for dining at {brand.name}</h2>
+      <p className="max-w-prose text-text-muted">
+        Your table has been settled. We hope to see you again.
+      </p>
+      {brand.handle ? (
+        <Button asChild variant="outline">
+          <Link href={`/${brand.handle}`}>See the restaurant page</Link>
+        </Button>
+      ) : null}
+    </div>
+  );
+}

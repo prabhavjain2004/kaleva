@@ -12,7 +12,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { id, organizationId, timestamps } from "../../lib/db/columns";
-import { kalevaApp, platformReadPolicies, tenantPolicies } from "../../lib/db/rls";
+import { kalevaApp, platformReadPolicies, systemPolicies, tenantPolicies } from "../../lib/db/rls";
 import { mediaAssets } from "../media/schema";
 import { branches, organizations } from "../tenancy/schema";
 
@@ -101,6 +101,8 @@ export const publicPageSettings = pgTable(
       using: sql`organization_id = nullif(current_setting('app.org_id', true), '')::uuid`,
       withCheck: sql`organization_id = nullif(current_setting('app.org_id', true), '')::uuid`,
     }),
+    // The sitemap lists every published page across restaurants (Tech_4.1.4).
+    ...systemPolicies("public_page_settings"),
     ...platformReadPolicies("public_page_settings"),
   ],
 );

@@ -1,0 +1,42 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Logo } from "@/components/shared/logo";
+
+export const metadata: Metadata = { title: "Terms of use", description: "The terms for using Kaleva." };
+
+/** The terms of use. Short and plain; they need a legal review before real restaurants use the product. */
+export default function TermsPage() {
+  return (
+    <main id="content" className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-10">
+      <Link href="/" aria-label="Kaleva home">
+        <Logo />
+      </Link>
+      <h1 className="font-display text-4xl font-bold">Terms of use</h1>
+      <p className="text-text-muted">Last updated 22 October 2026.</p>
+      <section aria-labelledby="who" className="flex flex-col gap-2">
+        <h2 id="who" className="text-2xl font-semibold">
+          Who these terms are for
+        </h2>
+        <p>Kaleva is a service that restaurants use to take orders at the table and run their service. A restaurant is responsible for its menu, its prices, its taxes and the food it serves.</p>
+      </section>
+      <section aria-labelledby="guests" className="flex flex-col gap-2">
+        <h2 id="guests" className="text-2xl font-semibold">
+          If you order as a guest
+        </h2>
+        <p>Your order is a request to the restaurant. The restaurant can decline it. The price you are charged is the price on the restaurant bill. Please give your real name and number so the restaurant can reach you.</p>
+      </section>
+      <section aria-labelledby="staff" className="flex flex-col gap-2">
+        <h2 id="staff" className="text-2xl font-semibold">
+          If you run a restaurant
+        </h2>
+        <p>Keep your sign-in details to yourself and give each person their own. You are responsible for what your team does with the access you give them. Do not use Kaleva for anything unlawful.</p>
+      </section>
+      <section aria-labelledby="changes" className="flex flex-col gap-2">
+        <h2 id="changes" className="text-2xl font-semibold">
+          Changes
+        </h2>
+        <p>We may update these terms. The date above says when they last changed.</p>
+      </section>
+    </main>
+  );
+}

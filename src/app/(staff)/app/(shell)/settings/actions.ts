@@ -3,6 +3,8 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { revalidateTags } from "@/lib/cache";
+import { handleTag, publicPageTag } from "@/lib/public-data";
 import { formBool, formJson, formNumber, formText } from "@/lib/http/form";
 import { staffFormAction } from "@/modules/access";
 import { addOutlet, saveHours, saveOrderingSettings, saveOutletDetails, saveTaxMode } from "@/modules/outlets";
@@ -31,6 +33,8 @@ export const saveHandleAction = staffFormAction(
   async (ctx, fd) => {
     const { handle } = await setHandle(ctx, formText(fd, "handle"));
     revalidatePath("/app", "layout");
+    // The old address now redirects and the new one starts serving: clear both cached pages.
+    revalidateTags([publicPageTag(ctx.orgId), handleTag(handle)]);
     return { status: "ok", message: `Your page address is now /${handle}. The old address keeps working and sends people here.` };
   },
   { sensitive: true },
@@ -171,6 +175,7 @@ export const savePublicPageAction = staffFormAction("settings.savePublicPage", a
     ...(fd.has("coverMediaId") ? { coverMediaId: formText(fd, "coverMediaId") || null } : {}),
   });
   revalidatePath("/app/settings/public-page");
+  revalidateTags([publicPageTag(ctx.orgId)]);
   return { status: "ok", message: "Public page saved." };
 });
 
