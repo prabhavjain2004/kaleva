@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, foreignKey, index, integer, pgPolicy, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { id, createdAtOnly, organizationId, timestamps } from "../../lib/db/columns";
-import { branchPolicies, platformReadPolicies } from "../../lib/db/rls";
+import { branchPolicies, kalevaApp, platformReadPolicies } from "../../lib/db/rls";
 import { branches, organizations } from "../tenancy/schema";
 
 /** Areas group tables: indoor, rooftop, garden (Tech_2.4.1). */
@@ -81,6 +81,12 @@ export const qrCredentials = pgTable(
       .on(t.tableId)
       .where(sql`${t.revokedAt} is null`),
     index("qr_credentials_org_idx").on(t.organizationId),
+    // A scan can read exactly the credential whose hash it presents, and nothing else, before it knows the restaurant (Tech_4.4.1).
+    pgPolicy("qr_credentials_scan_lookup", {
+      for: "select",
+      to: kalevaApp,
+      using: sql`${t.tokenHash} = nullif(current_setting('app.qr_token_hash', true), '')`,
+    }),
     ...branchPolicies("qr_credentials"),
     ...platformReadPolicies("qr_credentials"),
   ],

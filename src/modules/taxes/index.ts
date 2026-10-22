@@ -10,6 +10,7 @@ export {
   listTaxRateNames,
   loadRateRows,
   listTaxRates,
+  loadServiceCharge,
   saveServiceCharge,
   saveTaxDetails,
   serviceChargeSchema,

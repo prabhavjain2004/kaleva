@@ -1,0 +1,70 @@
+import type { orderLines, orders } from "./schema";
+import type { OrderStatusValue } from "./status";
+
+/** What an order looks like to the people who placed it. Plain data, money in paise. No phone numbers ever appear here. */
+export type OrderLineView = {
+  itemName: string;
+  variantName: string;
+  dietaryMark: "veg" | "non_veg" | "egg";
+  quantity: number;
+  modifiers: { name: string; pricePaise: number }[];
+  note: string | null;
+  lineAmountPaise: number;
+};
+
+export type OrderView = {
+  id: string;
+  orderNumber: number;
+  status: OrderStatusValue;
+  /** Set when the restaurant declined the order and said why. */
+  rejectedReason: string | null;
+  /** ISO time. */
+  placedAt: string;
+  confirmationRequired: boolean;
+  subtotalPaise: number;
+  serviceChargePaise: number;
+  taxPaise: number;
+  roundOffPaise: number;
+  totalPaise: number;
+  pricesIncludeTax: boolean;
+  isTest: boolean;
+  lines: OrderLineView[];
+  /** Who placed it. The person's own orders say "You"; others show a first name only. */
+  placedBy: { name: string; mine: boolean };
+};
+
+export function toLineView(r: typeof orderLines.$inferSelect): OrderLineView {
+  return {
+    itemName: r.itemName,
+    variantName: r.variantName,
+    dietaryMark: r.dietaryMark as OrderLineView["dietaryMark"],
+    quantity: r.quantity,
+    modifiers: r.modifiers.map((m) => ({ name: m.name, pricePaise: m.pricePaise })),
+    note: r.note,
+    lineAmountPaise: r.lineAmountPaise,
+  };
+}
+
+export function toOrderView(
+  r: typeof orders.$inferSelect,
+  lines: (typeof orderLines.$inferSelect)[],
+  placedBy: { name: string; mine: boolean },
+): OrderView {
+  return {
+    id: r.id,
+    orderNumber: r.orderNumber,
+    status: r.status as OrderStatusValue,
+    rejectedReason: r.rejectedReason,
+    placedAt: r.placedAt.toISOString(),
+    confirmationRequired: r.confirmationRequired,
+    subtotalPaise: r.subtotalPaise,
+    serviceChargePaise: r.serviceChargePaise,
+    taxPaise: r.taxPaise,
+    roundOffPaise: r.roundOffPaise,
+    totalPaise: r.totalPaise,
+    pricesIncludeTax: r.pricesIncludeTax,
+    isTest: r.isTest,
+    lines: [...lines].sort((a, b) => a.lineNo - b.lineNo).map(toLineView),
+    placedBy,
+  };
+}

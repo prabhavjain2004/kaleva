@@ -30,3 +30,13 @@ export {
   modifiers,
 } from "../../src/modules/menu/schema";
 export { mediaAssets } from "../../src/modules/media/schema";
+export {
+  branchCounters,
+  orderLines,
+  orderStatusHistory,
+  orders,
+  sessionParticipants,
+  tableSessions,
+} from "../../src/modules/orders/schema";
+export { outboxEvents } from "../../src/lib/outbox/schema";
+export { idempotencyRecords } from "../../src/lib/idempotency/schema";

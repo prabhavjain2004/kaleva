@@ -21,6 +21,8 @@ export type Scope = {
   system?: boolean;
   /** SHA-256 of an invitation token, so the accept page can find its invitation. */
   inviteTokenHash?: string;
+  /** SHA-256 of a scanned table QR token. Lets the table entry find the one credential it names (Tech_4.4.1). */
+  qrTokenHash?: string;
   /** Public readers cannot write: the transaction is opened read-only. */
   readOnly?: boolean;
 };
@@ -34,6 +36,9 @@ function assertScope(scope: Scope): void {
   }
   if (scope.inviteTokenHash !== undefined && !/^[0-9a-f]{64}$/.test(scope.inviteTokenHash)) {
     throw new Error("Invalid invitation token hash");
+  }
+  if (scope.qrTokenHash !== undefined && !/^[0-9a-f]{64}$/.test(scope.qrTokenHash)) {
+    throw new Error("Invalid QR token hash");
   }
 }
 
@@ -54,7 +59,8 @@ export async function withScope<T>(
         set_config('app.branch_ids', ${branchIds}, true),
         set_config('app.user_id', ${scope.userId ?? ""}, true),
         set_config('app.system', ${scope.system ? "on" : ""}, true),
-        set_config('app.invite_token_hash', ${scope.inviteTokenHash ?? ""}, true)`);
+        set_config('app.invite_token_hash', ${scope.inviteTokenHash ?? ""}, true),
+        set_config('app.qr_token_hash', ${scope.qrTokenHash ?? ""}, true)`);
       return fn(tx);
     },
     scope.readOnly ? { accessMode: "read only" } : undefined,
