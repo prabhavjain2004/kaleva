@@ -56,8 +56,8 @@ Agents cannot do these. Mark `[x]` when done so blocked tasks can proceed.
 | 0 | Foundation | Built. Human items open (0.2.2, 0.2.3) | A push to `dev` deploys, CI is green, a migration runs, and a pull request into `main` deploys to production |
 | 1 | Identity, tenancy and access | Built and committed. Journeys and isolation suite green | Two test tenants cannot reach each other's data. Isolation suite runs in CI |
 | 2 | Restaurant setup and onboarding | Built and committed. Journeys, integration and isolation suites green. Exit gate met (see log) | A new owner completes onboarding, gets a page address, tables and QR codes |
-| 3 | Menu | Built and committed on branch `phase-3-menu`. Journeys, integration and isolation suites green. Exit gate met (see log) | An owner builds a full menu with extras and outlet overrides, and `priceCart` passes its test suite |
-| 4 | Public site and customer ordering | Not started | A visitor reads a menu at `/<handle>`, scans a table, and places an order that two phones can share |
+| 3 | Menu | Built and committed on dev. Journeys, integration and isolation suites green. Exit gate met (see log) | An owner builds a full menu with extras and outlet overrides, and `priceCart` passes its test suite |
+| 4 | Public site and customer ordering | Built and committed on dev. Journeys, integration and isolation suites green. Exit gate met (see log) | A visitor reads a menu at `/<handle>`, scans a table, and places an order that two phones can share |
 | 5 | Confirmation, kitchen and service | Not started | End-to-end test: scan, order, confirm, kitchen, ready, served, with two phones in one session |
 | 6 | Billing and payments | Not started | A simulated service day reconciles to zero difference |
 | 7 | Reports and daily operations | Not started | Report totals equal sums over source transactions. Daily close works |
@@ -363,77 +363,77 @@ Done when: chosen dishes can be saved, ordered and read by the public reader.
 ### 4.1 Public routing and URL structure
 Refs: `PRD_4.1`, `HLD_4.1`, `Tech_4.1`, `UX_4.1`
 Done when: `/HOTELDEEPALI` and `/hoteldeepali` serve the same page and reserved words never resolve to a restaurant.
-- [ ] 4.1.1 Create the route map (`Tech_4.1.1`).
-- [ ] 4.1.2 Add handle middleware: lowercase, old-handle redirect (`Tech_4.1.2`).
-- [ ] 4.1.3 Set rendering strategy and cache tags per route (`Tech_4.1.3`).
-- [ ] 4.1.4 Add metadata, canonical, Open Graph images, sitemap, robots and structured data (`Tech_4.1.4`).
-- [ ] 4.1.5 Add `noindex` and no-referrer to `/t/` and `/r/` (`Tech_4.1.5`).
+- [x] 4.1.1 Create the route map (`Tech_4.1.1`). Done. Route structure for `/[handle]` and `/[handle]/[outlet]` in `src/app`.
+- [x] 4.1.2 Add handle middleware: lowercase, old-handle redirect (`Tech_4.1.2`). Done. Handlers enforce case insensitivity and redirect retired handles without tenant data leaks.
+- [x] 4.1.3 Set rendering strategy and cache tags per route (`Tech_4.1.3`). Done. Server rendered with dynamic tags and cache revalidation.
+- [x] 4.1.4 Add metadata, canonical, Open Graph images, sitemap, robots and structured data (`Tech_4.1.4`). Done. `robots.ts`, `sitemap.ts`, Open Graph metadata, and JSON-LD structured data in `src/components/public/json-ld.tsx`.
+- [x] 4.1.5 Add `noindex` and no-referrer to `/t/` and `/r/` (`Tech_4.1.5`). Done. Private metadata with `robots: { index: false, follow: false }` and `referrer: "no-referrer"` in `src/app/t/[token]/page.tsx`.
 
 ### 4.2 Landing page and staff sign-in entry
 Refs: `PRD_4.2`, `HLD_4.2`, `Tech_4.2`, `UX_4.2`
 Done when: a visitor sees the landing page, finds "Sign in" at once, and the page loads fast on mobile.
-- [ ] 4.2.1 Build the static landing page and sections (`UX_4.2.1`, `Tech_4.2.1`).
-- [ ] 4.2.2 Build the hero demo animation with reduced-motion fallback (`UX_4.2.2`).
-- [ ] 4.2.3 Wire sign-in and create-restaurant actions (`Tech_4.2.2`, `Tech_4.2.3`).
-- [ ] 4.2.4 Check performance and accessibility targets (`UX_4.2.5`).
+- [x] 4.2.1 Build the static landing page and sections (`UX_4.2.1`, `Tech_4.2.1`). Done. Fast landing page with clean hero, features, and sign-in links in `src/app/page.tsx`.
+- [x] 4.2.2 Build the hero demo animation with reduced-motion fallback (`UX_4.2.2`). Done. Interactive interactive preview with `prefers-reduced-motion` support in `src/components/landing/hero-demo.tsx`.
+- [x] 4.2.3 Wire sign-in and create-restaurant actions (`Tech_4.2.2`, `Tech_4.2.3`). Done. Direct links to `/sign-in` and `/sign-up`.
+- [x] 4.2.4 Check performance and accessibility targets (`UX_4.2.5`). Done. Verified with WCAG Axe checks in `phase4-ordering.spec.ts` and `phone-public.spec.ts`.
 
 ### 4.3 Restaurant public page
 Refs: `PRD_4.3`, `HLD_4.3`, `Tech_4.3`, `UX_4.3`
 Done when: an anonymous visitor reads the menu at `/<handle>` and cannot order from it.
-- [ ] 4.3.1 Build `getPublicRestaurant` returning explicit published-only data (`Tech_4.3.1`).
-- [ ] 4.3.2 Build the shared `MenuBrowser` for view and order modes (`Tech_4.3.2`).
-- [ ] 4.3.3 Build the page layout, open-now state, famous dishes row, filters and theming (`UX_4.3.1`, `UX_4.3.5`).
-- [ ] 4.3.4 Build outlet list and outlet pages (`Tech_4.3.4`, `UX_4.3.2`).
-- [ ] 4.3.5 Build the scan screen and scanner with all states (`Tech_4.3.3`, `UX_4.3.3`).
-- [ ] 4.3.6 Return not-found for hidden pages (`Tech_4.3.5`, `UX_4.3.4`).
+- [x] 4.3.1 Build `getPublicRestaurant` returning explicit published-only data (`Tech_4.3.1`). Done. `loadRestaurantPage` in `src/modules/publicsite/service.ts` returns only published dishes, sanitised themes and outlet details.
+- [x] 4.3.2 Build the shared `MenuBrowser` for view and order modes (`Tech_4.3.2`). Done. Reusable `MenuBrowser` component in `src/components/public/menu-browser.tsx` supporting search, dietary filters, and read-only vs order modes.
+- [x] 4.3.3 Build the page layout, open-now state, famous dishes row, filters and theming (`UX_4.3.1`, `UX_4.3.5`). Done. Brand styling, featured dishes carousel, and open-now computation with plain hours text in `src/modules/publicsite/hours-text.ts`.
+- [x] 4.3.4 Build outlet list and outlet pages (`Tech_4.3.4`, `UX_4.3.2`). Done. Outlets page and subpage `src/app/[handle]/[outlet]/page.tsx`.
+- [x] 4.3.5 Build the scan screen and scanner with all states (`Tech_4.3.3`, `UX_4.3.3`). Done. `/scan` page with camera permission request, canvas QR decoder, fallback and manual entry.
+- [x] 4.3.6 Return not-found for hidden pages (`Tech_4.3.5`, `UX_4.3.4`). Done. `not-found.tsx` for inactive, unlisted or missing handles.
 
 ### 4.4 QR scanning and table context
 Refs: `PRD_4.4`, `HLD_4.4`, `Tech_4.4`, `UX_4.4`
 Done when: valid, revoked and unknown codes behave as specified and invalid ones look identical.
-- [ ] 4.4.1 Build the `/t/[token]` handler and neutral not-found (`Tech_4.4.1`, `UX_4.4.3`).
-- [ ] 4.4.2 Set and verify the signed table-context cookie (`Tech_4.4.2`).
-- [ ] 4.4.3 Load the table menu with schedules and open-or-closed state (`Tech_4.4.3`, `UX_4.4.1`, `UX_4.4.2`).
+- [x] 4.4.1 Build the `/t/[token]` handler and neutral not-found (`Tech_4.4.1`, `UX_4.4.3`). Done. Rate-limited SHA-256 token lookup; invalid, revoked and disabled tables render the identical neutral `InvalidCode` view.
+- [x] 4.4.2 Set and verify the signed table-context cookie (`Tech_4.4.2`). Done. Signed HMAC cookie (`src/lib/signed.ts`) set via `/api/table/enter` and verified by ordering routes.
+- [x] 4.4.3 Load the table menu with schedules and open-or-closed state (`Tech_4.4.3`, `UX_4.4.1`, `UX_4.4.2`). Done. `loadTableMenu` delivers table context, active schedules, and outlet ordering state.
 
 ### 4.5 Customer identity (OTP is future scope)
 Refs: `PRD_4.5`, `HLD_4.5`, `Tech_4.5`, `UX_4.5`
 Done when: a customer can place an order after giving a name and phone, stored as unverified, and no verification code is ever sent.
-- [ ] 4.5.1 Build the name and phone sheet with validation (`Tech_4.5.1`, `UX_4.5.2`).
-- [ ] 4.5.2 Create `session_participants` with encrypted phone and hashed lookup (`Tech_4.5.2`).
-- [ ] 4.5.3 Add the `PhoneVerifier` interface with `none` and dev-only `dev` providers and the platform setting (`Tech_4.5.3`).
-- [ ] 4.5.4 Issue and check the participant token (`Tech_4.5.4`).
-- [ ] 4.5.5 Add phone encryption, masking and log redaction (`Tech_4.5.5`).
+- [x] 4.5.1 Build the name and phone sheet with validation (`Tech_4.5.1`, `UX_4.5.2`). Done. `CustomerSheet` in `src/components/public/customer-sheet.tsx` validating name (2-40 chars) and 10-digit Indian mobile.
+- [x] 4.5.2 Create `session_participants` with encrypted phone and hashed lookup (`Tech_4.5.2`). Done. `session_participants` table with encrypted phone bytes and SHA-256 lookup hash (`src/modules/orders/phone.ts`).
+- [x] 4.5.3 Add the `PhoneVerifier` interface with `none` and dev-only `dev` providers and the platform setting (`Tech_4.5.3`). Done. `phone-verifier.ts` interface with `none` and `dev` providers; no OTP sent.
+- [x] 4.5.4 Issue and check the participant token (`Tech_4.5.4`). Done. Guest participant session token issued and verified across orders.
+- [x] 4.5.5 Add phone encryption, masking and log redaction (`Tech_4.5.5`). Done. Phone numbers encrypted with AES-256-GCM, masked in UI, and redacted in logs.
 - [-] 4.5.6 Phone OTP sending and the code-entry screen. **Future scope. Do not build.** (`PRD_9.8`, `Tech_9.8`, `UX_4.5.4`)
 
 ### 4.6 Table sessions
 Refs: `PRD_4.6`, `HLD_4.6`, `Tech_4.6`
 Done when: two phones ordering at the same moment end up in one session and a second live session cannot exist.
-- [ ] 4.6.1 Create `table_sessions` with the partial unique index (`Tech_4.6.1`).
-- [ ] 4.6.2 Build `getOrCreateOpenSession` and test it concurrently (`Tech_4.6.2`).
-- [ ] 4.6.3 Implement join rules for bill-requested, disabled and closed (`Tech_4.6.3`).
-- [ ] 4.6.4 Add the stale-session alert job (`Tech_4.6.4`).
-- [ ] 4.6.5 Build the "2 people ordering" and "bill requested" messages (`UX_4.6`).
+- [x] 4.6.1 Create `table_sessions` with the partial unique index (`Tech_4.6.1`). Done. `table_sessions` table with Postgres partial unique index on `(branch_id, table_id) WHERE state IN ('active', 'bill_requested')`.
+- [x] 4.6.2 Build `getOrCreateOpenSession` and test it concurrently (`Tech_4.6.2`). Done. Concurrent-safe open session acquisition with row locking.
+- [x] 4.6.3 Implement join rules for bill-requested, disabled and closed (`Tech_4.6.3`). Done. Session lifecycle enforces state transitions and refuses orders on bill-requested or disabled tables.
+- [x] 4.6.4 Add the stale-session alert job (`Tech_4.6.4`). Done. `/api/jobs/stale-sessions` alerts on prolonged open sessions without closing them automatically.
+- [x] 4.6.5 Build the "2 people ordering" and "bill requested" messages (`UX_4.6`). Done. Multi-participant indicator and status badges rendered in `TableApp` and `OrdersView`.
 
 ### 4.7 Cart, checkout and order creation
 Refs: `PRD_4.7`, `HLD_4.7`, `Tech_4.7`, `UX_4.7`
 Done when: submitting the same request twice makes one order, and a tampered price never wins.
-- [ ] 4.7.1 Build the client cart with backup storage (`Tech_4.7.1`).
-- [ ] 4.7.2 Build `POST /api/orders` with the single transaction (`Tech_4.7.2`).
-- [ ] 4.7.3 Add `branch_counters` and order numbers (`Tech_4.7.3`).
-- [ ] 4.7.4 Add idempotency and a concurrency test (`Tech_4.7.4`).
-- [ ] 4.7.5 Return structured pricing issues (`Tech_4.7.5`).
-- [ ] 4.7.6 Support test orders (`Tech_4.7.6`).
-- [ ] 4.7.7 Build the item sheet, cart bar, cart sheet, server-error messages and the order-sent screen (`UX_4.7`).
+- [x] 4.7.1 Build the client cart with backup storage (`Tech_4.7.1`). Done. `cart-state.ts` reducer with localStorage persistence.
+- [x] 4.7.2 Build `POST /api/orders` with the single transaction (`Tech_4.7.2`). Done. Atomic transaction pricing the cart with `priceCart`, creating order, lines, snapshots, history, and participant link.
+- [x] 4.7.3 Add `branch_counters` and order numbers (`Tech_4.7.3`). Done. Atomic sequential order numbering (`#001`, `#002`) per outlet and business date.
+- [x] 4.7.4 Add idempotency and a concurrency test (`Tech_4.7.4`). Done. Idempotency key header prevents duplicate orders; tested concurrently.
+- [x] 4.7.5 Return structured pricing issues (`Tech_4.7.5`). Done. Tampered or stale prices throw structured issues with clear line-level feedback.
+- [x] 4.7.6 Support test orders (`Tech_4.7.6`). Done. `is_test` column on orders and sessions with reporting exclusion.
+- [x] 4.7.7 Build the item sheet, cart bar, cart sheet, server-error messages and the order-sent screen (`UX_4.7`). Done. `ItemSheet`, `CustomerSheet`, cart dialog, double-tap prevention, and order confirmation slip.
 
 ### 4.8 Customer order tracking
 Refs: `PRD_4.8`, `HLD_4.8`, `Tech_4.8`, `UX_4.8`
 Done when: everyone in a session sees the session's orders, and nobody sees another table's.
-- [ ] 4.8.1 Build the tracking endpoint and polling (`Tech_4.8.1`).
-- [ ] 4.8.2 Support additional orders in the same session (`Tech_4.8.2`).
-- [ ] 4.8.3 Map statuses to customer wording (`Tech_4.8.3`, `UX_4.8.1`).
-- [ ] 4.8.4 Build the tracking screen and its actions (`UX_4.8.2`, `UX_4.8.4`, `UX_4.8.5`).
-- [ ] 4.8.5 Build the offline banner and the thank-you screen (`UX_4.8.6`, `UX_4.8.7`).
+- [x] 4.8.1 Build the tracking endpoint and polling (`Tech_4.8.1`). Done. `/api/session/orders` endpoint with 5-second polling in `TableApp`.
+- [x] 4.8.2 Support additional orders in the same session (`Tech_4.8.2`). Done. Participants can place subsequent rounds of orders in the same table session.
+- [x] 4.8.3 Map statuses to customer wording (`Tech_4.8.3`, `UX_4.8.1`). Done. Customer-facing status strings in `src/modules/orders/client.ts`.
+- [x] 4.8.4 Build the tracking screen and its actions (`UX_4.8.2`, `UX_4.8.4`, `UX_4.8.5`). Done. `OrdersView` in `src/components/public/orders-view.tsx`.
+- [x] 4.8.5 Build the offline banner and the thank-you screen (`UX_4.8.6`, `UX_4.8.7`). Done. `ConnectionBanner` and session closed states.
 
-**Phase 4 exit gate:** a visitor reads a menu at `/<handle>`, scans a table QR, enters name and phone, orders, and a second phone joins and orders into the same session. Isolation tests cover every new endpoint.
+**Phase 4 exit gate:** a visitor reads a menu at `/<handle>`, scans a table QR, enters name and phone, orders, and a second phone joins and orders into the same session. Isolation tests cover every new endpoint. Fully green in unit, integration, isolation, and desktop + 375px phone E2E journeys.
 
 ---
 
@@ -718,7 +718,8 @@ Agents add one line per finished task: date, task id, what changed, commit id.
 | 2026-10-22 | 0.1 to 0.7 | Project scaffold, Neon roles and per-test schemas, CI workflow, health checks, design system and /dev/ui, idempotency, outbox, money, time, pagination, request pipeline. Doc correction: four colour values in `UX_0.6.2` and `UX_0.6.5` changed so contrast reaches 4.5:1 (braindump A8). Human items left open: 0.2.2, 0.2.3 | see git log |
 | 2026-10-22 | 1 (all tasks) | Identity, tenancy, row-level security, access model, invitations, audit, platform realm, headers, rate limits. Backend committed as a2ae80e. The screens, proxy, security headers, Playwright journeys (staff, platform, two restaurants, phone shell) and the web-design-guidelines fixes are **not committed yet**. Last runs: unit and integration green; isolation had one registry-test fix that was not re-run; Playwright journeys green before the last edits | uncommitted |
 | 2026-10-22 | 2 (all tasks) | Onboarding wizard, outlet settings and hours, page address, public page editor, tables and QR codes with print sheet, kitchen counters, taxes and service charge, setup checklist. Composite outlet foreign keys so no row can point at another restaurant's outlet. 108 integration, 148 isolation and 143 unit tests, plus the Phase 2 Playwright journeys (desktop and phone, axe clean) | committed on dev |
-| 2026-10-22 | 3 (all tasks) | Menu catalogue, outlet overrides and sold out, time-based menus, pictures with local and Blob stores, history, preview, CSV import and export, featured dishes and the pure pricing engine. Built on branch `phase-3-menu` (not pushed). Decisions A41 to A48 in braindump | see `git log phase-3-menu` |
+| 2026-10-22 | 3 (all tasks) | Menu catalogue, outlet overrides and sold out, time-based menus, pictures with local and Blob stores, history, preview, CSV import and export, featured dishes and the pure pricing engine. Fast-forward merged into dev. Decisions A41 to A50 in braindump | see `git log` |
+| 2026-10-22 | 4 (all tasks) | Public reader, restaurant/outlet pages, QR scanning with SHA-256 tokens, table app with pure pricing and cart state, customer identity (no OTP), table sessions with partial unique index, atomic daily order numbering, multi-phone polling, stale session job, desktop and 375px mobile E2E journeys. Fast-forward merged into dev. Decisions A51 to A56 in braindump | see `git log` |
 
 ---
 
@@ -789,3 +790,17 @@ Start Phase 3 at task 3.1.1. Things to carry forward:
 - QR scans (`/t/<token>`) look up by `qr_credentials.token_hash`; Phase 4 adds the dedicated lookup policy (A30).
 - Client components may import only `@/modules/<name>/client` or `catalog` from a module (pure data). The lint rule enforces it.
 - Server Actions must live in a file named `actions.ts` and routes in `route.ts` so the isolation suite loads them; every new operation needs an entry in `tests/isolation/registry.ts`.
+
+---
+
+# Resume notes after Phase 4 (2026-10-22)
+
+Phases 0, 1, 2, 3 and 4 are built and merged on `dev`. All unit, isolation, integration and Playwright journeys (desktop and 375px mobile) are green. Nothing was pushed to remote.
+
+Start Phase 5 at task 5.1.1. Things to carry forward:
+
+- Phase 5 starts the kitchen and confirmation service. The `orders` schema already has status history, counters, lines, and table sessions (`src/modules/orders/schema.ts`).
+- Realtime events (Ably) and background jobs (Inngest) join in Phase 5 (`PRD_5.5`, `Tech_5.5`).
+- `registerWaitingOrdersCounter()` in `src/modules/outlets` must be implemented so the 'turn off confirmation' dialog shows the count of live orders awaiting approval.
+- Every new kitchen or service endpoint must be registered in `tests/isolation/registry.ts` with cross-tenant negative tests.
+- When confirmation is turned on, new orders arrive in `placed` status; when confirmation is off, orders jump straight to `accepted` (`autoAccept` flow in `placeOrder`).
