@@ -24,6 +24,7 @@ import {
   platformReadPolicies,
   tenantPolicies,
 } from "../../lib/db/rls";
+import { mediaAssets } from "../media/schema";
 import { branches, organizations } from "../tenancy/schema";
 
 /**
@@ -100,6 +101,11 @@ export const menuItems = pgTable(
       columns: [t.categoryId, t.organizationId],
       foreignColumns: [menuCategories.id, menuCategories.organizationId],
     }).onDelete("cascade"),
+    foreignKey({
+      name: "menu_items_image_fk",
+      columns: [t.imageAssetId, t.organizationId],
+      foreignColumns: [mediaAssets.id, mediaAssets.organizationId],
+    }),
     index("menu_items_category_idx").on(t.organizationId, t.categoryId, t.sortOrder),
     check("menu_items_status_chk", sql`${t.status} in ('draft', 'published')`),
     check("menu_items_mark_chk", sql`${t.dietaryMark} in ('veg', 'non_veg', 'egg')`),

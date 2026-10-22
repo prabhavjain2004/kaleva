@@ -47,6 +47,8 @@ const serverSchema = z
     INNGEST_EVENT_KEY: optionalString,
     INNGEST_SIGNING_KEY: optionalString,
     BLOB_READ_WRITE_TOKEN: optionalString,
+    /** Folder the local file store writes to when no Blob token is set. Defaults to .data/media. */
+    MEDIA_DIR: optionalString,
     SENTRY_DSN: optionalString,
     SENTRY_AUTH_TOKEN: optionalString,
     RAZORPAY_KEY_ID: optionalString,

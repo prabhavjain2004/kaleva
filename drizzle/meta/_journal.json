@@ -36,6 +36,13 @@
       "when": 1792665369835,
       "tag": "0004_menu_overrides_schedules",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1792666104559,
+      "tag": "0005_media_assets",
+      "breakpoints": true
     }
   ]
 }

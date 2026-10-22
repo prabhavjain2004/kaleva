@@ -5,6 +5,7 @@ import { defineService } from "@/lib/http/pipeline";
 import { requireUuid } from "@/lib/id";
 import { type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
+import { assertOwnMedia } from "@/modules/media";
 import { listStationKeys } from "@/modules/stations";
 import { listTaxRateNames } from "@/modules/taxes";
 import { diff, logChange } from "./changelog";
@@ -145,6 +146,7 @@ export const createItem = defineService(
     return mutateCatalogue(ctx, async (tx) => {
       await assertCategory(tx, input.categoryId);
       await assertTaxAndStation(tx, input);
+      await assertOwnMedia(tx, input.imageAssetId);
       const { variants, ...fields } = input;
       const [row] = await tx
         .insert(menuItems)
@@ -180,6 +182,7 @@ export const updateItem = defineService(
       const { variants, ...fields } = input;
       if (fields.categoryId !== undefined) await assertCategory(tx, fields.categoryId);
       await assertTaxAndStation(tx, fields);
+      await assertOwnMedia(tx, fields.imageAssetId);
       if (Object.keys(fields).length > 0) {
         await tx.update(menuItems).set(fields).where(eq(menuItems.id, itemId));
       }
