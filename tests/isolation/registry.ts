@@ -101,7 +101,9 @@ import {
   updateGroup,
   updateItem,
 } from "@/modules/menu";
+import { uploadImage } from "@/modules/media";
 import { AppError } from "@/lib/errors";
+import sharp from "sharp";
 import type { Tenant } from "../support/fixtures";
 
 /**
@@ -667,6 +669,26 @@ export const REGISTRY: Record<string, Entry> = {
       await refused(setSchedule(f.bCtx, { itemId: f.aItemId }, []));
       await refused(setSchedule(f.bCtx, { categoryId: f.aCategoryId }, []));
     },
+  },
+
+  // Phase 3: pictures (Tech_3.3).
+  "media.uploadImage": {
+    negative: async (f) => {
+      // B uploads into B's own path; nothing appears for A and A's folder is never named.
+      const bytes = await sharp({ create: { width: 33, height: 22, channels: 3, background: "#123456" } })
+        .png()
+        .toBuffer();
+      const mine = await uploadImage(f.bCtx, "menu", bytes);
+      expect(mine.url).toContain(`org/${f.B.orgId}/`);
+      expect(mine.url).not.toContain(f.A.orgId);
+    },
+  },
+  "route:media.upload": { coveredBy: "media.uploadImage" },
+  "route:media.file": {
+    exempt: "Serves public pictures by an unguessable content-hash path, like the Blob store. Takes no tenant input.",
+  },
+  "route:jobs.mediaCleanup": {
+    exempt: "System job authenticated by the cron secret. Takes no input and deletes only unused files older than a week.",
   },
 
   // Phase 2 Server Actions and routes. They take the organisation from the session and only call the services above.

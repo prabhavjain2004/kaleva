@@ -7,7 +7,16 @@ assertEnvironment();
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  serverExternalPackages: ["pino", "ws"],
+  serverExternalPackages: ["pino", "ws", "sharp"],
+  images: {
+    // Menu and brand pictures come from the public Blob store, or from our own route when no Blob
+    // account is connected (Tech_3.3.2). Nothing else may be optimised, so the image endpoint cannot be
+    // used to fetch arbitrary addresses.
+    remotePatterns: [{ protocol: "https", hostname: "*.public.blob.vercel-storage.com" }],
+    localPatterns: [{ pathname: "/api/media/file/**" }],
+    formats: ["image/avif", "image/webp"],
+    minimumCacheTTL: 60 * 60 * 24 * 30,
+  },
 };
 
 export default nextConfig;

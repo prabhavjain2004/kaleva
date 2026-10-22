@@ -36,6 +36,7 @@ export const RULES = {
   publicOrder: { name: "public-order", limit: 30, windowSec: 60 },
   publicRead: { name: "public-read", limit: 240, windowSec: 60 },
   sensitiveAction: { name: "sensitive", limit: 30, windowSec: 60 },
+  upload: { name: "upload", limit: 40, windowSec: 60 },
   scan: { name: "scan", limit: 60, windowSec: 60 },
 } as const satisfies Record<string, RateRule>;
 

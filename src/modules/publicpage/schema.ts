@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { id, organizationId, timestamps } from "../../lib/db/columns";
 import { kalevaApp, platformReadPolicies, tenantPolicies } from "../../lib/db/rls";
+import { mediaAssets } from "../media/schema";
 import { branches, organizations } from "../tenancy/schema";
 
 /**
@@ -81,6 +82,17 @@ export const publicPageSettings = pgTable(
     ...timestamps(),
   },
   (t) => [
+    // A logo or cover must be one of this restaurant's own files.
+    foreignKey({
+      name: "public_page_logo_fk",
+      columns: [t.logoMediaId, t.organizationId],
+      foreignColumns: [mediaAssets.id, mediaAssets.organizationId],
+    }),
+    foreignKey({
+      name: "public_page_cover_fk",
+      columns: [t.coverMediaId, t.organizationId],
+      foreignColumns: [mediaAssets.id, mediaAssets.organizationId],
+    }),
     check("public_page_theme_chk", sql`${t.themePreset} in ('classic', 'modern', 'street', 'minimal')`),
     check("public_page_custom_chk", sql`${t.accentCustom} is null or ${t.accentCustom} ~ '^#[0-9a-f]{6}$'`),
     pgPolicy("public_page_settings_tenant", {

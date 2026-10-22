@@ -13,6 +13,7 @@ import { addTaxRate, saveTaxDetails } from "@/modules/taxes";
 import { attachGroup, createCategory, createGroup, createItem } from "@/modules/menu";
 import { getPublicPageSettings, savePublicPageSettings, setHandle } from "@/modules/publicpage";
 import { operationRegistry } from "@/lib/http/pipeline";
+import { MemoryFileStore, overrideFileStore } from "@/lib/storage";
 import { REGISTRY, type Fixture } from "./registry";
 import { makeTenant, uniqueEmail } from "../support/fixtures";
 import { withTestDatabase } from "../support/harness";
@@ -28,6 +29,7 @@ let fixture: Fixture;
 
 beforeAll(async () => {
   harness.db();
+  overrideFileStore(new MemoryFileStore());
   // Importing the module indexes registers their services; operations in the app are loaded below.
   await import("@/modules/access");
   await import("@/modules/tenancy");

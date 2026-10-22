@@ -29,3 +29,4 @@ export {
   modifierGroups,
   modifiers,
 } from "../../src/modules/menu/schema";
+export { mediaAssets } from "../../src/modules/media/schema";
