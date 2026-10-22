@@ -69,11 +69,11 @@ function validateLine(
   const push = (code: Issue["code"], message: string, extra: Partial<Issue> = {}) =>
     issues.push({ code, lineIndex, itemId: line.itemId, message, ...extra });
 
-  if (
-    !Number.isSafeInteger(line.quantity) ||
-    line.quantity < 1 ||
-    line.quantity > limits.maxQuantityPerLine
-  ) {
+  const quantityOk =
+    Number.isSafeInteger(line.quantity) &&
+    line.quantity >= 1 &&
+    line.quantity <= limits.maxQuantityPerLine;
+  if (!quantityOk) {
     push("invalid_quantity", `Choose between 1 and ${limits.maxQuantityPerLine} of each dish.`);
   }
 
@@ -177,7 +177,8 @@ function validateLine(
   if (line.expectedUnitPaise !== undefined && line.expectedUnitPaise !== unitTotal) {
     push("price_changed", `The price of ${item.name} has changed. Please check your order.`);
   }
-  if (!Number.isSafeInteger(line.quantity) || line.quantity < 1) return null;
+  // A quantity outside the limits was reported above. It is never multiplied, so nothing can overflow.
+  if (!quantityOk) return null;
 
   return {
     lineIndex,

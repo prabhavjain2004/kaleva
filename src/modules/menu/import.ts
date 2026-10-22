@@ -19,6 +19,7 @@ import {
   type ImportProblem,
 } from "./menu-csv";
 import { maxOrder, ORDER_STEP } from "./order";
+import { withNoTax } from "./tax-names";
 import {
   itemModifierGroups,
   itemVariants,
@@ -94,7 +95,7 @@ async function run(tx: Tx, ctx: TenantContext, csv: string, apply: boolean): Pro
   if (apply)
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`menu-import:${ctx.orgId}`}))`);
   const lookups = {
-    taxRateNames: await listTaxRateNames(tx),
+    taxRateNames: withNoTax(await listTaxRateNames(tx)),
     stationKeys: await listStationKeys(tx),
   };
   const parsed = parseMenuCsv(csv, lookups);
@@ -154,7 +155,13 @@ async function run(tx: Tx, ctx: TenantContext, csv: string, apply: boolean): Pro
     }
     const [row] = await tx
       .insert(menuCategories)
-      .values({ organizationId: ctx.orgId, name, parentId, sortOrder: orderFor(parentId) })
+      .values({
+        organizationId: ctx.orgId,
+        name,
+        parentId,
+        status: "published",
+        sortOrder: orderFor(parentId),
+      })
       .returning({ id: menuCategories.id });
     if (!row) throw new Error("Category insert returned no row");
     catId.set(key, row.id);

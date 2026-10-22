@@ -101,7 +101,7 @@ describe("categories (Tech_3.1.1)", () => {
     const starters = await createCategory(A.ownerCtx, { name: "Starters" });
     const mains = await createCategory(A.ownerCtx, { name: "Mains" });
     const tandoor = await createCategory(A.ownerCtx, { name: "Tandoor", parentId: starters.id });
-    expect(starters.status).toBe("draft");
+    expect(starters.status).toBe("published");
     expect(mains.sortOrder).toBeGreaterThan(starters.sortOrder);
     expect(tandoor.parentId).toBe(starters.id);
     await expectApp(
@@ -413,8 +413,10 @@ describe("permissions and publishing", () => {
 
   it("publishes and hides a category with an audit entry", async () => {
     const cat = await createCategory(A.ownerCtx, { name: "Seasonal" });
-    expect((await setCategoryStatus(A.ownerCtx, cat.id, "published")).status).toBe("published");
+    // New categories start published; hiding and publishing again are both audited.
+    expect(cat.status).toBe("published");
     expect((await setCategoryStatus(A.ownerCtx, cat.id, "draft")).status).toBe("draft");
+    expect((await setCategoryStatus(A.ownerCtx, cat.id, "published")).status).toBe("published");
     const audit = await forTenant(A.ownerCtx, (tx) => listAuditLogs(tx, { limit: 50 }));
     const actions = audit.items.filter((r) => r.entityId === cat.id).map((r) => r.action);
     expect(actions).toEqual(expect.arrayContaining(["menu.published", "menu.unpublished"]));

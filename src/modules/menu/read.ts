@@ -1,7 +1,10 @@
 import { asc } from "drizzle-orm";
 import { defineService } from "@/lib/http/pipeline";
 import { forTenant, type TenantContext } from "@/modules/access";
+import { listStationKeys } from "@/modules/stations";
+import { listTaxRateNames } from "@/modules/taxes";
 import { requireMenuView } from "./guard";
+import { withNoTax } from "./tax-names";
 import {
   itemModifierGroups,
   itemVariants,
@@ -109,3 +112,17 @@ export function countItemsByCategory(items: readonly ItemView[]): Map<string, nu
   for (const i of items) counts.set(i.categoryId, (counts.get(i.categoryId) ?? 0) + 1);
   return counts;
 }
+
+export type MenuLookups = { taxRateNames: string[]; stationKeys: string[] };
+
+/** The choices the dish editor offers for tax rate and kitchen counter (UX_3.1.2). */
+export const getMenuLookups = defineService(
+  "menu.getMenuLookups",
+  async (ctx: TenantContext): Promise<MenuLookups> => {
+    requireMenuView(ctx);
+    return forTenant(ctx, async (tx) => ({
+      taxRateNames: withNoTax(await listTaxRateNames(tx)),
+      stationKeys: await listStationKeys(tx),
+    }));
+  },
+);

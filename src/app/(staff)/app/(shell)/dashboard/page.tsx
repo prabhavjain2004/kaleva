@@ -1,3 +1,5 @@
+// Loading the menu module registers the "Menu" item of the setup checklist.
+import "@/modules/menu";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";

@@ -19,6 +19,7 @@ import {
   type VariantInput,
 } from "./input";
 import { assertSameSet, maxOrder, ORDER_STEP } from "./order";
+import { withNoTax } from "./tax-names";
 import {
   itemModifierGroups,
   itemVariants,
@@ -69,7 +70,7 @@ async function assertTaxAndStation(
   fields: { taxRateName?: string; stationKey?: string },
 ): Promise<void> {
   if (fields.taxRateName !== undefined) {
-    const names = await listTaxRateNames(tx);
+    const names = withNoTax(await listTaxRateNames(tx));
     if (!names.includes(fields.taxRateName)) {
       throw AppError.validation("Choose one of your tax rates.", {
         taxRateName: ["Choose one of your tax rates."],

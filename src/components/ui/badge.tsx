@@ -9,8 +9,9 @@ const badgeVariants = cva(
       tone: {
         neutral: "border-border bg-surface-sunken text-text",
         primary: "border-transparent bg-primary-soft text-primary",
-        success: "border-success text-success",
-        warning: "border-warning text-warning",
+        // Amber and green text do not reach 4.5:1 on a light surface, so these two keep the status colour on the border only.
+        success: "border-success text-text",
+        warning: "border-warning text-text",
         danger: "border-danger text-danger",
         info: "border-info text-info",
       },

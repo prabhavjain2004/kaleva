@@ -7,6 +7,7 @@ import { can, forTenant, type TenantContext } from "@/modules/access";
 import { assertBranchVisible } from "@/modules/tenancy";
 import { logChange } from "./changelog";
 import { loadEffectiveMenu, guestVisible, type EffectiveItem } from "./effective";
+import { MAX_FEATURED } from "./featured-limit";
 import { ORDER_STEP } from "./order";
 import { featuredItems, menuItems } from "./schema";
 import { mutateCatalogue } from "./scoped";
@@ -17,7 +18,7 @@ import { mutateCatalogue } from "./scoped";
  * is not published, or is hidden, sold out of its schedule or hidden at the outlet, drops out when the page is
  * read, without anyone having to edit the list (Tech_3.7.2).
  */
-export const MAX_FEATURED = 8;
+export { MAX_FEATURED };
 
 export type FeaturedList = {
   /** Null is the restaurant-wide list. */

@@ -1,3 +1,4 @@
+import "./checklist";
 export {
   createCategory,
   deleteCategory,
@@ -78,7 +79,14 @@ export {
   type SoldOutTarget,
   type VariantDifference,
 } from "./overrides";
-export { countItemsByCategory, getBuilderMenu, type BuilderMenu, type ScheduleView } from "./read";
+export {
+  countItemsByCategory,
+  getBuilderMenu,
+  getMenuLookups,
+  type BuilderMenu,
+  type MenuLookups,
+  type ScheduleView,
+} from "./read";
 export {
   scheduleInputSchema,
   setSchedule,

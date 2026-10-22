@@ -93,9 +93,9 @@ describe("import: check first, then apply (Tech_3.5.2)", () => {
         .map((c) => [c.name, c.parentId ? cat(c.parentId)?.name : null, c.status])
         .sort(),
     ).toEqual([
-      ["Mains", null, "draft"],
-      ["Starters", null, "draft"],
-      ["Tandoor", "Starters", "draft"],
+      ["Mains", null, "published"],
+      ["Starters", null, "published"],
+      ["Tandoor", "Starters", "published"],
     ]);
     const tikka = menu.items.find((i) => i.name === "Paneer Tikka")!;
     expect(tikka).toMatchObject({

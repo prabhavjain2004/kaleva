@@ -56,7 +56,7 @@ Agents cannot do these. Mark `[x]` when done so blocked tasks can proceed.
 | 0 | Foundation | Built. Human items open (0.2.2, 0.2.3) | A push to `dev` deploys, CI is green, a migration runs, and a pull request into `main` deploys to production |
 | 1 | Identity, tenancy and access | Built and committed. Journeys and isolation suite green | Two test tenants cannot reach each other's data. Isolation suite runs in CI |
 | 2 | Restaurant setup and onboarding | Built and committed. Journeys, integration and isolation suites green. Exit gate met (see log) | A new owner completes onboarding, gets a page address, tables and QR codes |
-| 3 | Menu | Not started | An owner builds a full menu with extras and outlet overrides, and `priceCart` passes its test suite |
+| 3 | Menu | Built and committed on branch `phase-3-menu`. Journeys, integration and isolation suites green. Exit gate met (see log) | An owner builds a full menu with extras and outlet overrides, and `priceCart` passes its test suite |
 | 4 | Public site and customer ordering | Not started | A visitor reads a menu at `/<handle>`, scans a table, and places an order that two phones can share |
 | 5 | Confirmation, kitchen and service | Not started | End-to-end test: scan, order, confirm, kitchen, ready, served, with two phones in one session |
 | 6 | Billing and payments | Not started | A simulated service day reconciles to zero difference |
@@ -297,60 +297,60 @@ Done when: the checklist reflects real data and flips to "ready" when the last i
 ### 3.1 Menu data model
 Refs: `PRD_3.1`, `HLD_3.1`, `Tech_3.1`, `UX_3.1`
 Done when: an owner can create categories, items, variants and extras in the builder.
-- [ ] 3.1.1 Create the menu tables (`Tech_3.1.1`).
-- [ ] 3.1.2 Enforce one default variant and price on the variant (`Tech_3.1.2`).
-- [ ] 3.1.3 Add dietary marks and item attributes (`Tech_3.1.3`).
-- [ ] 3.1.4 Add ordering columns and reorder actions (`Tech_3.1.4`).
-- [ ] 3.1.5 Build the menu builder layout, item editor, quick actions and money input (`UX_3.1`).
-- [ ] 3.1.6 Build the extras group editor (`UX_3.2.1`).
+- [x] 3.1.1 Create the menu tables (`Tech_3.1.1`). Done. Categories, items, variants, extras groups and choices, item-group links, all organisation-scoped with row-level security and composite foreign keys so no row can point at another restaurant.
+- [x] 3.1.2 Enforce one default variant and price on the variant (`Tech_3.1.2`). Done. Price lives on the variant; one default variant per item (partial unique index); an item always has at least one.
+- [x] 3.1.3 Add dietary marks and item attributes (`Tech_3.1.3`). Done. Dietary mark required; spice level, allergens and preparation minutes optional. 'No tax' is a built-in 0% choice for restaurants without GST (A41).
+- [x] 3.1.4 Add ordering columns and reorder actions (`Tech_3.1.4`). Done. Sort columns and one-transaction reorder with a check that the list is exactly the siblings. Up and down buttons now; drag handles are parked as an idea.
+- [x] 3.1.5 Build the menu builder layout, item editor, quick actions and money input (`UX_3.1`). Done. Builder with category and dish tree, editor, bulk bar (sold out, hide, publish, move), `MoneyInput` (rupees in, paise out).
+- [x] 3.1.6 Build the extras group editor (`UX_3.2.1`). Done. Extras group editor with the one-line summary ('Required. Choose 1.').
 
 ### 3.2 Outlet overrides, availability and schedules
 Refs: `PRD_3.2`, `HLD_3.2`, `Tech_3.2`, `UX_3.2`
 Done when: an outlet's price override shows on its menu and nowhere else.
-- [ ] 3.2.1 Create `branch_item_overrides` and `loadEffectiveMenu` (`Tech_3.2.1`).
-- [ ] 3.2.2 Add the sold-out toggle and optional daily reset (`Tech_3.2.2`).
-- [ ] 3.2.3 Create `menu_schedules` and evaluate them in the outlet timezone (`Tech_3.2.3`).
-- [ ] 3.2.4 Add cache tags and revalidation (`Tech_3.2.4`).
-- [ ] 3.2.5 Build the outlet differences tab and time-based menu controls (`UX_3.2.2`, `UX_3.2.3`).
+- [x] 3.2.1 Create `branch_item_overrides` and `loadEffectiveMenu` (`Tech_3.2.1`). Done. `branch_item_overrides` (dish rows and size rows) and `loadEffectiveMenu`, the only place overrides are resolved.
+- [x] 3.2.2 Add the sold-out toggle and optional daily reset (`Tech_3.2.2`). Done. Sold out for a dish, size or extra at one outlet or everywhere; optional daily reset is evaluated lazily from the business day (no job needed).
+- [x] 3.2.3 Create `menu_schedules` and evaluate them in the outlet timezone (`Tech_3.2.3`). Done. `menu_schedules` windows (past midnight supported) evaluated in the outlet timezone; `priceCart` rejects items outside their times.
+- [x] 3.2.4 Add cache tags and revalidation (`Tech_3.2.4`). Done. Tags `menu:{branchId}` and `menu-org:{organizationId}`, revalidated after commit. The uncached availability endpoint and realtime signal arrive with the public page (4.3) and realtime (5.5).
+- [x] 3.2.5 Build the outlet differences tab and time-based menu controls (`UX_3.2.2`, `UX_3.2.3`). Done. Outlets tab with 'Different here' and 'Reset to default'; time-based controls on dishes and categories.
 
 ### 3.3 Images and file storage
 Refs: `PRD_3.3`, `HLD_3.3`, `Tech_3.3`, `UX_3.3`
 Done when: an uploaded photo appears on the menu through `next/image` and unused files are cleaned up.
-- [ ] 3.3.1 Build the upload route with token, type, size and path checks and `media_assets` (`Tech_3.3.1`).
-- [ ] 3.3.2 Configure `next/image` serving (`Tech_3.3.2`).
-- [ ] 3.3.3 Add the unused-asset cleanup job (`Tech_3.3.3`).
-- [ ] 3.3.4 Build the image uploader with cropping and errors (`UX_3.3.1`).
+- [x] 3.3.1 Build the upload route with token, type, size and path checks and `media_assets` (`Tech_3.3.1`). Done. Upload route checks the session and permission, decodes and re-encodes to WebP (metadata and location removed), stores under `org/{id}/...`, de-duplicates by hash. Server-side write instead of a client token; 4 MB limit after the browser shrinks the picture (A42).
+- [x] 3.3.2 Configure `next/image` serving (`Tech_3.3.2`). Done. `next/image` allows the Blob host and the local file route only.
+- [x] 3.3.3 Add the unused-asset cleanup job (`Tech_3.3.3`). Done. Daily cleanup route (cron secret) deletes week-old pictures that nothing uses; the database decides what is in use through foreign keys.
+- [x] 3.3.4 Build the image uploader with cropping and errors (`UX_3.3.1`). Done. Uploader with 4:3 crop preview, zoom, progress and plain errors; also used for the logo and cover on the public page (2.3.5 follow-up).
 
 ### 3.4 Publishing, preview and history
 Refs: `PRD_3.4`, `HLD_3.4`, `Tech_3.4`, `UX_3.4`
 Done when: only published items appear to customers and staff can preview unpublished ones.
-- [ ] 3.4.1 Add draft and published status with revalidation (`Tech_3.4.1`).
-- [ ] 3.4.2 Build the staff-only preview (`Tech_3.4.2`).
-- [ ] 3.4.3 Create `menu_change_log` and the history drawer (`Tech_3.4.3`, `UX_3.4.2`).
-- [ ] 3.4.4 Build the preview in a `PhoneFrame` (`UX_3.4.1`).
+- [x] 3.4.1 Add draft and published status with revalidation (`Tech_3.4.1`). Done. Draft and published for dishes and categories; publishing revalidates cached pages. Categories start published, dishes start as drafts (A43).
+- [x] 3.4.2 Build the staff-only preview (`Tech_3.4.2`). Done for staff. `/app/menu/preview` and `getPreviewMenu` (drafts flagged). The public `?preview=1` switch is added with the public menu in 4.3.
+- [x] 3.4.3 Create `menu_change_log` and the history drawer (`Tech_3.4.3`, `UX_3.4.2`). Done. Append-only `menu_change_log` and a history drawer with plain-words before and after.
+- [x] 3.4.4 Build the preview in a `PhoneFrame` (`UX_3.4.1`). Done. Preview in a `PhoneFrame` with outlet and time pickers and the banner.
 
 ### 3.5 Import and export
 Refs: `PRD_3.5`, `HLD_3.5`, `Tech_3.5`, `UX_3.5`
 Done when: a CSV with one bad row imports nothing and reports the row.
-- [ ] 3.5.1 Define the CSV format and template (`Tech_3.5.1`).
-- [ ] 3.5.2 Build validation, dry run and all-or-nothing apply (`Tech_3.5.2`).
-- [ ] 3.5.3 Build export (`Tech_3.5.3`).
-- [ ] 3.5.4 Build the import wizard (`UX_3.5`).
+- [x] 3.5.1 Define the CSV format and template (`Tech_3.5.1`). Done. One row per size; extras written in one cell; downloadable template.
+- [x] 3.5.2 Build validation, dry run and all-or-nothing apply (`Tech_3.5.2`). Done. Check by spreadsheet row, dry run summary, all-or-nothing apply under a per-restaurant lock, revalidated inside the transaction.
+- [x] 3.5.3 Build export (`Tech_3.5.3`). Done. Export in the import format, guarded against spreadsheet formulas; re-imports unchanged.
+- [x] 3.5.4 Build the import wizard (`UX_3.5`). Done. Four-step import wizard; the button stays off while problems remain.
 
 ### 3.6 Pricing engine
 Refs: `PRD_3.6`, `HLD_3.6`, `Tech_3.6`
 Done when: unit and property tests pass and a tampered-price test fails safely.
-- [ ] 3.6.1 Build the pure `priceCart` in `src/modules/pricing` (`Tech_3.6.1`).
-- [ ] 3.6.2 Implement all validation rules and structured issues (`Tech_3.6.2`).
-- [ ] 3.6.3 Produce the line snapshot and totals shape (`Tech_3.6.3`).
-- [ ] 3.6.4 Add golden and property-based tests (`Tech_3.6.4`).
+- [x] 3.6.1 Build the pure `priceCart` in `src/modules/pricing` (`Tech_3.6.1`). Done. Pure `priceCart` in `src/modules/pricing`, used by the browser and the server.
+- [x] 3.6.2 Implement all validation rules and structured issues (`Tech_3.6.2`). Done. Structured issues for unknown, hidden, draft, sold out, outside hours, extras limits, quantities, notes, closed outlet, ordering off, table off, changed price.
+- [x] 3.6.3 Produce the line snapshot and totals shape (`Tech_3.6.3`). Done. Line snapshot with names, prices, extras, tax and counter; totals with service charge, tax and round-off. Tax treatment is proposed and unreviewed (A44).
+- [x] 3.6.4 Add golden and property-based tests (`Tech_3.6.4`). Done. Golden examples and property tests (fast-check): totals equal the sum of lines, no negatives, deterministic, tampered prices never change totals.
 
 ### 3.7 Featured dishes
 Refs: `PRD_3.7`, `HLD_3.7`, `Tech_3.7`, `UX_3.7`
 Done when: chosen dishes can be saved, ordered and read by the public reader.
-- [ ] 3.7.1 Create `featured_items` with a maximum (`Tech_3.7.1`).
-- [ ] 3.7.2 Expose them through the public reader (`Tech_3.7.2`).
-- [ ] 3.7.3 Build the featured dishes picker (`UX_3.7`).
+- [x] 3.7.1 Create `featured_items` with a maximum (`Tech_3.7.1`). Done. `featured_items` per restaurant or outlet, maximum eight.
+- [x] 3.7.2 Expose them through the public reader (`Tech_3.7.2`). Done. `getFeaturedForGuests` reads through the effective menu, so unpublished or hidden dishes drop out on their own.
+- [x] 3.7.3 Build the featured dishes picker (`UX_3.7`). Done. Featured picker on the public page settings.
 
 **Phase 3 exit gate:** a seeded restaurant with two outlets has a complete menu with extras, an outlet price override, scheduled items and photos, and `priceCart` has full test coverage.
 
@@ -718,6 +718,7 @@ Agents add one line per finished task: date, task id, what changed, commit id.
 | 2026-10-22 | 0.1 to 0.7 | Project scaffold, Neon roles and per-test schemas, CI workflow, health checks, design system and /dev/ui, idempotency, outbox, money, time, pagination, request pipeline. Doc correction: four colour values in `UX_0.6.2` and `UX_0.6.5` changed so contrast reaches 4.5:1 (braindump A8). Human items left open: 0.2.2, 0.2.3 | see git log |
 | 2026-10-22 | 1 (all tasks) | Identity, tenancy, row-level security, access model, invitations, audit, platform realm, headers, rate limits. Backend committed as a2ae80e. The screens, proxy, security headers, Playwright journeys (staff, platform, two restaurants, phone shell) and the web-design-guidelines fixes are **not committed yet**. Last runs: unit and integration green; isolation had one registry-test fix that was not re-run; Playwright journeys green before the last edits | uncommitted |
 | 2026-10-22 | 2 (all tasks) | Onboarding wizard, outlet settings and hours, page address, public page editor, tables and QR codes with print sheet, kitchen counters, taxes and service charge, setup checklist. Composite outlet foreign keys so no row can point at another restaurant's outlet. 108 integration, 148 isolation and 143 unit tests, plus the Phase 2 Playwright journeys (desktop and phone, axe clean) | committed on dev |
+| 2026-10-22 | 3 (all tasks) | Menu catalogue, outlet overrides and sold out, time-based menus, pictures with local and Blob stores, history, preview, CSV import and export, featured dishes and the pure pricing engine. Built on branch `phase-3-menu` (not pushed). Decisions A41 to A48 in braindump | see `git log phase-3-menu` |
 
 ---
 

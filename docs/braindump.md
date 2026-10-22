@@ -222,3 +222,33 @@ The full resume notes are at the end of [progress.md](./progress.md). In short:
 - `checkHandleAvailability` checks suggestions one after another; batch them into one query.
 - `getOnboarding` writes the progress row on first read; move that to organisation creation for old restaurants via a backfill.
 - The `kaleva-outlet` cookie has no `secure` flag; set it from `APP_URL` like the platform cookies.
+
+## Phase 3 decisions (autonomous)
+
+| # | Task | Decision | Reason |
+|---|---|---|---|
+| A41 | 3.1 | "No tax" is a built-in 0% choice that needs no row. Rates the restaurant adds are listed first, so a GST restaurant defaults to its first rate. | A restaurant that is not GST registered has no tax rates, and could not create a dish otherwise. |
+| A42 | 3.3 | Pictures are written by the server (Vercel Blob `put`, or local disk without a token), not with a client upload token. The browser crops and shrinks to well under the limit; the server accepts at most 4 MB and always re-encodes to WebP. | Vercel functions accept bodies up to 4.5 MB, so a 5 MB server limit cannot work. The server must decode the picture anyway to remove metadata. The original 5 MB check stays in the browser. |
+| A43 | 3.4 | New categories start published; new dishes start as drafts. Import follows the same rule. | A published dish in a draft category was invisible, and the checklist did not tick. A dish's own status is what guests care about. |
+| A44 | 3.6 | Service charge is computed on the subtotal as shown, always added on top of prices, taxed per line when taxable. With tax-inclusive prices the tax inside the price is extracted and only a taxable service charge adds tax on top. Round-off to the nearest rupee is shown separately. | Implements `Tech_6.1.2` and `6.1.3` without discounts (Phase 6 adds them). **Unreviewed by an accountant** (H.6); marked in code. |
+| A45 | 3.1 | Changing the shared catalogue (categories, dishes, extras, times, import, pictures for dishes) needs the permission at every outlet. Prices, hiding and sold out for one outlet need it at that outlet only. | A manager for one outlet must not change what the other outlets sell. |
+| A46 | 3.5 | Import updates a dish that has the same category and name: details are replaced, sizes become the sizes in the file (others are removed), and a group of extras with the same name is replaced by the file's version. The check step lists each of these, including groups shared with other dishes. Pictures are never fetched from web addresses. | Predictable and re-runnable without duplicates. Fetching URLs from a file would be a server-side request risk. |
+| A47 | 3.2 | The daily reset of sold out switches is computed when the menu is read (business day of the switch against the business day now), not by a job. | Nothing can be missed if a job is late, and it needs no cross-restaurant write. |
+| A48 | 3.3 | Whether a picture is in use is decided by foreign keys: every table that shows a picture points at `media_assets (id, organization_id)`. The cleanup tries to delete week-old pictures and skips those the database refuses. Logo and cover on the public page got the same keys. | A new referencing table is protected as soon as it adds its key; nothing has to remember to register itself. |
+| A49 | 3.1 | Reordering uses up and down buttons with a check that the new order names exactly the current siblings. Drag handles are not built. | Keyboard and touch friendly and simple to verify. Drag and drop is an idea for later. |
+| A50 | 3.1 | The migration for Phase 3 tables is generated in several small files during the build (`0003` to `0006`). They apply in order and are all additive. | Each task's schema was generated and tested as it was written. |
+
+### Risks and notes (Phase 3)
+
+- Pictures on Vercel Blob need the token (H.4). Without it the local file store is used; on a serverless host that store does not persist, so a token is required before real use.
+- `next/image` optimisation of local pictures works only for the local store; Blob URLs are optimised by the allowed host pattern.
+- The CSV extras format forbids `; | : [ ]` in names of categories and extras. The check step says so.
+- Pricing uses the tax rate in force on the business date of the order time. A dish whose tax rate has no row in force yet is held back from guests rather than priced with a guess; the builder does not yet show a warning for that case (idea below).
+
+### Ideas parking lot (Phase 3)
+
+- Drag handles for reordering dishes and categories.
+- Show a warning in the builder when a dish is held back because its tax rate is not in force.
+- Fetch pictures from web addresses in the import, behind a safe fetcher with an allow list.
+- Choose featured dishes from real sales data once orders exist.
+

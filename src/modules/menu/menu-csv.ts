@@ -1,5 +1,6 @@
 import { formatInr, parseRupees } from "@/lib/money";
 import { CsvError, parseCsv, toCsv, unguardCell } from "./csv";
+import { NO_TAX_RATE } from "./tax-names";
 import { MAX_MODIFIERS_PER_GROUP, MAX_PRICE_PAISE, MAX_VARIANTS } from "./input";
 
 /**
@@ -262,7 +263,10 @@ export function parseMenuCsv(text: string, lookups: ImportLookups): ParsedImport
   }
   const cell = (row: string[], column: CsvColumn) => clean(row[index.get(column) ?? -1]);
 
-  const defaultTax = lookups.taxRateNames.length === 1 ? (lookups.taxRateNames[0] as string) : null;
+  // With no rates of its own a restaurant charges no tax; with exactly one rate that rate is the default.
+  const ownRates = lookups.taxRateNames.filter((n) => n !== NO_TAX_RATE);
+  const defaultTax =
+    ownRates.length === 0 ? NO_TAX_RATE : ownRates.length === 1 ? (ownRates[0] as string) : null;
   const byKey = new Map<string, Draft>();
   const seenVariants = new Map<string, Set<string>>();
 

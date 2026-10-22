@@ -8,6 +8,7 @@ import { ACCENT_CHOICES, THEME_PRESET_IDS, validateCustomAccent, type AccentId, 
 import { enforceRateLimit, RULES } from "@/lib/ratelimit";
 import { can, canAdminOnly, forTenant, type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
+import { assertOwnMedia } from "@/modules/media";
 import { assertBranchVisible } from "@/modules/tenancy";
 import { slugify, suggestHandles, validateHandle } from "./handle-rules";
 import { handles, publicPageSettings } from "./schema";
@@ -203,6 +204,9 @@ export type PublicPageView = {
   accentCustom: string | null;
   socialLinks: Record<string, string>;
   showContact: boolean;
+  /** Pictures from the media library (Tech_3.3). */
+  logoMediaId: string | null;
+  coverMediaId: string | null;
 };
 
 function toView(r: typeof publicPageSettings.$inferSelect): PublicPageView {
@@ -216,6 +220,8 @@ function toView(r: typeof publicPageSettings.$inferSelect): PublicPageView {
     accentCustom: r.accentCustom,
     socialLinks: r.socialLinks,
     showContact: r.showContact,
+    logoMediaId: r.logoMediaId,
+    coverMediaId: r.coverMediaId,
   };
 }
 
@@ -244,6 +250,9 @@ export const publicPageSchema = z.object({
   accentCustom: z.string().trim().optional(),
   socialLinks: z.record(z.string(), z.string().trim().max(200)).default({}),
   showContact: z.boolean(),
+  /** Left out means keep the current picture; null removes it. */
+  logoMediaId: z.string().nullable().optional(),
+  coverMediaId: z.string().nullable().optional(),
 });
 
 /** The accent is validated for contrast on the server (Tech_2.3.3). A custom colour that cannot carry readable text is refused. */
@@ -276,9 +285,12 @@ export const savePublicPageSettings = defineService("publicpage.savePublicPageSe
   return forTenant(ctx, async (tx) => {
     const [before] = await tx.select().from(publicPageSettings).where(eq(publicPageSettings.organizationId, ctx.orgId)).limit(1);
     if (!before) throw AppError.notFound("We could not find the public page settings.");
+    // A logo or cover must be one of this restaurant's own pictures.
+    await assertOwnMedia(tx, v.logoMediaId);
+    await assertOwnMedia(tx, v.coverMediaId);
     const [row] = await tx
       .update(publicPageSettings)
-      .set({ published: v.published, tagline: v.tagline, about: v.about, cuisine: v.cuisine, themePreset: v.themePreset, accent: v.accent, accentCustom, socialLinks: social, showContact: v.showContact, updatedAt: new Date() })
+      .set({ ...(v.logoMediaId !== undefined ? { logoMediaId: v.logoMediaId } : {}), ...(v.coverMediaId !== undefined ? { coverMediaId: v.coverMediaId } : {}), published: v.published, tagline: v.tagline, about: v.about, cuisine: v.cuisine, themePreset: v.themePreset, accent: v.accent, accentCustom, socialLinks: social, showContact: v.showContact, updatedAt: new Date() })
       .where(eq(publicPageSettings.organizationId, ctx.orgId))
       .returning();
     if (!row) throw AppError.notFound();
