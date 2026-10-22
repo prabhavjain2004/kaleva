@@ -8,9 +8,6 @@ export type ThemeChoice = "light" | "dark" | "system";
 
 const STORAGE_KEY = "kaleva-theme";
 
-/** Runs before first paint (see the root layout) so there is no flash of the wrong theme. */
-export const themeInitScript = `try{var t=localStorage.getItem("${STORAGE_KEY}");if(t==="light"||t==="dark"){document.documentElement.dataset.theme=t}}catch(e){}`;
-
 const listeners = new Set<() => void>();
 
 function readChoice(): ThemeChoice {

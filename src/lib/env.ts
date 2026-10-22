@@ -39,6 +39,8 @@ const serverSchema = z
     // Optional third-party services. Absent means the local stand-in is used.
     RESEND_API_KEY: optionalString,
     EMAIL_FROM: optionalString,
+    /** Folder the local email stand-in writes to. Defaults to .dev-emails. */
+    EMAIL_DIR: optionalString,
     UPSTASH_REDIS_REST_URL: optionalString,
     UPSTASH_REDIS_REST_TOKEN: optionalString,
     ABLY_API_KEY: optionalString,

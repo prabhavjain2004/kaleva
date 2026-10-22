@@ -20,10 +20,16 @@ export const currentUser = sql`nullif(current_setting('app.user_id', true), ''):
 /** True only inside `forSystem`, used by background jobs that sweep across organisations. */
 export const isSystem = sql`current_setting('app.system', true) = 'on'`;
 
-/** True when the transaction may see every outlet of its organisation. */
-const allBranches = sql`current_setting('app.branch_ids', true) = '*'`;
-
-const branchList = sql`string_to_array(nullif(current_setting('app.branch_ids', true), ''), ',')::uuid[]`;
+/**
+ * The outlet rule as plain SQL text: the organisation matches and the outlet is in scope. `app.branch_ids`
+ * is `*` for every outlet or a comma list. Kept as text so the isolation suite can create a probe table
+ * with exactly the same expression (tests/isolation/branch-scope.test.ts).
+ */
+export const BRANCH_POLICY_EXPRESSION =
+  "organization_id = nullif(current_setting('app.org_id', true), '')::uuid and " +
+  // CASE guarantees the uuid cast is never attempted when the setting is the wildcard.
+  "(case when current_setting('app.branch_ids', true) = '*' then true " +
+  "else branch_id = any(string_to_array(nullif(current_setting('app.branch_ids', true), ''), ',')::uuid[]) end)";
 
 /** Policies for a table that has `organization_id`. */
 export function tenantPolicies(table: string): PgPolicy[] {
@@ -33,7 +39,7 @@ export function tenantPolicies(table: string): PgPolicy[] {
 
 /** Policies for a table that also has `branch_id`: the organisation matches and the outlet is in scope. */
 export function branchPolicies(table: string): PgPolicy[] {
-  const using = sql`organization_id = ${currentOrg} and (${allBranches} or branch_id = any(${branchList}))`;
+  const using = sql.raw(BRANCH_POLICY_EXPRESSION);
   return [pgPolicy(`${table}_branch`, { for: "all", to: kalevaApp, using, withCheck: using })];
 }
 

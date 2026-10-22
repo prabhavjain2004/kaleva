@@ -13,7 +13,7 @@ export const SheetTitle = DialogPrimitive.Title;
 export const SheetDescription = DialogPrimitive.Description;
 
 const sheetVariants = cva(
-  "fixed z-50 flex flex-col gap-4 overflow-y-auto border-border bg-surface p-5 text-text shadow-overlay",
+  "fixed z-50 flex flex-col gap-4 overflow-y-auto overscroll-contain border-border bg-surface p-5 text-text shadow-overlay",
   {
     variants: {
       side: {

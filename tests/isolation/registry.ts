@@ -25,6 +25,52 @@ import {
   getActiveOrganizationId,
   setActiveOrganization,
 } from "@/modules/tenancy";
+import {
+  addOutlet,
+  getOutletSettings,
+  listOutlets,
+  saveHours,
+  saveOrderingSettings,
+  saveOutletDetails,
+  saveTaxMode,
+} from "@/modules/outlets";
+import {
+  completeStep,
+  getOnboarding,
+  getSetupChecklist,
+  recordStepViewed,
+  saveProfile,
+} from "@/modules/onboarding";
+import {
+  getCurrentHandle,
+  getPublicPageSettings,
+  savePublicPageSettings,
+  setHandle,
+  setOutletHandle,
+} from "@/modules/publicpage";
+import { createStation, deleteStation, listStations, renameStation } from "@/modules/stations";
+import {
+  bulkCreateTables,
+  createArea,
+  createTable,
+  deleteArea,
+  getTableQr,
+  listAreas,
+  listQrCards,
+  listTables,
+  renameArea,
+  revokeQr,
+  rotateQr,
+  updateTable,
+} from "@/modules/tables";
+import {
+  addTaxRate,
+  getServiceCharge,
+  getTaxDetails,
+  listTaxRates,
+  saveServiceCharge,
+  saveTaxDetails,
+} from "@/modules/taxes";
 import { AppError } from "@/lib/errors";
 import type { Tenant } from "../support/fixtures";
 
@@ -42,6 +88,13 @@ export type Fixture = {
   aSetId: string;
   aAssignmentId: string;
   aInvitation: { id: string; token: string };
+  /** Phase 2 rows that belong to tenant A. */
+  aStationId: string;
+  aAreaId: string;
+  aTableId: string;
+  aHandle: string;
+  aTaxRateName: string;
+  aTagline: string;
 };
 
 async function refused(
@@ -59,8 +112,10 @@ async function refused(
 }
 
 export type Entry =
-  | { negative: (f: Fixture) => Promise<void>; exempt?: undefined }
-  | { exempt: string; negative?: undefined };
+  | { negative: (f: Fixture) => Promise<void>; exempt?: undefined; coveredBy?: undefined }
+  | { exempt: string; negative?: undefined; coveredBy?: undefined }
+  /** A thin Server Action over a service: the action cannot name a tenant at all, so the service test covers it. */
+  | { coveredBy: string; negative?: undefined; exempt?: undefined };
 
 const anySet = (f: Fixture) => ({
   permissionSetId: f.aSetId,
@@ -209,6 +264,129 @@ export const REGISTRY: Record<string, Entry> = {
       ),
   },
 
+  // Phase 2: setup. Tenant B acts on tenant A identifiers.
+  "stations.listStations": { negative: async (f) => refused(listStations(f.bCtx, f.A.branchId)) },
+  "stations.createStation": { negative: async (f) => refused(createStation(f.bCtx, f.A.branchId, { name: "Bar" })) },
+  "stations.renameStation": { negative: async (f) => refused(renameStation(f.bCtx, f.aStationId, "Taken over")) },
+  "stations.deleteStation": { negative: async (f) => refused(deleteStation(f.bCtx, f.aStationId)) },
+
+  "tables.listAreas": { negative: async (f) => refused(listAreas(f.bCtx, f.A.branchId)) },
+  "tables.createArea": { negative: async (f) => refused(createArea(f.bCtx, f.A.branchId, "Rooftop")) },
+  "tables.renameArea": { negative: async (f) => refused(renameArea(f.bCtx, f.aAreaId, "Taken over")) },
+  "tables.deleteArea": { negative: async (f) => refused(deleteArea(f.bCtx, f.aAreaId)) },
+  "tables.listTables": { negative: async (f) => refused(listTables(f.bCtx, f.A.branchId)) },
+  "tables.createTable": { negative: async (f) => refused(createTable(f.bCtx, f.A.branchId, { label: "X1", seats: 2 })) },
+  "tables.bulkCreateTables": { negative: async (f) => refused(bulkCreateTables(f.bCtx, f.A.branchId, { from: 1, to: 3 })) },
+  "tables.updateTable": { negative: async (f) => refused(updateTable(f.bCtx, f.aTableId, { label: "hijack" })) },
+  "tables.getTableQr": { negative: async (f) => refused(getTableQr(f.bCtx, f.aTableId)) },
+  "tables.listQrCards": { negative: async (f) => refused(listQrCards(f.bCtx, f.A.branchId)) },
+  "tables.rotateQr": { negative: async (f) => refused(rotateQr(f.bCtx, f.aTableId)) },
+  "tables.revokeQr": { negative: async (f) => refused(revokeQr(f.bCtx, f.aTableId)) },
+
+  "taxes.listTaxRates": {
+    negative: async (f) => {
+      const { history } = await listTaxRates(f.bCtx);
+      expect(history.some((r) => r.name === f.aTaxRateName)).toBe(false);
+    },
+  },
+  "taxes.addTaxRate": {
+    negative: async (f) => {
+      await addTaxRate(f.bCtx, { name: "Isolation B only", ratePercent: 3 });
+      const { history } = await listTaxRates(f.A.ownerCtx);
+      expect(history.some((r) => r.name === "Isolation B only")).toBe(false);
+    },
+  },
+  "taxes.getTaxDetails": {
+    negative: async (f) => {
+      expect((await getTaxDetails(f.bCtx)).legalName).not.toBe("Isolation A Pvt Ltd");
+    },
+  },
+  "taxes.saveTaxDetails": {
+    negative: async (f) => {
+      await saveTaxDetails(f.bCtx, { gstRegistered: false, legalName: "Isolation B Pvt Ltd" });
+      expect((await getTaxDetails(f.A.ownerCtx)).legalName).toBe("Isolation A Pvt Ltd");
+    },
+  },
+  "taxes.getServiceCharge": { negative: async (f) => refused(getServiceCharge(f.bCtx, f.A.branchId)) },
+  "taxes.saveServiceCharge": {
+    negative: async (f) => refused(saveServiceCharge(f.bCtx, f.A.branchId, { enabled: true, ratePercent: 5, taxable: false })),
+  },
+
+  "publicpage.getCurrentHandle": {
+    negative: async (f) => {
+      expect(await getCurrentHandle(f.bCtx)).not.toBe(f.aHandle);
+    },
+  },
+  "publicpage.setHandle": {
+    // Another restaurant address cannot be taken.
+    negative: async (f) => refused(setHandle(f.bCtx, f.aHandle), ["conflict"]),
+  },
+  "publicpage.setOutletHandle": { negative: async (f) => refused(setOutletHandle(f.bCtx, f.A.branchId, "isolation-outlet")) },
+  "publicpage.getPublicPageSettings": {
+    negative: async (f) => {
+      expect((await getPublicPageSettings(f.bCtx)).tagline).not.toBe(f.aTagline);
+    },
+  },
+  "publicpage.savePublicPageSettings": {
+    negative: async (f) => {
+      const page = await getPublicPageSettings(f.bCtx);
+      await savePublicPageSettings(f.bCtx, { ...page, accentCustom: undefined, tagline: "Isolation B tagline" });
+      expect((await getPublicPageSettings(f.A.ownerCtx)).tagline).toBe(f.aTagline);
+    },
+  },
+
+  "outlets.listOutlets": {
+    negative: async (f) => {
+      const list = await listOutlets(f.bCtx);
+      expect(list.some((o) => o.id === f.A.branchId || o.id === f.A.secondBranchId)).toBe(false);
+    },
+  },
+  "outlets.getOutletSettings": { negative: async (f) => refused(getOutletSettings(f.bCtx, f.A.branchId)) },
+  "outlets.saveOrderingSettings": {
+    negative: async (f) =>
+      refused(saveOrderingSettings(f.bCtx, f.A.branchId, { orderConfirmationRequired: false, confirmationTimeoutMinutes: 5, orderingEnabled: true, staleSessionAlertHours: 4 })),
+  },
+  "outlets.saveTaxMode": { negative: async (f) => refused(saveTaxMode(f.bCtx, f.A.branchId, true)) },
+  "outlets.saveOutletDetails": {
+    negative: async (f) => refused(saveOutletDetails(f.bCtx, f.A.branchId, { name: "Taken over", timezone: "Asia/Kolkata", businessDayCutoff: "04:00" })),
+  },
+  "outlets.saveHours": {
+    negative: async (f) => refused(saveHours(f.bCtx, f.A.branchId, [{ weekday: 1, opensAt: "09:00", closesAt: "17:00" }])),
+  },
+  "outlets.addOutlet": {
+    negative: async (f) => refused(addOutlet(f.bCtx, { name: "Copy of A", copyFromBranchId: f.A.branchId })),
+  },
+
+  "onboarding.getOnboarding": {
+    negative: async (f) => {
+      expect((await getOnboarding(f.bCtx)).profile.id).toBe(f.B.orgId);
+    },
+  },
+  "onboarding.recordStepViewed": {
+    negative: async (f) => {
+      await recordStepViewed(f.bCtx, "about");
+      expect((await getOnboarding(f.A.ownerCtx)).profile.id).toBe(f.A.orgId);
+    },
+  },
+  "onboarding.completeStep": {
+    negative: async (f) => {
+      const before = (await getOnboarding(f.A.ownerCtx)).statuses;
+      await completeStep(f.bCtx, "outlet", "skipped");
+      expect((await getOnboarding(f.A.ownerCtx)).statuses).toEqual(before);
+    },
+  },
+  "onboarding.saveProfile": {
+    negative: async (f) => {
+      await saveProfile(f.bCtx, { venueType: "bar" });
+      expect((await getOnboarding(f.A.ownerCtx)).profile.venueType).not.toBe("bar");
+    },
+  },
+  "onboarding.getSetupChecklist": {
+    negative: async (f) => {
+      expect((await getSetupChecklist(f.bCtx)).handle).not.toBe(f.aHandle);
+    },
+  },
+
   "onboarding.createOrganization": {
     exempt:
       "Creates a new tenant for the caller. It does not act on any existing tenant's identifiers.",
@@ -221,4 +399,66 @@ export const REGISTRY: Record<string, Entry> = {
     exempt:
       "Super Admin realm. Not reachable with a restaurant credential. Covered by tests/integration/platform.test.ts.",
   },
+  // Server Actions. Staff actions take the organisation from the session and only call the services above.
+  "staff.switchRestaurant": { coveredBy: "tenancy.setActiveOrganization" },
+  "staff.createRestaurant": { coveredBy: "onboarding.createOrganization" },
+  "staff.switchOutlet": { exempt: "Stores a convenience cookie only. The outlet is checked against the person's reachable outlets on every use." },
+  "staff.saveAccessLevel": { coveredBy: "access.updatePermissionSet" },
+  "staff.deleteAccessLevel": { coveredBy: "access.deletePermissionSet" },
+  "staff.createAccessLevelFromTemplate": { coveredBy: "access.createSetFromTemplate" },
+  "staff.invite": { coveredBy: "access.inviteTeamMember" },
+  "staff.revokeInvitation": { coveredBy: "access.revokeInvitation" },
+  "staff.changeAccess": { coveredBy: "access.updateAssignment" },
+  "staff.removeAccess": { coveredBy: "access.removeAssignment" },
+  "staff.deactivateMember": { coveredBy: "access.deactivateMember" },
+  "staff.reactivateMember": { coveredBy: "access.reactivateMember" },
+  "staff.setMemberKind": { coveredBy: "access.setMemberKind" },
+  "invitation.acceptNewAccount": { coveredBy: "access.acceptInvitationWithNewAccount" },
+  "invitation.acceptExisting": { coveredBy: "access.acceptInvitation" },
+  "auth.signIn": { exempt: "Authentication of one person. Touches no tenant data. Covered by tests/integration/identity.test.ts." },
+  "auth.signUp": { exempt: "Authentication of one person. Touches no tenant data. Covered by tests/integration/identity.test.ts." },
+  "auth.resendVerification": { exempt: "Authentication of one person. Touches no tenant data." },
+  "auth.forgotPassword": { exempt: "Authentication of one person. Touches no tenant data." },
+  "auth.resetPassword": { exempt: "Authentication of one person. Touches no tenant data." },
+  "auth.signOut": { exempt: "Ends the caller's own session." },
+  "auth.signOutNow": { exempt: "Ends the caller's own session." },
+  "route:auth.emailLinks": { exempt: "Opens the single-use confirmation and reset links from an email. Touches no tenant data." },
+  "platform.signInPassword": { exempt: "Super Admin realm, separate credentials and cookie. Covered by tests/integration/platform.test.ts." },
+  "platform.signInCode": { exempt: "Super Admin realm. Covered by tests/integration/platform.test.ts." },
+  "platform.signOutNow": { exempt: "Ends the caller's own Super Admin session." },
+  "platform.action.openAccess": { coveredBy: "platform.openSupportAccess" },
+  "platform.action.endAccess": { coveredBy: "platform.revokeSupportAccess" },
+
+  // Phase 2 Server Actions and routes. They take the organisation from the session and only call the services above.
+  "settings.saveRestaurant": { coveredBy: "onboarding.saveProfile" },
+  "settings.saveHandle": { coveredBy: "publicpage.setHandle" },
+  "settings.saveOutletHandle": { coveredBy: "publicpage.setOutletHandle" },
+  "settings.saveOutletDetails": { coveredBy: "outlets.saveOutletDetails" },
+  "settings.saveHours": { coveredBy: "outlets.saveHours" },
+  "settings.addOutlet": { coveredBy: "outlets.addOutlet" },
+  "settings.saveOrdering": { coveredBy: "outlets.saveOrderingSettings" },
+  "settings.saveTaxMode": { coveredBy: "outlets.saveTaxMode" },
+  "settings.saveTaxDetails": { coveredBy: "taxes.saveTaxDetails" },
+  "settings.addTaxRate": { coveredBy: "taxes.addTaxRate" },
+  "settings.saveServiceCharge": { coveredBy: "taxes.saveServiceCharge" },
+  "settings.savePublicPage": { coveredBy: "publicpage.savePublicPageSettings" },
+  "settings.createStation": { coveredBy: "stations.createStation" },
+  "settings.renameStation": { coveredBy: "stations.renameStation" },
+  "settings.deleteStation": { coveredBy: "stations.deleteStation" },
+  "tables.createAreaAction": { coveredBy: "tables.createArea" },
+  "tables.deleteAreaAction": { coveredBy: "tables.deleteArea" },
+  "tables.addTablesAction": { coveredBy: "tables.bulkCreateTables" },
+  "tables.updateTableAction": { coveredBy: "tables.updateTable" },
+  "tables.rotateQrAction": { coveredBy: "tables.rotateQr" },
+  "tables.revokeQrAction": { coveredBy: "tables.revokeQr" },
+  "setup.skipStep": { coveredBy: "onboarding.completeStep" },
+  "setup.saveAbout": { coveredBy: "onboarding.saveProfile" },
+  "setup.saveOutlet": { coveredBy: "outlets.saveOutletDetails" },
+  "setup.saveKitchen": { coveredBy: "outlets.saveOrderingSettings" },
+  "setup.saveTables": { coveredBy: "tables.bulkCreateTables" },
+  "setup.saveTaxes": { coveredBy: "taxes.saveTaxDetails" },
+  "setup.saveTeam": { coveredBy: "onboarding.saveProfile" },
+  "route:tables.qrDownload": { coveredBy: "tables.getTableQr" },
+  "route:tables.qrZip": { coveredBy: "tables.listQrCards" },
+  "route:publicpage.handleCheck": { exempt: "Reveals only whether a page address is taken, which is public. Needs a signed-in person, is rate limited, and reads no tenant data." },
 };

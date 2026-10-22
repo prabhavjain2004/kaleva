@@ -93,7 +93,7 @@ export async function signInStaff(input: unknown, ctx: Ctx): Promise<{ ok: true 
   await enforceRateLimit(RULES.signInByIp, ctx.ip ?? "unknown");
   await enforceRateLimit(RULES.signInByAccount, emailKey(email));
   try {
-    await getAuth().api.signInEmail({ body: { email, password }, headers: ctx.headers });
+    await getAuth().api.signInEmail({ body: { email, password, callbackURL: "/app" }, headers: ctx.headers });
     return { ok: true };
   } catch (error) {
     const { code } = authError(error);

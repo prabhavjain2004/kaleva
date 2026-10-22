@@ -2,10 +2,14 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  foreignKey,
   index,
+  integer,
   pgPolicy,
   pgTable,
   text,
+  timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -33,6 +37,19 @@ export const organizations = pgTable(
     /** `single` hides the outlet layer in the interface. The data always has at least one branch. */
     outletMode: text("outlet_mode").notNull().default("single"),
     status: text("status").notNull().default("active"),
+    /** Onboarding profile (Tech_2.1.1): each answer changes the setup. All optional, all editable later. */
+    venueType: text("venue_type"),
+    outletBand: text("outlet_band"),
+    menuSameness: text("menu_sameness"),
+    prepStyle: text("prep_style"),
+    teamSize: text("team_size"),
+    gstRegistered: boolean("gst_registered"),
+    menuStart: text("menu_start"),
+    /** Registration details shown on receipts (Tech_2.6.2). */
+    legalName: text("legal_name"),
+    gstin: text("gstin"),
+    /** Set when the owner has made the tax decision (registered or not), for the go-live checklist. */
+    taxDecisionAt: timestamp("tax_decision_at", { withTimezone: true }),
     ...timestamps(),
   },
   (t) => [
@@ -81,10 +98,68 @@ export const branches = pgTable(
   },
   (t) => [
     index("branches_org_idx").on(t.organizationId),
+    // Lets other tables point at an outlet together with its restaurant, so they cannot cross restaurants.
+    unique("branches_id_org_uq").on(t.id, t.organizationId),
     check("branches_status_chk", sql`${t.status} in ('active', 'archived')`),
     check("branches_cutoff_chk", sql`${t.businessDayCutoff} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
     ...tenantPolicies("branches"),
     ...platformReadPolicies("branches"),
+  ],
+);
+
+/**
+ * Per-outlet settings (Tech_2.2.1). One row per outlet, created with it. Only Admins change the
+ * confirmation switch and the tax mode, and every change is audited with the old and new value.
+ */
+export const branchSettings = pgTable(
+  "branch_settings",
+  {
+    branchId: uuid("branch_id").primaryKey(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    /** "Staff confirm orders before they go to the kitchen". On by default (PRD_2.2.1). */
+    orderConfirmationRequired: boolean("order_confirmation_required").notNull().default(true),
+    confirmationTimeoutMinutes: integer("confirmation_timeout_minutes").notNull().default(5),
+    /** Menu prices include tax (true) or tax is added at billing (false, the default). */
+    pricesIncludeTax: boolean("prices_include_tax").notNull().default(false),
+    staleSessionAlertHours: integer("stale_session_alert_hours").notNull().default(4),
+    orderingEnabled: boolean("ordering_enabled").notNull().default(true),
+    ...timestamps(),
+  },
+  (t) => [
+    // The outlet must belong to the same restaurant: a row can never point at another restaurant's outlet.
+    foreignKey({ name: "branch_settings_branch_org_fk", columns: [t.branchId, t.organizationId], foreignColumns: [branches.id, branches.organizationId] }).onDelete("cascade"),
+    index("branch_settings_org_idx").on(t.organizationId),
+    check("branch_settings_timeout_chk", sql`${t.confirmationTimeoutMinutes} between 1 and 120`),
+    check("branch_settings_stale_chk", sql`${t.staleSessionAlertHours} between 1 and 48`),
+    ...tenantPolicies("branch_settings"),
+    ...platformReadPolicies("branch_settings"),
+  ],
+);
+
+/**
+ * Opening hours (Tech_2.2.2): several intervals per weekday. An interval whose close time is not after its
+ * open time ends the next day ("closes 1:00 am next day"). Weekday 1 is Monday, 7 is Sunday.
+ */
+export const branchHours = pgTable(
+  "branch_hours",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    weekday: integer("weekday").notNull(),
+    opensAt: text("opens_at").notNull(),
+    closesAt: text("closes_at").notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    // The outlet must belong to the same restaurant: a row can never point at another restaurant's outlet.
+    foreignKey({ name: "branch_hours_branch_org_fk", columns: [t.branchId, t.organizationId], foreignColumns: [branches.id, branches.organizationId] }).onDelete("cascade"),
+    index("branch_hours_branch_idx").on(t.branchId, t.weekday),
+    check("branch_hours_weekday_chk", sql`${t.weekday} between 1 and 7`),
+    check("branch_hours_opens_chk", sql`${t.opensAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
+    check("branch_hours_closes_chk", sql`${t.closesAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
+    ...tenantPolicies("branch_hours"),
+    ...platformReadPolicies("branch_hours"),
   ],
 );
 
@@ -166,4 +241,6 @@ export const sessionOrganizations = pgTable(
 
 export type OrganizationRow = typeof organizations.$inferSelect;
 export type BranchRow = typeof branches.$inferSelect;
+export type BranchSettingsRow = typeof branchSettings.$inferSelect;
+export type BranchHoursRow = typeof branchHours.$inferSelect;
 export type MembershipRow = typeof organizationMemberships.$inferSelect;

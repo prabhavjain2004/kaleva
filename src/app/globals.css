@@ -71,6 +71,9 @@
   --color-on-accent: var(--ink-900);
   --color-focus: var(--teal-500);
   --color-overlay: rgb(18 22 28 / 0.5);
+  /* printed material stays black on white in every theme (QR sheets) */
+  --color-paper: var(--white);
+  --color-paper-ink: var(--ink-900);
 
   --color-success: var(--green-600);
   --color-warning: var(--amber-600);
@@ -202,6 +205,9 @@
 /* ---------- Base ---------- */
 @layer base {
   html {
+    /* Sticky headers must not cover a focused element (web interface guidelines). */
+    scroll-padding-top: 5rem;
+    scroll-padding-bottom: 5rem;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
   }
@@ -230,6 +236,16 @@
   .money {
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum" 1;
+  }
+  /* No 300ms tap delay and no double-tap zoom on controls. */
+  a,
+  button,
+  [role="button"],
+  input,
+  select,
+  textarea,
+  label {
+    touch-action: manipulation;
   }
   :focus-visible {
     outline: 2px solid var(--color-focus);
@@ -339,4 +355,20 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* Print sheets (UX_2.4.2): A4, cards never split across pages, no app chrome. */
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  .qr-sheet {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8mm;
+  }
+  .qr-card {
+    break-inside: avoid;
+  }
 }

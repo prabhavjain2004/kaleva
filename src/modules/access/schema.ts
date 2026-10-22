@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  foreignKey,
   index,
   jsonb,
   pgPolicy,
@@ -13,7 +14,8 @@ import {
 } from "drizzle-orm/pg-core";
 import { id, organizationId, timestamps } from "../../lib/db/columns";
 import { kalevaApp, platformReadPolicies, tenantPolicies } from "../../lib/db/rls";
-import { organizations } from "../tenancy/schema";
+import { branches, organizations } from "../tenancy/schema";
+import { stations } from "../stations/schema";
 import { users } from "../identity/schema";
 
 /**
@@ -91,12 +93,14 @@ export const staffAssignmentBranches = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.assignmentId, t.branchId] }),
+    // The outlet must belong to the same restaurant as the assignment.
+    foreignKey({ name: "staff_assignment_branches_branch_org_fk", columns: [t.branchId, t.organizationId], foreignColumns: [branches.id, branches.organizationId] }).onDelete("cascade"),
     index("staff_assignment_branches_org_idx").on(t.organizationId),
     ...tenantPolicies("staff_assignment_branches"),
   ],
 );
 
-/** Kitchen counter scope. The stations table arrives in Phase 2, which adds the foreign key. */
+/** Kitchen counter scope: limits which tickets a person sees and updates (Tech_2.5.2). */
 export const staffAssignmentStations = pgTable(
   "staff_assignment_stations",
   {
@@ -108,6 +112,7 @@ export const staffAssignmentStations = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.assignmentId, t.stationId] }),
+    foreignKey({ name: "staff_assignment_stations_station_org_fk", columns: [t.stationId, t.organizationId], foreignColumns: [stations.id, stations.organizationId] }).onDelete("cascade"),
     index("staff_assignment_stations_org_idx").on(t.organizationId),
     ...tenantPolicies("staff_assignment_stations"),
   ],

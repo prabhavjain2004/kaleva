@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { DbHandle, Tx } from "./client";
 import { getDbHandle } from "./index";
 import { isUuid } from "../id";
+import { retryIfNeverStarted } from "./retry";
 
 /**
  * The scoped data layer (Tech_1.3.2). Every read or write of tenant data happens inside a
@@ -44,8 +45,9 @@ export async function withScope<T>(
   assertScope(scope);
   const branchIds =
     scope.branchIds === "*" ? "*" : scope.branchIds === undefined ? "" : scope.branchIds.join(",");
-  return handle.db.transaction(
+  return retryIfNeverStarted((markStarted) => handle.db.transaction(
     async (tx) => {
+      markStarted();
       await tx.execute(sql`select
         set_config('search_path', ${`"${handle.schema}", pg_catalog`}, true),
         set_config('app.org_id', ${scope.orgId ?? ""}, true),
@@ -56,7 +58,7 @@ export async function withScope<T>(
       return fn(tx);
     },
     scope.readOnly ? { accessMode: "read only" } : undefined,
-  );
+  ));
 }
 
 /** A transaction for a person with no organisation yet (sign-in, choosing a restaurant). */
@@ -124,14 +126,17 @@ export async function withPlatformRole<T>(
 ): Promise<T> {
   if (scope.orgId !== undefined && !isUuid(scope.orgId))
     throw new Error("Invalid organisation scope");
-  return handle.db.transaction(
-    async (tx) => {
-      await tx.execute(sql`select
-        set_config('search_path', ${`"${handle.schema}", pg_catalog`}, true),
-        set_config('app.org_id', ${scope.orgId ?? ""}, true)`);
-      await tx.execute(sql.raw("set local role kaleva_platform"));
-      return fn(tx);
-    },
-    scope.readOnly ? { accessMode: "read only" } : undefined,
+  return retryIfNeverStarted((markStarted) =>
+    handle.db.transaction(
+      async (tx) => {
+        markStarted();
+        await tx.execute(sql`select
+          set_config('search_path', ${`"${handle.schema}", pg_catalog`}, true),
+          set_config('app.org_id', ${scope.orgId ?? ""}, true)`);
+        await tx.execute(sql.raw("set local role kaleva_platform"));
+        return fn(tx);
+      },
+      scope.readOnly ? { accessMode: "read only" } : undefined,
+    ),
   );
 }

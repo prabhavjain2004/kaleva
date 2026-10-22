@@ -30,6 +30,27 @@ export const AUDIT_ACTIONS = {
   "invitation.revoked": "Invitation was cancelled",
   "invitation.accepted": "Invitation was accepted",
 
+  // Setup (Phase 2)
+  "branch_settings.updated": "Outlet ordering or billing setting was changed",
+  "branch_hours.updated": "Opening hours were changed",
+  "handle.claimed": "Page address was chosen",
+  "handle.changed": "Page address was changed",
+  "outlet_handle.set": "Outlet address was set",
+  "public_page.updated": "Public page was changed",
+  "area.created": "Area was added",
+  "area.updated": "Area was changed",
+  "area.deleted": "Area was removed",
+  "table.created": "Table was added",
+  "table.updated": "Table was changed",
+  "qr.rotated": "Table QR code was replaced",
+  "qr.revoked": "Table QR code was switched off",
+  "station.created": "Kitchen counter was added",
+  "station.updated": "Kitchen counter was changed",
+  "station.deleted": "Kitchen counter was removed",
+  "tax_rate.created": "Tax rate was added",
+  "tax_details.updated": "Legal name or GSTIN was changed",
+  "service_charge.updated": "Service charge was changed",
+
   // Platform
   "platform.sign_in": "Platform administrator signed in",
   "platform.sign_in_failed": "Platform sign-in failed",

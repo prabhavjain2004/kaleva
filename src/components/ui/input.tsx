@@ -6,6 +6,8 @@ export function Input({ className, type = "text", ...props }: React.ComponentPro
   return (
     <input
       type={type}
+      spellCheck={type === "email" || type === "password" ? false : undefined}
+      autoCapitalize={type === "email" ? "none" : undefined}
       data-slot="input"
       className={cn(
         "h-(--input-height) w-full min-w-0 rounded-(--input-radius) border border-border-strong bg-surface px-3 text-base text-text placeholder:text-text-muted/70 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger",

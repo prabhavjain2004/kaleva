@@ -149,3 +149,18 @@ IDs: `Tech_1.T.S`. Related: `HLD_1.*`, `UX_1.*`. Index: [README.md](./README.md)
 
 ### Tech_1.8.4 — Bot protection [Proposed]
 - A challenge service (Cloudflare Turnstile or Vercel BotID) can be switched on for sign-up and for public forms when abuse appears.
+
+---
+
+## Built notes (as implemented)
+
+Where the build differs from the text above or adds detail. Decisions and reasons are in [../braindump.md](../braindump.md), "Autonomous decisions" A13 to A25.
+
+- **Layout:** modules `identity`, `tenancy`, `access`, `audit`, `platform` and `onboarding` under `src/modules`. Each exposes its API through `index.ts`. A schema file may import another module's schema for foreign keys, and the platform module reads tenant tables through the platform role by design. Everything else goes through the owning module's index (lint-enforced).
+- **Scoped data layer:** `withScope` in `src/lib/db/scope.ts` sets `app.org_id`, `app.branch_ids`, `app.user_id`, `app.system` and `app.invite_token_hash` inside the transaction. `forTenant(ctx, fn)` in the access module builds the scope from the tenant context. Public readers open read-only transactions (`forPublicReader`).
+- **Roles:** `kaleva_owner` (migrations), `kaleva_app` (runtime), `kaleva_platform` (NOLOGIN, reached with `SET LOCAL ROLE`). Grants are re-applied after every migration (`grantStatements`). Platform-only tables are invisible to `kaleva_app`.
+- **Isolation suite:** `tests/isolation`. `registry.ts` lists every registered operation with its negative test or its reason for none. `registry.test.ts` fails when an operation is missing or stale. Thin Server Actions point at the service that covers them (`coveredBy`).
+- **Sessions:** cookie prefix `kaleva` (`__Secure-` over https), 12-hour refresh, 90-day ceiling in Better Auth, and our own limits on top: 7 days idle and 30 days absolute for ordinary staff, 30 and 90 days for station-only people (`sessionLimits`). The `__Host-` prefix is not used because Better Auth builds the cookie name from its prefix.
+- **Verification links** are signed tokens; **reset tokens** are rows with hashed identifiers (A13).
+- **CSP, headers and the camera policy:** `src/lib/security/headers.ts` and `src/proxy.ts` (A14).
+- **Rate limits:** `src/lib/ratelimit.ts` holds every rule in one table (`RULES`).

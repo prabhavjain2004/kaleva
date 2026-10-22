@@ -9,6 +9,7 @@ import {
 } from "@/modules/access";
 import { forTenant } from "@/modules/access";
 import { createBranchRow } from "@/modules/tenancy";
+import { setUpNewOutlet } from "@/modules/outlets";
 import { createMembership } from "@/modules/tenancy";
 import { withScope } from "@/lib/db/scope";
 
@@ -51,10 +52,11 @@ export async function makeTenant(label: string): Promise<Tenant> {
     userId: owner.id,
     orgId: organizationId,
   })) as TenantContext;
-  const second = await withScope(
-    { orgId: organizationId, userId: owner.id, branchIds: "*" },
-    (tx) => createBranchRow(tx, { organizationId, name: `${label} second outlet` }),
-  );
+  const second = await withScope({ orgId: organizationId, userId: owner.id, branchIds: "*" }, async (tx) => {
+    const branch = await createBranchRow(tx, { organizationId, name: `${label} second outlet` });
+    await setUpNewOutlet(tx, organizationId, { id: branch.id, name: `${label} second outlet` });
+    return branch;
+  });
   const sets = Object.fromEntries(
     (await listPermissionSets(ownerCtx)).map((s) => [s.templateKey ?? s.name, s.id]),
   );

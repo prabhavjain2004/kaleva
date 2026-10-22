@@ -1,0 +1,259 @@
+import { z } from "zod";
+import type { Tx } from "@/lib/db";
+import { AppError } from "@/lib/errors";
+import { defineService } from "@/lib/http/pipeline";
+import { isValidTimezone } from "@/lib/time";
+import { can, canAdminOnly, forTenant, reachableBranchIds, type TenantContext } from "@/modules/access";
+import { audit } from "@/modules/audit";
+import { ensureOutletHandle } from "@/modules/publicpage";
+import { copyStations, insertDefaultStation } from "@/modules/stations";
+import { copyServiceCharge, insertServiceCharge } from "@/modules/taxes";
+import {
+  createBranchRow,
+  getBranchDetails,
+  getBranchSettingsValues,
+  insertBranchSettings,
+  listBranchDetails,
+  listHours,
+  replaceHours,
+  setOutletMode,
+  assertBranchVisible,
+  updateBranchDetails,
+  updateBranchSettingsValues,
+  validateHours,
+  type BranchDetails,
+  type BranchSettingsValues,
+  type HoursInterval,
+} from "@/modules/tenancy";
+
+/**
+ * Outlet settings (PRD_2.2, Tech_2.2). Two settings are Admin-only and audited with the old and new value: "Staff confirm
+ * orders" and whether menu prices include tax. Both affect new orders only (the order stores a snapshot, Tech_2.2.3).
+ */
+export type OutletSettingsView = {
+  details: BranchDetails;
+  settings: BranchSettingsValues;
+  hours: HoursInterval[];
+  /** Orders waiting for confirmation right now. Shown when an Admin turns confirmation off (UX_2.2.2). */
+  waitingOrders: number;
+};
+
+/**
+ * Phase 5 registers the real counter. Until orders exist nothing can be waiting, so the default answers zero.
+ */
+type WaitingCounter = (tx: Tx, branchId: string) => Promise<number>;
+let waitingOrdersCounter: WaitingCounter = async () => 0;
+export function registerWaitingOrdersCounter(fn: WaitingCounter): void {
+  waitingOrdersCounter = fn;
+}
+
+function requireView(ctx: TenantContext, branchId: string): void {
+  if (ctx.kind !== "admin" && !can(ctx, "settings.view", { branchId })) {
+    throw AppError.forbidden("You do not have access to Settings. Ask an Admin to update your access level.");
+  }
+}
+
+function requireManage(ctx: TenantContext, branchId: string): void {
+  if (ctx.kind !== "admin" && !can(ctx, "settings.manage", { branchId })) {
+    throw AppError.forbidden("You do not have access to Settings. Ask an Admin to update your access level.");
+  }
+}
+
+function fieldsFrom(error: z.ZodError): Record<string, string[]> {
+  const fields: Record<string, string[]> = {};
+  for (const i of error.issues) (fields[i.path.join(".") || "_"] ??= []).push(i.message);
+  return fields;
+}
+
+/**
+ * The ordering settings an order must remember (Tech_2.2.3): whether staff confirmation applied and whether prices included
+ * tax at the moment it was placed. Later changes to a setting then affect new orders only. Orders (Phase 4) store this value.
+ */
+export type OrderSettingsSnapshot = {
+  orderConfirmationRequired: boolean;
+  confirmationTimeoutMinutes: number;
+  pricesIncludeTax: boolean;
+};
+
+export async function snapshotOrderSettings(tx: Tx, branchId: string): Promise<OrderSettingsSnapshot> {
+  const values = await getBranchSettingsValues(tx, branchId);
+  if (!values) throw AppError.notFound("We could not find that outlet.");
+  return {
+    orderConfirmationRequired: values.orderConfirmationRequired,
+    confirmationTimeoutMinutes: values.confirmationTimeoutMinutes,
+    pricesIncludeTax: values.pricesIncludeTax,
+  };
+}
+
+export const listOutlets = defineService("outlets.listOutlets", async (ctx: TenantContext): Promise<BranchDetails[]> => {
+  return forTenant(ctx, async (tx) => {
+    const all = await listBranchDetails(tx);
+    const reach = reachableBranchIds(ctx);
+    return reach === "*" ? all : all.filter((b) => reach.includes(b.id));
+  });
+});
+
+export const getOutletSettings = defineService("outlets.getOutletSettings", async (ctx: TenantContext, branchId: string): Promise<OutletSettingsView> => {
+  requireView(ctx, branchId);
+  return forTenant(ctx, async (tx) => {
+    const [details, settings, hours, waitingOrders] = await Promise.all([
+      getBranchDetails(tx, branchId),
+      getBranchSettingsValues(tx, branchId),
+      listHours(tx, branchId),
+      waitingOrdersCounter(tx, branchId),
+    ]);
+    if (!details || !settings) throw AppError.notFound("We could not find that outlet.");
+    return { details, settings, hours, waitingOrders };
+  });
+});
+
+export const orderingSettingsSchema = z.object({
+  orderConfirmationRequired: z.boolean(),
+  confirmationTimeoutMinutes: z.number().int().min(1, "Choose at least 1 minute.").max(120, "Choose 120 minutes or fewer."),
+  orderingEnabled: z.boolean(),
+  staleSessionAlertHours: z.number().int().min(1, "Choose at least 1 hour.").max(48, "Choose 48 hours or fewer."),
+});
+
+function changed<T extends Record<string, unknown>>(before: T, after: Partial<T>): { before: Partial<T>; after: Partial<T> } {
+  const b: Partial<T> = {};
+  const a: Partial<T> = {};
+  for (const k of Object.keys(after) as (keyof T)[]) {
+    if (before[k] !== after[k]) {
+      b[k] = before[k];
+      a[k] = after[k];
+    }
+  }
+  return { before: b, after: a };
+}
+
+/** The Ordering section. Admins only. Returns how many orders were waiting when confirmation was switched off. */
+export const saveOrderingSettings = defineService(
+  "outlets.saveOrderingSettings",
+  async (ctx: TenantContext, branchId: string, raw: unknown): Promise<{ waitingOrders: number; changed: boolean }> => {
+    if (!canAdminOnly(ctx, "settings.ordering")) throw AppError.forbidden("Only Admins can change this.");
+    const parsed = orderingSettingsSchema.safeParse(raw);
+    if (!parsed.success) throw AppError.validation("Check the highlighted fields.", fieldsFrom(parsed.error));
+    return forTenant(ctx, async (tx) => {
+      const before = await getBranchSettingsValues(tx, branchId);
+      if (!before) throw AppError.notFound("We could not find that outlet.");
+      const diff = changed(before as unknown as Record<string, unknown>, parsed.data);
+      if (Object.keys(diff.after).length === 0) return { waitingOrders: 0, changed: false };
+      const waitingOrders = before.orderConfirmationRequired && !parsed.data.orderConfirmationRequired ? await waitingOrdersCounter(tx, branchId) : 0;
+      await updateBranchSettingsValues(tx, branchId, parsed.data);
+      await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "branch_settings.updated", entity: { type: "branch", id: branchId }, before: diff.before, after: diff.after, requestId: ctx.requestId ?? null });
+      return { waitingOrders, changed: true };
+    });
+  },
+);
+
+/** "Menu prices include tax" or "exclude tax". Admins only, audited. Menu prices are not recalculated. */
+export const saveTaxMode = defineService("outlets.saveTaxMode", async (ctx: TenantContext, branchId: string, pricesIncludeTax: boolean): Promise<void> => {
+  if (!canAdminOnly(ctx, "settings.tax")) throw AppError.forbidden("Only Admins can change this.");
+  await forTenant(ctx, async (tx) => {
+    const before = await getBranchSettingsValues(tx, branchId);
+    if (!before) throw AppError.notFound("We could not find that outlet.");
+    if (before.pricesIncludeTax === pricesIncludeTax) return;
+    await updateBranchSettingsValues(tx, branchId, { pricesIncludeTax });
+    await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "branch_settings.updated", entity: { type: "branch", id: branchId }, before: { pricesIncludeTax: before.pricesIncludeTax }, after: { pricesIncludeTax }, requestId: ctx.requestId ?? null });
+  });
+});
+
+export const outletDetailsSchema = z.object({
+  name: z.string().trim().min(2, "Give the outlet a name.").max(80),
+  timezone: z.string().refine(isValidTimezone, "Choose a time zone from the list."),
+  businessDayCutoff: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a time like 04:00."),
+  addressLine1: z.string().trim().max(120).nullable().optional(),
+  addressLine2: z.string().trim().max(120).nullable().optional(),
+  city: z.string().trim().max(60).nullable().optional(),
+  state: z.string().trim().max(60).nullable().optional(),
+  postalCode: z.string().trim().max(12).nullable().optional(),
+});
+
+export const saveOutletDetails = defineService("outlets.saveOutletDetails", async (ctx: TenantContext, branchId: string, raw: unknown): Promise<void> => {
+  requireManage(ctx, branchId);
+  const parsed = outletDetailsSchema.safeParse(raw);
+  if (!parsed.success) throw AppError.validation("Check the highlighted fields.", fieldsFrom(parsed.error));
+  await forTenant(ctx, async (tx) => {
+    const before = await getBranchDetails(tx, branchId);
+    if (!before) throw AppError.notFound("We could not find that outlet.");
+    // A field that is left out keeps its stored value; a field sent empty is cleared.
+    const patch = {
+      ...parsed.data,
+      addressLine1: parsed.data.addressLine1 === undefined ? before.addressLine1 : parsed.data.addressLine1,
+      addressLine2: parsed.data.addressLine2 === undefined ? before.addressLine2 : parsed.data.addressLine2,
+      city: parsed.data.city === undefined ? before.city : parsed.data.city,
+      state: parsed.data.state === undefined ? before.state : parsed.data.state,
+      postalCode: parsed.data.postalCode === undefined ? before.postalCode : parsed.data.postalCode,
+    };
+    const diff = changed(before as unknown as Record<string, unknown>, patch);
+    if (Object.keys(diff.after).length === 0) return;
+    await updateBranchDetails(tx, branchId, patch);
+    await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "branch_settings.updated", entity: { type: "branch", id: branchId }, before: diff.before, after: diff.after, requestId: ctx.requestId ?? null });
+  });
+});
+
+export const saveHours = defineService("outlets.saveHours", async (ctx: TenantContext, branchId: string, intervals: HoursInterval[]): Promise<void> => {
+  requireManage(ctx, branchId);
+  const problems = validateHours(intervals);
+  if (problems.length > 0) {
+    throw AppError.validation(problems[0]?.message ?? "Check the opening times.", { hours: problems.map((p) => p.message) });
+  }
+  await forTenant(ctx, async (tx) => {
+    await assertBranchVisible(tx, branchId);
+    const before = await listHours(tx, branchId);
+    await replaceHours(tx, ctx.orgId, branchId, intervals);
+    await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "branch_hours.updated", entity: { type: "branch", id: branchId }, before: { intervals: before.length }, after: { intervals: intervals.length }, requestId: ctx.requestId ?? null });
+  });
+});
+
+/**
+ * Creates the configuration a new outlet needs: settings, a default counter, a service-charge row and an address name.
+ * Used by organisation creation and by "Add another outlet".
+ */
+export async function setUpNewOutlet(
+  tx: Tx,
+  organizationId: string,
+  branch: { id: string; name: string },
+  copyFrom?: { branchId: string },
+): Promise<void> {
+  if (copyFrom) {
+    const settings = await getBranchSettingsValues(tx, copyFrom.branchId);
+    await insertBranchSettings(tx, organizationId, branch.id, settings ?? undefined);
+    await replaceHours(tx, organizationId, branch.id, await listHours(tx, copyFrom.branchId));
+    const copied = await copyStations(tx, organizationId, copyFrom.branchId, branch.id);
+    if (copied === 0) await insertDefaultStation(tx, organizationId, branch.id);
+    await copyServiceCharge(tx, organizationId, copyFrom.branchId, branch.id);
+  } else {
+    await insertBranchSettings(tx, organizationId, branch.id);
+    await insertDefaultStation(tx, organizationId, branch.id);
+    await insertServiceCharge(tx, organizationId, branch.id);
+  }
+  await ensureOutletHandle(tx, organizationId, branch.id, branch.name);
+}
+
+export const addOutletSchema = z.object({
+  name: z.string().trim().min(2, "Give the outlet a name.").max(80),
+  copyFromBranchId: z.uuid().optional(),
+});
+
+/** "Add another outlet": copies settings, hours, counters and the service charge from a chosen outlet, and switches the restaurant to multi-outlet mode. */
+export const addOutlet = defineService("outlets.addOutlet", async (ctx: TenantContext, raw: unknown): Promise<{ branchId: string }> => {
+  if (ctx.kind !== "admin") throw AppError.forbidden("Only Admins can add an outlet.");
+  const parsed = addOutletSchema.safeParse(raw);
+  if (!parsed.success) throw AppError.validation("Check the highlighted fields.", fieldsFrom(parsed.error));
+  return forTenant(ctx, async (tx) => {
+    let timezone: string | undefined;
+    let cutoff: string | undefined;
+    if (parsed.data.copyFromBranchId) {
+      const source = await getBranchDetails(tx, parsed.data.copyFromBranchId);
+      if (!source) throw AppError.notFound("We could not find the outlet to copy from.");
+      timezone = source.timezone;
+      cutoff = source.businessDayCutoff;
+    }
+    const branch = await createBranchRow(tx, { organizationId: ctx.orgId, name: parsed.data.name, ...(timezone ? { timezone } : {}), ...(cutoff ? { businessDayCutoff: cutoff } : {}) });
+    await setUpNewOutlet(tx, ctx.orgId, { id: branch.id, name: parsed.data.name }, parsed.data.copyFromBranchId ? { branchId: parsed.data.copyFromBranchId } : undefined);
+    await setOutletMode(tx, ctx.orgId, "multi");
+    await audit(tx, { organizationId: ctx.orgId, branchId: branch.id, actor: { type: "staff", id: ctx.userId }, action: "branch.created", entity: { type: "branch", id: branch.id }, after: { name: parsed.data.name, copiedFrom: parsed.data.copyFromBranchId ?? null }, requestId: ctx.requestId ?? null });
+    return { branchId: branch.id };
+  });
+});

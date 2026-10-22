@@ -8,7 +8,7 @@ const rawDbClients = {
 };
 
 const deepModuleImport = {
-  group: ["@/modules/*/*"],
+  group: ["@/modules/*/*", "!@/modules/*/catalog", "!@/modules/*/client"],
   message:
     "Import a module only through its index: @/modules/<name>. Never from its internal files.",
 };
@@ -24,9 +24,11 @@ const relativeParentImport = {
 export default defineConfig([
   ...nextVitals,
   ...nextTs,
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "drizzle/**", "coverage/**"]),
+  globalIgnores(["public/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "drizzle/**", "coverage/**"]),
   {
     rules: {
+      // User-supplied text is rendered as plain text, never as HTML (Tech_1.8.3).
+      "react/no-danger": "error",
       "@typescript-eslint/no-unused-vars": [
         "error",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },

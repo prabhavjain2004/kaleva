@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { ZodType } from "zod";
 import type { Tx } from "../db/client";
 import { AppError, isAppError, toErrorResponse, type ErrorBody } from "../errors";
+import { serverEnv } from "../env";
 import { logger, type Logger } from "../observability/logger";
 import { reportError } from "../observability/reporter";
+import { assertSameOrigin } from "./request";
 
 /**
  * The request pipeline (Tech_0.7.1, Tech_0.7.2). Every Server Action and Route Handler is
@@ -127,6 +129,8 @@ export function createPipeline<Actor, Scope>(steps: PipelineSteps<Actor, Scope>)
       const requestId = newRequestId(request);
       const log = logger.child({ requestId });
       try {
+        // CSRF: with sameSite=lax cookies, mutating Route Handlers also check the Origin (Tech_1.1.4).
+        assertSameOrigin(request, serverEnv().APP_URL);
         let raw: unknown = {};
         if (request.method === "GET" || request.method === "HEAD") {
           raw = Object.fromEntries(new URL(request.url).searchParams);

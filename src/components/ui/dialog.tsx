@@ -30,7 +30,7 @@ export function DialogContent({
       <Overlay />
       <DialogPrimitive.Content
         className={cn(
-          "animate-sheet-up fixed inset-x-0 bottom-0 z-50 flex max-h-[90dvh] flex-col gap-4 overflow-y-auto rounded-t-(--sheet-radius) border border-border bg-surface p-5 pb-safe text-text shadow-overlay sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-full sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:animate-pop sm:rounded-(--sheet-radius)",
+          "animate-sheet-up fixed inset-x-0 bottom-0 z-50 flex max-h-[90dvh] flex-col gap-4 overflow-y-auto overscroll-contain rounded-t-(--sheet-radius) border border-border bg-surface p-5 pb-safe text-text shadow-overlay sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-full sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:animate-pop sm:rounded-(--sheet-radius)",
           className,
         )}
         {...props}

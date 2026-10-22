@@ -1,0 +1,340 @@
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { Tx } from "@/lib/db";
+import { AppError } from "@/lib/errors";
+import { defineService } from "@/lib/http/pipeline";
+import { isUuid, requireUuid } from "@/lib/id";
+import { can, forTenant, type TenantContext } from "@/modules/access";
+import { audit } from "@/modules/audit";
+import { assertBranchVisible } from "@/modules/tenancy";
+import { newQrToken, openQrToken, qrUrl, renderQrSvg } from "./qr";
+import { areas, qrCredentials, tables } from "./schema";
+
+/**
+ * Tables, areas and QR codes (PRD_2.4, Tech_2.4). A table has a label and a number of seats, belongs to an outlet and
+ * optionally an area, and always has exactly one live QR credential. A disabled table accepts no new sessions or orders.
+ * Rotating a code revokes the old one and issues a new one; people already ordering are not interrupted because their
+ * access comes from a participant token, not from the QR (HLD_2.4.2).
+ */
+export type TableView = {
+  id: string;
+  branchId: string;
+  areaId: string | null;
+  areaName: string | null;
+  label: string;
+  seats: number;
+  status: "enabled" | "disabled";
+  hasLiveQr: boolean;
+};
+
+export type AreaView = { id: string; branchId: string; name: string; sortOrder: number };
+
+const MAX_BULK = 200;
+
+function isUniqueViolation(error: unknown): boolean {
+  const e = error as { code?: string; cause?: { code?: string } };
+  return e.code === "23505" || e.cause?.code === "23505";
+}
+
+function requireTables(ctx: TenantContext, branchId: string, level: "view" | "manage" | "qr"): void {
+  const permission = level === "view" ? "tables.view" : level === "manage" ? "tables.manage" : "qr.manage";
+  if (!can(ctx, permission, { branchId }) && !(level === "view" && can(ctx, "sessions.view", { branchId }))) {
+    throw AppError.forbidden("You do not have access to Tables. Ask an Admin to update your access level.");
+  }
+}
+
+function fieldFail(message: string, field: string): never {
+  throw AppError.validation(message, { [field]: [message] });
+}
+
+/* ---------- Areas ---------- */
+
+export const listAreas = defineService("tables.listAreas", async (ctx: TenantContext, branchId: string): Promise<AreaView[]> => {
+  requireTables(ctx, branchId, "view");
+  return forTenant(ctx, async (tx) => {
+    await assertBranchVisible(tx, branchId);
+    const rows = await tx.select().from(areas).where(eq(areas.branchId, branchId)).orderBy(asc(areas.sortOrder), asc(areas.name));
+    return rows.map((r) => ({ id: r.id, branchId: r.branchId, name: r.name, sortOrder: r.sortOrder }));
+  });
+});
+
+const areaNameSchema = z.string().trim().min(2, "Give the area a name.").max(40);
+
+export const createArea = defineService("tables.createArea", async (ctx: TenantContext, branchId: string, name: string): Promise<AreaView> => {
+  requireTables(ctx, branchId, "manage");
+  const parsed = areaNameSchema.safeParse(name);
+  if (!parsed.success) fieldFail(parsed.error.issues[0]?.message ?? "Give the area a name.", "name");
+  return forTenant(ctx, async (tx) => {
+    await assertBranchVisible(tx, branchId);
+    const count = await tx.select({ n: sql<number>`count(*)::int` }).from(areas).where(eq(areas.branchId, branchId));
+    let row: typeof areas.$inferSelect | undefined;
+    try {
+      [row] = await tx.insert(areas).values({ organizationId: ctx.orgId, branchId, name: parsed.data as string, sortOrder: (count[0]?.n ?? 0) * 10 }).returning();
+    } catch (e) {
+      if (isUniqueViolation(e)) throw AppError.conflict("You already have an area with that name.");
+      throw e;
+    }
+    if (!row) throw new Error("Area insert returned no row");
+    await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "area.created", entity: { type: "area", id: row.id }, after: { name: row.name }, requestId: ctx.requestId ?? null });
+    return { id: row.id, branchId, name: row.name, sortOrder: row.sortOrder };
+  });
+});
+
+export const renameArea = defineService("tables.renameArea", async (ctx: TenantContext, areaId: string, name: string): Promise<void> => {
+  const parsed = areaNameSchema.safeParse(name);
+  if (!parsed.success) fieldFail(parsed.error.issues[0]?.message ?? "Give the area a name.", "name");
+  await forTenant(ctx, async (tx) => {
+    requireUuid(areaId, "area");
+    const [before] = await tx.select().from(areas).where(eq(areas.id, areaId)).limit(1);
+    if (!before) throw AppError.notFound("We could not find that area.");
+    requireTables(ctx, before.branchId, "manage");
+    try {
+      await tx.update(areas).set({ name: parsed.data as string, updatedAt: new Date() }).where(eq(areas.id, areaId));
+    } catch (e) {
+      if (isUniqueViolation(e)) throw AppError.conflict("You already have an area with that name.");
+      throw e;
+    }
+    await audit(tx, { organizationId: ctx.orgId, branchId: before.branchId, actor: { type: "staff", id: ctx.userId }, action: "area.updated", entity: { type: "area", id: areaId }, before: { name: before.name }, after: { name: parsed.data }, requestId: ctx.requestId ?? null });
+  });
+});
+
+/** Removing an area keeps its tables: they simply have no area. */
+export const deleteArea = defineService("tables.deleteArea", async (ctx: TenantContext, areaId: string): Promise<void> => {
+  await forTenant(ctx, async (tx) => {
+    requireUuid(areaId, "area");
+    const [before] = await tx.select().from(areas).where(eq(areas.id, areaId)).limit(1);
+    if (!before) throw AppError.notFound("We could not find that area.");
+    requireTables(ctx, before.branchId, "manage");
+    await tx.delete(areas).where(eq(areas.id, areaId));
+    await audit(tx, { organizationId: ctx.orgId, branchId: before.branchId, actor: { type: "staff", id: ctx.userId }, action: "area.deleted", entity: { type: "area", id: areaId }, before: { name: before.name }, requestId: ctx.requestId ?? null });
+  });
+});
+
+/* ---------- Tables ---------- */
+
+async function assertAreaInBranch(tx: Tx, areaId: string | null | undefined, branchId: string): Promise<void> {
+  if (!areaId) return;
+  const [a] = await tx.select({ branchId: areas.branchId }).from(areas).where(eq(areas.id, areaId)).limit(1);
+  if (!a || a.branchId !== branchId) throw AppError.notFound("We could not find that area.");
+}
+
+async function addCredential(tx: Tx, organizationId: string, branchId: string, tableId: string): Promise<string> {
+  const t = newQrToken();
+  const [row] = await tx
+    .insert(qrCredentials)
+    .values({ organizationId, branchId, tableId, tokenHash: t.hash, tokenEncrypted: t.encrypted })
+    .returning({ id: qrCredentials.id });
+  if (!row) throw new Error("QR credential insert returned no row");
+  return row.id;
+}
+
+export const listTables = defineService("tables.listTables", async (ctx: TenantContext, branchId: string): Promise<TableView[]> => {
+  requireTables(ctx, branchId, "view");
+  return forTenant(ctx, async (tx) => {
+    await assertBranchVisible(tx, branchId);
+    const rows = await tx
+      .select({ t: tables, areaName: areas.name, live: sql<boolean>`exists (select 1 from qr_credentials q where q.table_id = ${tables.id} and q.revoked_at is null)` })
+      .from(tables)
+      .leftJoin(areas, eq(areas.id, tables.areaId))
+      .where(eq(tables.branchId, branchId))
+      .orderBy(asc(areas.sortOrder), asc(tables.label));
+    return rows.map(({ t, areaName, live }) => ({ id: t.id, branchId: t.branchId, areaId: t.areaId, areaName, label: t.label, seats: t.seats, status: t.status as "enabled" | "disabled", hasLiveQr: live }));
+  });
+});
+
+export const tableInputSchema = z.object({
+  label: z.string().trim().min(1, "Give the table a name or number.").max(30),
+  seats: z.number().int().min(1, "Seats must be at least 1.").max(100, "Seats can be at most 100."),
+  areaId: z.uuid().nullable().optional(),
+});
+
+function failFrom(error: z.ZodError): never {
+  const fields: Record<string, string[]> = {};
+  for (const i of error.issues) (fields[i.path.join(".") || "_"] ??= []).push(i.message);
+  throw AppError.validation("Check the highlighted fields.", fields);
+}
+
+export const createTable = defineService("tables.createTable", async (ctx: TenantContext, branchId: string, raw: unknown): Promise<TableView> => {
+  requireTables(ctx, branchId, "manage");
+  const parsed = tableInputSchema.safeParse(raw);
+  if (!parsed.success) failFrom(parsed.error);
+  return forTenant(ctx, async (tx) => {
+    await assertBranchVisible(tx, branchId);
+    await assertAreaInBranch(tx, parsed.data.areaId, branchId);
+    let row: typeof tables.$inferSelect | undefined;
+    try {
+      [row] = await tx.insert(tables).values({ organizationId: ctx.orgId, branchId, areaId: parsed.data.areaId ?? null, label: parsed.data.label, seats: parsed.data.seats }).returning();
+    } catch (e) {
+      if (isUniqueViolation(e)) throw AppError.conflict("You already have a table with that name.");
+      throw e;
+    }
+    if (!row) throw new Error("Table insert returned no row");
+    await addCredential(tx, ctx.orgId, branchId, row.id);
+    await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "table.created", entity: { type: "table", id: row.id }, after: { label: row.label, seats: row.seats }, requestId: ctx.requestId ?? null });
+    return { id: row.id, branchId, areaId: row.areaId, areaName: null, label: row.label, seats: row.seats, status: "enabled", hasLiveQr: true };
+  });
+});
+
+export const bulkTablesSchema = z.object({
+  prefix: z.string().max(20).default("Table "),
+  from: z.number().int().min(0).max(9999),
+  to: z.number().int().min(0).max(9999),
+  seats: z.number().int().min(1).max(100).default(4),
+  areaId: z.uuid().nullable().optional(),
+});
+
+/** "Tables 1 to 20": creates the rows and their QR credentials in one transaction, all or nothing (Tech_2.4.5). */
+export const bulkCreateTables = defineService("tables.bulkCreateTables", async (ctx: TenantContext, branchId: string, raw: unknown): Promise<{ created: number }> => {
+  requireTables(ctx, branchId, "manage");
+  const parsed = bulkTablesSchema.safeParse(raw);
+  if (!parsed.success) failFrom(parsed.error);
+  const { prefix, from, to, seats, areaId } = parsed.data;
+  if (to < from) fieldFail("The last number must be at least the first number.", "to");
+  const count = to - from + 1;
+  if (count > MAX_BULK) fieldFail(`You can add up to ${MAX_BULK} tables at a time.`, "to");
+  const labels = Array.from({ length: count }, (_, i) => `${prefix}${from + i}`.trim());
+  return forTenant(ctx, async (tx) => {
+    await assertBranchVisible(tx, branchId);
+    await assertAreaInBranch(tx, areaId, branchId);
+    const existing = await tx.select({ label: tables.label }).from(tables).where(eq(tables.branchId, branchId));
+    const taken = new Set(existing.map((e) => e.label.toLowerCase()));
+    const clashes = labels.filter((l) => taken.has(l.toLowerCase()));
+    if (clashes.length > 0) {
+      throw AppError.conflict(`These names already exist: ${clashes.slice(0, 5).join(", ")}${clashes.length > 5 ? " and more" : ""}. Choose a different range or name.`, { clashes });
+    }
+    let rows: Array<{ id: string }>;
+    try {
+      rows = await tx.insert(tables).values(labels.map((label) => ({ organizationId: ctx.orgId, branchId, areaId: areaId ?? null, label, seats }))).returning({ id: tables.id });
+    } catch (e) {
+      if (isUniqueViolation(e)) throw AppError.conflict("Some of these table names were just added by someone else. Reload and choose a different range.");
+      throw e;
+    }
+    for (const r of rows) await addCredential(tx, ctx.orgId, branchId, r.id);
+    await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "table.created", entity: { type: "table", id: null }, after: { count, first: labels[0], last: labels[labels.length - 1], seats }, requestId: ctx.requestId ?? null });
+    return { created: rows.length };
+  });
+});
+
+/** Rename, change seats or area, or enable or disable a table. Disabled tables accept no new sessions or orders. */
+export const updateTable = defineService(
+  "tables.updateTable",
+  async (ctx: TenantContext, tableId: string, patch: { label?: string; seats?: number; areaId?: string | null; status?: "enabled" | "disabled" }): Promise<void> => {
+    await forTenant(ctx, async (tx) => {
+      requireUuid(tableId, "table");
+      const [before] = await tx.select().from(tables).where(eq(tables.id, tableId)).limit(1);
+      if (!before) throw AppError.notFound("We could not find that table.");
+      requireTables(ctx, before.branchId, "manage");
+      const parsed = tableInputSchema.partial().safeParse({ label: patch.label, seats: patch.seats, areaId: patch.areaId });
+      if (!parsed.success) failFrom(parsed.error);
+      if (patch.status && patch.status !== "enabled" && patch.status !== "disabled") fieldFail("Choose enabled or disabled.", "status");
+      if (patch.areaId !== undefined) await assertAreaInBranch(tx, patch.areaId, before.branchId);
+      const set: Partial<typeof tables.$inferInsert> = { updatedAt: new Date() };
+      if (patch.label !== undefined) set.label = patch.label.trim();
+      if (patch.seats !== undefined) set.seats = patch.seats;
+      if (patch.areaId !== undefined) set.areaId = patch.areaId;
+      if (patch.status !== undefined) set.status = patch.status;
+      try {
+        await tx.update(tables).set(set).where(eq(tables.id, tableId));
+      } catch (e) {
+        if (isUniqueViolation(e)) throw AppError.conflict("You already have a table with that name.");
+        throw e;
+      }
+      await audit(tx, { organizationId: ctx.orgId, branchId: before.branchId, actor: { type: "staff", id: ctx.userId }, action: "table.updated", entity: { type: "table", id: tableId }, before: { label: before.label, seats: before.seats, status: before.status, areaId: before.areaId }, after: { ...patch }, requestId: ctx.requestId ?? null });
+    });
+  },
+);
+
+/* ---------- QR codes ---------- */
+
+export type TableQr = { tableId: string; label: string; url: string; svg: string };
+
+async function liveCredential(tx: Tx, tableId: string) {
+  const [row] = await tx.select().from(qrCredentials).where(and(eq(qrCredentials.tableId, tableId), isNull(qrCredentials.revokedAt))).limit(1);
+  return row ?? null;
+}
+
+export const getTableQr = defineService("tables.getTableQr", async (ctx: TenantContext, tableId: string): Promise<TableQr> => {
+  const found = await forTenant(ctx, async (tx) => {
+    requireUuid(tableId, "table");
+    const [t] = await tx.select().from(tables).where(eq(tables.id, tableId)).limit(1);
+    if (!t) throw AppError.notFound("We could not find that table.");
+    requireTables(ctx, t.branchId, "qr");
+    const cred = await liveCredential(tx, tableId);
+    if (!cred) throw AppError.notFound("This table has no active QR code. Replace the code to make a new one.");
+    return { label: t.label, token: openQrToken(cred.tokenEncrypted) };
+  });
+  const url = qrUrl(found.token);
+  return { tableId, label: found.label, url, svg: await renderQrSvg(url) };
+});
+
+/** Every live QR for an outlet, for the print sheet (Tech_2.4.4). */
+export const listQrCards = defineService("tables.listQrCards", async (ctx: TenantContext, branchId: string, tableIds?: string[]): Promise<TableQr[]> => {
+  requireTables(ctx, branchId, "qr");
+  // A list of ids narrows the sheet. Anything that is not an id cannot match a table, so it is dropped.
+  const wanted = tableIds && tableIds.length > 0 ? tableIds.filter(isUuid) : null;
+  if (wanted && wanted.length === 0) return [];
+  const rows = await forTenant(ctx, async (tx) => {
+    await assertBranchVisible(tx, branchId);
+    const q = tx
+      .select({ id: tables.id, label: tables.label, enc: qrCredentials.tokenEncrypted })
+      .from(tables)
+      .innerJoin(qrCredentials, and(eq(qrCredentials.tableId, tables.id), isNull(qrCredentials.revokedAt)))
+      .where(wanted ? and(eq(tables.branchId, branchId), inArray(tables.id, wanted)) : eq(tables.branchId, branchId))
+      .orderBy(asc(tables.label));
+    return q;
+  });
+  return Promise.all(
+    rows.map(async (r) => {
+      const url = qrUrl(openQrToken(r.enc));
+      return { tableId: r.id, label: r.label, url, svg: await renderQrSvg(url) };
+    }),
+  );
+});
+
+/**
+ * Replaces a table's code: the old code stops working for new scans at once and a new one is issued (PRD_2.4.2). The old row
+ * is kept with `revoked_at` and `replaced_by`, so a scan of it can be recognised and answered with the neutral not-found page.
+ */
+export const rotateQr = defineService("tables.rotateQr", async (ctx: TenantContext, tableId: string): Promise<void> => {
+  await forTenant(ctx, async (tx) => {
+    requireUuid(tableId, "table");
+    const [t] = await tx.select().from(tables).where(eq(tables.id, tableId)).limit(1);
+    if (!t) throw AppError.notFound("We could not find that table.");
+    requireTables(ctx, t.branchId, "qr");
+    const old = await liveCredential(tx, tableId);
+    if (old) await tx.update(qrCredentials).set({ revokedAt: new Date() }).where(eq(qrCredentials.id, old.id));
+    let newId: string;
+    try {
+      newId = await addCredential(tx, ctx.orgId, t.branchId, tableId);
+    } catch (e) {
+      if (isUniqueViolation(e)) throw AppError.conflict("This code was just replaced by someone else. Reload and check the new code.");
+      throw e;
+    }
+    if (old) await tx.update(qrCredentials).set({ replacedBy: newId }).where(eq(qrCredentials.id, old.id));
+    await audit(tx, { organizationId: ctx.orgId, branchId: t.branchId, actor: { type: "staff", id: ctx.userId }, action: "qr.rotated", entity: { type: "table", id: tableId }, requestId: ctx.requestId ?? null });
+  });
+});
+
+/** Switches a table's code off without replacing it. */
+export const revokeQr = defineService("tables.revokeQr", async (ctx: TenantContext, tableId: string): Promise<void> => {
+  await forTenant(ctx, async (tx) => {
+    requireUuid(tableId, "table");
+    const [t] = await tx.select().from(tables).where(eq(tables.id, tableId)).limit(1);
+    if (!t) throw AppError.notFound("We could not find that table.");
+    requireTables(ctx, t.branchId, "qr");
+    const live = await liveCredential(tx, tableId);
+    if (!live) return;
+    await tx.update(qrCredentials).set({ revokedAt: new Date() }).where(eq(qrCredentials.id, live.id));
+    await audit(tx, { organizationId: ctx.orgId, branchId: t.branchId, actor: { type: "staff", id: ctx.userId }, action: "qr.revoked", entity: { type: "table", id: tableId }, requestId: ctx.requestId ?? null });
+  });
+});
+
+/** Number of tables with a live code in the outlets the caller can reach. Used by the go-live checklist. */
+export async function countTablesWithLiveQr(tx: Tx): Promise<number> {
+  const [row] = await tx
+    .select({ n: sql<number>`count(distinct ${tables.id})::int` })
+    .from(tables)
+    .innerJoin(qrCredentials, and(eq(qrCredentials.tableId, tables.id), isNull(qrCredentials.revokedAt)))
+    .where(eq(tables.status, "enabled"));
+  return row?.n ?? 0;
+}
