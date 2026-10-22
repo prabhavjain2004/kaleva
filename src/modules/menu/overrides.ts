@@ -247,6 +247,12 @@ export const setVariantPrice = defineService(
 );
 
 /** "Reset to default" for a dish or one of its sizes at an outlet (UX_3.2.2). */
+export type ResetWhat = "price" | "hidden" | "availability" | "all";
+
+/**
+ * "Reset to default" for a dish or one of its sizes at an outlet (UX_3.2.2). It resets only what it names, so putting a
+ * price back never changes whether the dish is sold out there.
+ */
 export const resetOutletDifference = defineService(
   "menu.resetOutletDifference",
   async (
@@ -254,16 +260,21 @@ export const resetOutletDifference = defineService(
     branchId: string,
     itemId: string,
     variantId: string | null = null,
+    what: ResetWhat = "all",
   ): Promise<void> => {
     requireBranchPermission(ctx, "menu.manage", branchId);
+    if (!["price", "hidden", "availability", "all"].includes(what)) {
+      throw AppError.validation("Choose what to reset.");
+    }
     await mutateBranch(ctx, branchId, async (tx) => {
       await assertBranchVisible(tx, branchId);
       requireUuid(itemId, "dish");
       if (variantId !== null) requireUuid(variantId, "size");
       const [item] = await tx.select().from(menuItems).where(eq(menuItems.id, itemId)).limit(1);
       if (!item) throw AppError.notFound("We could not find that dish.");
-      await tx
-        .delete(branchItemOverrides)
+      const [row] = await tx
+        .select()
+        .from(branchItemOverrides)
         .where(
           and(
             eq(branchItemOverrides.branchId, branchId),
@@ -272,17 +283,61 @@ export const resetOutletDifference = defineService(
               ? eq(branchItemOverrides.variantId, variantId)
               : isNull(branchItemOverrides.variantId),
           ),
-        );
+        )
+        .limit(1);
+      if (row) {
+        if (what === "all") {
+          await tx.delete(branchItemOverrides).where(eq(branchItemOverrides.id, row.id));
+        } else {
+          await tx
+            .update(branchItemOverrides)
+            .set(
+              what === "price"
+                ? { pricePaise: null }
+                : what === "hidden"
+                  ? { hidden: null }
+                  : { available: null, soldOutAt: null },
+            )
+            .where(eq(branchItemOverrides.id, row.id));
+          await dropIfEmpty(tx, row.id);
+        }
+      }
       await logChange(tx, ctx, {
         entityType: "item",
         entityId: itemId,
         entityName: item.name,
         action: "outlet_reset",
+        after: { what },
         branchId,
       });
     });
   },
 );
+
+/**
+ * Takes away every outlet's own availability switch for one dish or size, so a restaurant-wide change really reaches all
+ * outlets. Rows that end up holding nothing are removed.
+ */
+async function clearOutletAvailability(
+  tx: Tx,
+  target: { itemId: string } | { variantId: string },
+): Promise<void> {
+  const where =
+    "variantId" in target
+      ? eq(branchItemOverrides.variantId, target.variantId)
+      : and(eq(branchItemOverrides.itemId, target.itemId), isNull(branchItemOverrides.variantId));
+  await tx.update(branchItemOverrides).set({ available: null, soldOutAt: null }).where(where);
+  await tx
+    .delete(branchItemOverrides)
+    .where(
+      and(
+        where,
+        isNull(branchItemOverrides.pricePaise),
+        isNull(branchItemOverrides.available),
+        isNull(branchItemOverrides.hidden),
+      ),
+    );
+}
 
 /* ---------- Sold out (Tech_3.2.2) ---------- */
 
@@ -425,6 +480,9 @@ export const setSoldOutEverywhere = defineService(
           .where(eq(modifiers.id, target.modifierId))
           .returning({ id: modifiers.id, name: modifiers.name });
         if (rows.length === 0) throw AppError.notFound("We could not find that extra.");
+        await tx
+          .delete(branchModifierOverrides)
+          .where(eq(branchModifierOverrides.modifierId, target.modifierId));
         await logChange(tx, ctx, {
           entityType: "group",
           entityId: null,
@@ -441,6 +499,7 @@ export const setSoldOutEverywhere = defineService(
           .where(eq(itemVariants.id, target.variantId))
           .returning({ itemId: itemVariants.itemId, name: itemVariants.name });
         if (rows.length === 0) throw AppError.notFound("We could not find that size.");
+        await clearOutletAvailability(tx, { variantId: target.variantId });
         await logChange(tx, ctx, {
           entityType: "item",
           entityId: rows[0]?.itemId ?? null,
@@ -456,19 +515,8 @@ export const setSoldOutEverywhere = defineService(
         .where(eq(menuItems.id, target.itemId))
         .returning({ id: menuItems.id, name: menuItems.name });
       if (rows.length === 0) throw AppError.notFound("We could not find that dish.");
-      // Outlet switches that said "available" would keep the dish on sale; clear them when going sold out everywhere.
-      if (soldOut) {
-        await tx
-          .update(branchItemOverrides)
-          .set({ available: null, soldOutAt: null })
-          .where(
-            and(
-              eq(branchItemOverrides.itemId, target.itemId),
-              isNull(branchItemOverrides.variantId),
-              eq(branchItemOverrides.available, true),
-            ),
-          );
-      }
+      // Everywhere means everywhere: an outlet that had its own switch for this dish goes back to following the restaurant.
+      await clearOutletAvailability(tx, { itemId: target.itemId });
       await logChange(tx, ctx, {
         entityType: "item",
         entityId: rows[0]?.id ?? null,

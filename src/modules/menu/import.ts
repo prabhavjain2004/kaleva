@@ -35,7 +35,7 @@ import { mutateCatalogue } from "./scoped";
  * nothing: any problem in the file stops it before anything is written, and the apply step checks again
  * inside its own transaction, so a file that was fine a minute ago but is not now changes nothing.
  *
- * Imported dishes and categories start as drafts. A dish that already exists (same category and name) is
+ * Imported dishes start as drafts. New categories are visible, because the dishes in them decide what guests see. A dish that already exists (same category and name) is
  * updated: its details are replaced, its sizes become the sizes in the file, and a group of extras with the
  * same name is replaced by the file's version. Nothing is published by an import.
  */
@@ -312,18 +312,22 @@ async function run(tx: Tx, ctx: TenantContext, csv: string, apply: boolean): Pro
       itemId = row.id;
     }
     const oldByName = new Map(
-      variants.filter((v) => v.itemId === itemId).map((v) => [lc(v.name), v.id]),
+      variants.filter((v) => v.itemId === itemId).map((v) => [lc(v.name), v]),
     );
     await replaceVariants(
       tx,
       ctx.orgId,
       itemId as string,
-      it.variants.map((v) => ({
-        ...(oldByName.get(lc(v.name)) ? { id: oldByName.get(lc(v.name)) as string } : {}),
-        name: v.name,
-        pricePaise: v.pricePaise,
-        available: true,
-      })),
+      it.variants.map((v) => {
+        const old = oldByName.get(lc(v.name));
+        return {
+          ...(old ? { id: old.id } : {}),
+          name: v.name,
+          pricePaise: v.pricePaise,
+          // A size that is sold out stays sold out: an import changes names and prices, not stock.
+          available: old?.available ?? true,
+        };
+      }),
     );
     if (groupIds.length > 0) {
       await tx.delete(itemModifierGroups).where(eq(itemModifierGroups.itemId, itemId as string));

@@ -254,4 +254,22 @@ describe("cleanup of unused pictures (Tech_3.3.3)", () => {
     // Running again changes nothing.
     expect((await cleanupUnusedAssets()).deleted).toBe(0);
   });
+
+  it("keeps a picture that was uploaded again just before cleanup runs", async () => {
+    const bytes = await photo(260, 130, "#1abc9c").png().toBuffer();
+    const first = await uploadImage(A.ownerCtx, "menu", bytes);
+    const old = new Date(Date.now() - 10 * 24 * 3_600_000);
+    await withScope({ system: true }, (tx) =>
+      tx.update(mediaAssets).set({ createdAt: old }).where(eq(mediaAssets.id, first.id)),
+    );
+    // Someone picks the same photo again: it is theirs to use now, so cleanup must leave it alone.
+    const again = await uploadImage(A.ownerCtx, "menu", bytes);
+    expect(again.id).toBe(first.id);
+    await cleanupUnusedAssets();
+    const rows = await forTenant(A.ownerCtx, (tx) =>
+      tx.select({ id: mediaAssets.id }).from(mediaAssets),
+    );
+    expect(rows.map((r) => r.id)).toContain(first.id);
+    expect(store.files.has(first.url.replace("/api/media/file/", ""))).toBe(true);
+  });
 });

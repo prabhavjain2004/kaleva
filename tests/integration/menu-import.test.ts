@@ -9,6 +9,7 @@ import {
   listMenuHistory,
   previewMenuImport,
   setSoldOut,
+  setSoldOutEverywhere,
   setVariantPrice,
   templateCsv,
 } from "@/modules/menu";
@@ -167,6 +168,24 @@ describe("import: check first, then apply (Tech_3.5.2)", () => {
     expect(
       (await getBuilderMenu(A.ownerCtx)).groups.find((g) => g.name === "Dips")?.modifiers,
     ).toHaveLength(3);
+  });
+
+  it("keeps a size sold out when the file is imported again", async () => {
+    const dal = (await getBuilderMenu(A.ownerCtx)).items.find((i) => i.name === "Dal Makhani")!;
+    const regular = dal.variants[0]!;
+    await setSoldOutEverywhere(A.ownerCtx, { variantId: regular.id }, true);
+    await applyMenuImport(
+      A.ownerCtx,
+      [HEADER, "Mains,,Dal Makhani,,veg,Regular,270,GST 5%,kitchen,,"].join("\n"),
+    );
+    const after = (await getBuilderMenu(A.ownerCtx)).items.find((i) => i.name === "Dal Makhani")!;
+    expect(after.variants[0]).toMatchObject({
+      id: regular.id,
+      pricePaise: 27000,
+      available: false,
+    });
+    await setSoldOutEverywhere(A.ownerCtx, { variantId: regular.id }, false);
+    await applyMenuImport(A.ownerCtx, templateCsv());
   });
 
   it("imports nothing when one row is bad, and says which row", async () => {

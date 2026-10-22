@@ -3,7 +3,7 @@ import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { isUuid, requireUuid } from "@/lib/id";
-import { can, forTenant, type TenantContext } from "@/modules/access";
+import { branchesWith, can, forTenant, type TenantContext } from "@/modules/access";
 import { assertBranchVisible } from "@/modules/tenancy";
 import { logChange } from "./changelog";
 import { loadEffectiveMenu, guestVisible, type EffectiveItem } from "./effective";
@@ -26,8 +26,17 @@ export type FeaturedList = {
   items: { itemId: string; name: string; published: boolean }[];
 };
 
-function requireEdit(ctx: TenantContext): void {
-  if (ctx.kind !== "admin" && !can(ctx, "settings.manage")) {
+/**
+ * The restaurant-wide list needs the permission at every outlet. An outlet's own list needs it at that outlet only, so
+ * a manager of one outlet cannot change what the others show.
+ */
+function requireEdit(ctx: TenantContext, branchId: string | null): void {
+  const allowed =
+    ctx.kind === "admin" ||
+    (branchId === null
+      ? branchesWith(ctx, "settings.manage") === "*"
+      : can(ctx, "settings.manage", { branchId }));
+  if (!allowed) {
     throw AppError.forbidden(
       "You do not have access to the public page. Ask an Admin to update your access level.",
     );
@@ -78,7 +87,7 @@ export const setFeatured = defineService(
     branchId: string | null,
     orderedItemIds: string[],
   ): Promise<FeaturedList> => {
-    requireEdit(ctx);
+    requireEdit(ctx, branchId);
     if (!Array.isArray(orderedItemIds) || orderedItemIds.some((i) => !isUuid(i))) {
       throw AppError.validation("Choose dishes from your menu.");
     }

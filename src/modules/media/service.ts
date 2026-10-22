@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lt } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { withScope } from "@/lib/db/scope";
 import { AppError } from "@/lib/errors";
@@ -58,7 +58,16 @@ export const uploadImage = defineService(
         return row;
       });
     const existing = await findByHash();
-    if (existing) return toView(existing);
+    if (existing) {
+      // Uploading it again means someone is about to use it: restart its week so cleanup cannot take it first.
+      await forTenant(ctx, (tx) =>
+        tx
+          .update(mediaAssets)
+          .set({ createdAt: new Date() })
+          .where(eq(mediaAssets.id, existing.id)),
+      );
+      return toView(existing);
+    }
 
     // The path always starts with the organisation, whatever the browser sent (Tech_3.3.1).
     const key = `org/${ctx.orgId}/${purpose}/${image.hash}.webp`;
@@ -132,32 +141,62 @@ export async function cleanupUnusedAssets(
 ): Promise<{ checked: number; deleted: number }> {
   const cutoff = new Date(now.getTime() - days * 24 * 3_600_000);
   const store = getFileStore();
-  const candidates = await withScope({ system: true }, (tx) =>
-    tx.select().from(mediaAssets).where(lt(mediaAssets.createdAt, cutoff)).limit(500),
-  );
+  let checked = 0;
   let deleted = 0;
-  for (const asset of candidates) {
-    const removed = await withScope({ system: true }, async (tx) => {
-      try {
-        const rows = await tx
-          .delete(mediaAssets)
-          .where(and(eq(mediaAssets.id, asset.id), lt(mediaAssets.createdAt, cutoff)))
-          .returning({ id: mediaAssets.id });
-        return rows.length > 0;
-      } catch (error) {
-        if (errorCode(error) === "23503") return false; // still in use
-        throw error;
+  // Pictures that are still in use stay in the table, so work through the old ones in pages by id instead of
+  // always looking at the same first rows.
+  let after: string | null = null;
+  for (let page = 0; page < 100; page += 1) {
+    const candidates: (typeof mediaAssets.$inferSelect)[] = await withScope(
+      { system: true },
+      (tx) =>
+        tx
+          .select()
+          .from(mediaAssets)
+          .where(
+            after
+              ? and(lt(mediaAssets.createdAt, cutoff), gt(mediaAssets.id, after))
+              : lt(mediaAssets.createdAt, cutoff),
+          )
+          .orderBy(asc(mediaAssets.id))
+          .limit(200),
+    );
+    if (candidates.length === 0) break;
+    checked += candidates.length;
+    for (const asset of candidates) {
+      const removed = await withScope({ system: true }, async (tx) => {
+        try {
+          const rows = await tx
+            .delete(mediaAssets)
+            .where(and(eq(mediaAssets.id, asset.id), lt(mediaAssets.createdAt, cutoff)))
+            .returning({ id: mediaAssets.id });
+          if (rows.length === 0) return false;
+          // The same bytes may have been uploaded again a moment ago under the same key. Keep the file if a row uses it.
+          const [stillUsed] = await tx
+            .select({ id: mediaAssets.id })
+            .from(mediaAssets)
+            .where(eq(mediaAssets.key, asset.key))
+            .limit(1);
+          return stillUsed ? "row-only" : true;
+        } catch (error) {
+          if (errorCode(error) === "23503") return false; // still in use
+          throw error;
+        }
+      });
+      if (removed) {
+        deleted += 1;
+        if (removed === true) {
+          await store.remove(asset.key, asset.url).catch((error) =>
+            logger.warn("could not remove stored file", {
+              key: asset.key,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+          );
+        }
       }
-    });
-    if (removed) {
-      deleted += 1;
-      await store.remove(asset.key, asset.url).catch((error) =>
-        logger.warn("could not remove stored file", {
-          key: asset.key,
-          error: error instanceof Error ? error.message : String(error),
-        }),
-      );
     }
+    after = candidates[candidates.length - 1]?.id ?? null;
+    if (candidates.length < 200) break;
   }
-  return { checked: candidates.length, deleted };
+  return { checked, deleted };
 }

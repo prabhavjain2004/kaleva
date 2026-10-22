@@ -24,8 +24,10 @@ export async function POST(request: Request): Promise<Response> {
   }
   try {
     await enforceRateLimit(RULES.upload, req.ctx.userId);
-    const declared = Number(request.headers.get("content-length") ?? 0);
-    if (declared > MAX_UPLOAD_BYTES + 64 * 1024) {
+    // The size is checked before the body is read. A request that does not say how big it is is refused, so a
+    // chunked upload cannot make the server hold an unbounded body in memory.
+    const declared = Number(request.headers.get("content-length"));
+    if (!Number.isFinite(declared) || declared <= 0 || declared > MAX_UPLOAD_BYTES + 64 * 1024) {
       throw AppError.validation("This file is too large. Maximum 4 MB.", {
         file: ["This file is too large. Maximum 4 MB."],
       });
