@@ -252,3 +252,20 @@ The full resume notes are at the end of [progress.md](./progress.md). In short:
 - Fetch pictures from web addresses in the import, behind a safe fetcher with an allow list.
 - Choose featured dishes from real sales data once orders exist.
 
+## Phase 4 decisions (autonomous)
+
+| # | Task | Decision | Reason |
+|---|---|---|---|
+| A51 | 4.4 | Table QR scan resolves by `token_hash` (SHA-256) through a dedicated public lookup policy. Invalid, revoked or disabled tables render the identical neutral message. | Prevents timing attacks or brute force scanning to discover which table tokens exist. |
+| A52 | 4.6 | Exactly one live table session per table is enforced by a Postgres partial unique index on `(branch_id, table_id) WHERE state IN ('active', 'bill_requested')`. | Database-level guarantee that concurrent customer orders cannot split a table into separate sessions. |
+| A53 | 4.7 | `placeOrder` always re-evaluates the entire cart against server-side prices and availability using the shared `priceCart` engine. Any client-side price tampering immediately returns a 422 with structured issues. | The client cart estimate is purely for user convenience; the server is the single source of truth for pricing. |
+| A54 | 4.5 | Guest phone numbers are encrypted at rest with AES-256-GCM, masked in UI rendering, and redacted from structured logs. | Privacy protection for restaurant diners. |
+| A55 | 4.8 | Multi-phone ordering sync in Phase 4 uses client-side polling (every 5 seconds) against `/api/session/orders`. | Keeps client implementation simple and robust ahead of Ably realtime push events in Phase 5. |
+| A56 | 4.5 | Phone verification uses a typed `PhoneVerifier` interface with `none` and `dev` providers; OTP sending is deferred to future scope per PRD Rule 4. | Avoids unconfigured SMS provider costs and respects PRD boundary constraints. |
+
+### Risks and notes (Phase 4)
+
+- Public readers and customer ordering use signed cookies (`src/lib/signed.ts`) to maintain table context across page navigations without exposing internal IDs.
+- Stale session background job `/api/jobs/stale-sessions` alerts on prolonged open sessions but intentionally never closes them automatically, leaving session lifecycle to staff in Phase 5.
+
+
