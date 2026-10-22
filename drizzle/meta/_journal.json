@@ -22,6 +22,13 @@
       "when": 1792661681969,
       "tag": "0002_big_peter_quill",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1792664635945,
+      "tag": "0003_menu_catalogue",
+      "breakpoints": true
     }
   ]
 }

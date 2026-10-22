@@ -178,3 +178,9 @@ export const saveServiceCharge = defineService("taxes.saveServiceCharge", async 
     return { branchId, enabled: parsed.data.enabled, rateBp, taxable: parsed.data.taxable };
   });
 });
+
+/** Rate names the organisation has defined, for pickers and for checking a menu item's tax rate (Tech_3.1.1). */
+export async function listTaxRateNames(tx: Tx): Promise<string[]> {
+  const rows = await tx.selectDistinct({ name: taxRates.name }).from(taxRates).orderBy(asc(taxRates.name));
+  return rows.map((r) => r.name);
+}

@@ -16,12 +16,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { id, organizationId, paise, timestamps } from "../../lib/db/columns";
-import {
-  currentOrg,
-  kalevaApp,
-  platformReadPolicies,
-  tenantPolicies,
-} from "../../lib/db/rls";
+import { currentOrg, kalevaApp, platformReadPolicies, tenantPolicies } from "../../lib/db/rls";
 import { organizations } from "../tenancy/schema";
 
 /**
@@ -105,10 +100,7 @@ export const menuItems = pgTable(
       sql`${t.prepMinutes} is null or ${t.prepMinutes} between 0 and 600`,
     ),
     check("menu_items_name_chk", sql`char_length(btrim(${t.name})) between 1 and 120`),
-    check(
-      "menu_items_station_chk",
-      sql`${t.stationKey} ~ '^[a-z][a-z0-9_]{0,23}$'`,
-    ),
+    check("menu_items_station_chk", sql`${t.stationKey} ~ '^[a-z][a-z0-9_]{0,23}$'`),
     ...tenantPolicies("menu_items"),
     ...platformReadPolicies("menu_items"),
   ],

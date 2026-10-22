@@ -51,6 +51,13 @@ export const AUDIT_ACTIONS = {
   "tax_details.updated": "Legal name or GSTIN was changed",
   "service_charge.updated": "Service charge was changed",
 
+  // Menu
+  "menu.published": "Menu item or category was published",
+  "menu.unpublished": "Menu item or category was hidden from guests",
+  "menu.deleted": "Menu item, category or extras group was deleted",
+  "menu.price_changed": "A dish price was changed",
+  "menu.imported": "Menu was imported from a file",
+
   // Platform
   "platform.sign_in": "Platform administrator signed in",
   "platform.sign_in_failed": "Platform sign-in failed",

@@ -133,3 +133,9 @@ export const deleteStation = defineService("stations.deleteStation", async (ctx:
 export function stationScreensVisible(list: readonly { id: string }[]): boolean {
   return list.length > 1;
 }
+
+/** Counter keys in use across the organisation's outlets, so a menu item can only point at a real counter (Tech_3.1.1). */
+export async function listStationKeys(tx: Tx): Promise<string[]> {
+  const rows = await tx.selectDistinct({ key: stations.key }).from(stations).orderBy(asc(stations.key));
+  return rows.map((r) => r.key);
+}
