@@ -2,6 +2,8 @@
 
 import { useId, useState } from "react";
 import { ActionForm, SwitchField, TextAreaField, TextField } from "@/components/shared/action-form";
+import Image from "next/image";
+import { ImageUploader } from "@/components/menu/image-uploader";
 import { PhoneFrame } from "@/components/shared/phone-frame";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/cn";
@@ -20,6 +22,8 @@ export type PublicPageInitial = {
   accentCustom: string | null;
   socialLinks: Record<string, string>;
   showContact: boolean;
+  logo: { id: string; url: string } | null;
+  cover: { id: string; url: string } | null;
 };
 
 const SOCIAL: Array<[string, string]> = [
@@ -42,6 +46,8 @@ export function PublicPageEditor({ action, restaurantName, initial, canEdit }: {
   const [preset, setPreset] = useState<ThemePresetId>(initial.themePreset);
   const [accent, setAccent] = useState<AccentId | "custom">(initial.accent);
   const [custom, setCustom] = useState(initial.accentCustom ?? "");
+  const [logo, setLogo] = useState(initial.logo);
+  const [cover, setCover] = useState(initial.cover);
 
   const customCheck = accent === "custom" ? validateCustomAccent(custom) : null;
   let style: React.CSSProperties = {};
@@ -56,7 +62,8 @@ export function PublicPageEditor({ action, restaurantName, initial, canEdit }: {
   const preview = (
     <PhoneFrame label="Preview of your public page" style={style}>
       <div className="flex flex-1 flex-col gap-3 p-4" style={{ fontFamily: "var(--font-restaurant-body)" }}>
-        <div className="-mx-4 -mt-1 bg-restaurant-accent px-4 py-6 text-restaurant-on-accent">
+        <div className="-mx-4 -mt-1 flex flex-col gap-2 bg-restaurant-accent px-4 py-6 text-restaurant-on-accent">
+          {logo ? <Image src={logo.url} alt="" width={48} height={48} className="size-12 rounded-full bg-surface object-cover" /> : null}
           <p className="text-2xl font-semibold" style={{ fontFamily: "var(--font-restaurant-heading)" }}>
             {restaurantName}
           </p>
@@ -90,6 +97,19 @@ export function PublicPageEditor({ action, restaurantName, initial, canEdit }: {
             <TextField name="tagline" label="Tagline" value={tagline} onChange={(e) => setTagline(e.target.value)} maxLength={100} hint="One line under your name." disabled={!canEdit} />
             <TextAreaField name="about" label="About" value={about} onChange={(e) => setAbout(e.target.value)} maxLength={1000} disabled={!canEdit} />
             <TextField name="cuisine" label="Cuisine tags" value={cuisine} onChange={(e) => setCuisine(e.target.value)} hint="Up to 6, separated by commas. For example: South Indian, Coffee." disabled={!canEdit} />
+
+            <div className="grid gap-6 sm:grid-cols-[10rem_minmax(0,1fr)]">
+              <div className="flex flex-col gap-2">
+                <p className="text-sm font-medium">Logo</p>
+                <ImageUploader value={logo} onChange={setLogo} purpose="brand" shape="logo" noun="logo" disabled={!canEdit} />
+                <input type="hidden" name="logoMediaId" value={logo?.id ?? ""} />
+              </div>
+              <div className="flex flex-col gap-2">
+                <p className="text-sm font-medium">Cover photo</p>
+                <ImageUploader value={cover} onChange={setCover} purpose="brand" shape="cover" noun="cover photo" disabled={!canEdit} />
+                <input type="hidden" name="coverMediaId" value={cover?.id ?? ""} />
+              </div>
+            </div>
 
             <fieldset className="flex flex-col gap-2" disabled={!canEdit}>
               <legend className="mb-1 text-sm font-medium">Style</legend>

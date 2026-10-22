@@ -84,7 +84,8 @@ test("a new owner finishes setup and reaches a checklist that waits only for the
 
   // The checklist is complete except the menu and the test order.
   await expect(page.getByText("Setup 6 of 8")).toBeVisible();
-  await expect(page.getByText("Coming soon")).toHaveCount(2);
+  // Phase 3 made the menu item real: only the test order still says "Coming soon".
+  await expect(page.getByText("Coming soon")).toHaveCount(1);
   await noViolations(page, "dashboard checklist");
 });
 

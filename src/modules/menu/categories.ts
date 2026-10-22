@@ -48,6 +48,8 @@ export const createCategory = defineService(
           organizationId: ctx.orgId,
           parentId: input.parentId,
           name: input.name,
+          // A category is visible from the start. What guests see is decided by the dishes in it, which start hidden.
+          status: "published",
           sortOrder: (last?.n ?? -ORDER_STEP) + ORDER_STEP,
         })
         .returning();

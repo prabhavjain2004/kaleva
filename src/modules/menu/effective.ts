@@ -7,6 +7,7 @@ import { listBranchStationKeys } from "@/modules/stations";
 import { effectiveRate, loadRateRows } from "@/modules/taxes";
 import { getBranchDetails } from "@/modules/tenancy";
 import { stillAvailable } from "./availability";
+import { NO_TAX_RATE } from "./tax-names";
 import {
   branchItemOverrides,
   branchMenuSettings,
@@ -187,7 +188,10 @@ export async function loadEffectiveMenu(
         ? stillAvailable(false, ov.soldOutAt, reset)
         : stillAvailable(item.available, item.soldOutAt, reset);
 
-    const rate = effectiveRate(rateRows, item.taxRateName, onDate);
+    const rate =
+      item.taxRateName === NO_TAX_RATE
+        ? { rateBp: 0 }
+        : effectiveRate(rateRows, item.taxRateName, onDate);
     if (!rate) problems.push({ itemId: item.id, problem: "tax_rate_missing" });
 
     const itemVariantRows = variantsByItem.get(item.id) ?? [];

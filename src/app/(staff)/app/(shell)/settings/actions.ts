@@ -167,6 +167,8 @@ export const savePublicPageAction = staffFormAction("settings.savePublicPage", a
     accentCustom: formText(fd, "accentCustom") || undefined,
     socialLinks: social,
     showContact: formBool(fd, "showContact"),
+    ...(fd.has("logoMediaId") ? { logoMediaId: formText(fd, "logoMediaId") || null } : {}),
+    ...(fd.has("coverMediaId") ? { coverMediaId: formText(fd, "coverMediaId") || null } : {}),
   });
   revalidatePath("/app/settings/public-page");
   return { status: "ok", message: "Public page saved." };

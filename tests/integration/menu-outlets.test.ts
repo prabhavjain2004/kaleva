@@ -200,6 +200,35 @@ describe("loadEffectiveMenu resolves the catalogue for one outlet (Tech_3.2.1)",
     await forTenant(A.ownerCtx, (tx) => tx.delete(menuItems).where(eq(menuItems.id, odd.id)));
   });
 
+  it("prices a dish with the built-in No tax rate at 0%", async () => {
+    const free = await createItem(A.ownerCtx, {
+      categoryId,
+      name: "Water",
+      dietaryMark: "veg",
+      taxRateName: "No tax",
+      variants: [{ name: "Bottle", pricePaise: 2000 }],
+    });
+    await setItemStatus(A.ownerCtx, free.id, "published");
+    const menu = await effective(A.branchId);
+    const water = menu.items.find((i) => i.id === free.id)!;
+    expect(water).toMatchObject({ published: true, taxRateBps: 0 });
+    const priced = priceCart(
+      { lines: [{ itemId: free.id, variantId: free.variants[0]!.id, quantity: 2 }] },
+      menu,
+      {
+        timezone: menu.timezone,
+        open: true,
+        orderingEnabled: true,
+        pricesIncludeTax: false,
+        serviceChargeBps: 0,
+        serviceChargeTaxable: false,
+      },
+      NOON_IST_THURSDAY,
+    );
+    expect(priced.totals).toMatchObject({ subtotalPaise: 4000, taxPaise: 0, totalPaise: 4000 });
+    await forTenant(A.ownerCtx, (tx) => tx.delete(menuItems).where(eq(menuItems.id, free.id)));
+  });
+
   it("falls back to the default counter when the outlet has no counter with the item's key", async () => {
     // The item points at "kitchen", which every outlet has. Pointing at a key the outlet lacks falls back.
     const menu = await effective(A.branchId);

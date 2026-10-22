@@ -307,6 +307,13 @@ describe("validation", () => {
     },
   );
 
+  it("never multiplies an enormous quantity", () => {
+    const r = price(one({ quantity: 607_132_977_952_726 }));
+    expect(r.issues.map((i) => i.code)).toEqual(["invalid_quantity"]);
+    expect(r.lines).toHaveLength(0);
+    expect(r.totals.totalPaise).toBe(0);
+  });
+
   it("accepts a plain note and rejects a long or control-character note", () => {
     expect(price(one({ note: "  less spicy  " })).lines[0]?.note).toBe("less spicy");
     expect(issuesFor(one({ note: "x".repeat(201) }))).toEqual(["invalid_note"]);
@@ -466,7 +473,7 @@ describe("properties", () => {
         expect(r.totals.totalPaise).toBeGreaterThanOrEqual(0);
         if (r.ok) expect(r.lines.length).toBe(lines.length);
       }),
-      { numRuns: 300 },
+      { numRuns: 1000 },
     );
   });
 });
