@@ -37,7 +37,12 @@ export function assertSameOrigin(request: Request, allowedOrigin: string): void 
   }
   const allowed = new URL(allowedOrigin).origin;
   const host = request.headers.get("host");
-  const o = new URL(origin);
+  let o: URL;
+  try {
+    o = new URL(origin);
+  } catch {
+    throw AppError.forbidden("That request was blocked.");
+  }
   if (o.origin !== allowed && o.host !== host)
     throw AppError.forbidden("That request was blocked.");
 }
