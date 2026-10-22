@@ -8,6 +8,29 @@ export {
 export { diff as diffChange, logChange, type ChangeEntry } from "./changelog";
 export { canCatalogue, requireCatalogue } from "./guard";
 export {
+  MAX_FEATURED,
+  getFeatured,
+  getFeaturedForGuests,
+  setFeatured,
+  type FeaturedList,
+} from "./featured";
+export {
+  applyMenuImport,
+  exportMenuCsv,
+  previewMenuImport,
+  type ImportPlan,
+  type ImportSummary,
+} from "./import";
+export {
+  CSV_COLUMNS,
+  MAX_IMPORT_BYTES,
+  MAX_IMPORT_ROWS,
+  templateCsv,
+  type ImportProblem,
+} from "./menu-csv";
+export { labelFor, listMenuHistory, type HistoryEntry, type HistoryFilter } from "./history";
+export { getPreviewMenu, type PreviewMenu } from "./preview";
+export {
   attachGroup,
   createGroup,
   deleteGroup,

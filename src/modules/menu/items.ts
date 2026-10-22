@@ -90,7 +90,7 @@ async function assertTaxAndStation(
  * Makes the item's sizes match `inputs`: sizes with an id are updated, sizes without one are added, and
  * sizes left out are removed. The first size is the default. Returns the prices before and after.
  */
-async function replaceVariants(
+export async function replaceVariants(
   tx: Tx,
   organizationId: string,
   itemId: string,
