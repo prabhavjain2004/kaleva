@@ -51,6 +51,7 @@ beforeAll(async () => {
   await import("@/modules/menu");
   await import("@/modules/orders");
   await import("@/modules/billing");
+  await import("@/modules/reports");
   await import("@/modules/platform");
   await loadAppOperations();
   const A = await makeTenant("isoa");

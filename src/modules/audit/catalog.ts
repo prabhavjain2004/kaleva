@@ -73,6 +73,11 @@ export const AUDIT_ACTIONS = {
   "bill.refund_issued": "A refund was issued on a settled bill",
   "billing.reconciliation_recorded": "Daily cash count and reconciliation was recorded",
 
+  // Reports and daily operations (Phase 7)
+  "daily_close.closed": "A business day was closed with cash reconciliation",
+  "daily_close.reopened": "A closed business day was reopened",
+  "report.exported": "Report data was exported to CSV",
+
   // Platform
   "platform.sign_in": "Platform administrator signed in",
   "platform.sign_in_failed": "Platform sign-in failed",

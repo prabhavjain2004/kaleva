@@ -150,6 +150,16 @@ import {
   voidBill,
   voidBillLine,
 } from "@/modules/billing";
+import {
+  closeDay,
+  exportReportCsv,
+  getDailyCloseStatus,
+  getDiscountsAndVoidsReport,
+  getItemPerformanceReport,
+  getOverviewReport,
+  getPaymentMethodsReport,
+  reopenDay,
+} from "@/modules/reports";
 import { resolveQrToken } from "@/modules/tables";
 import { AppError } from "@/lib/errors";
 import sharp from "sharp";
@@ -1166,4 +1176,65 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "billing.splitBillAction": { coveredBy: "billing.createBillSplits" },
   "billing.issueRefundAction": { coveredBy: "billing.issueRefund" },
   "billing.recordReconciliationAction": { coveredBy: "billing.recordDailyReconciliation" },
+
+  // Phase 7 Reports & Daily Operations
+  "reports.getOverviewReport": {
+    negative: async (f) => {
+      await refused(getOverviewReport(f.bCtx, { branchId: f.A.branchId }));
+    },
+  },
+  "reports.getItemPerformanceReport": {
+    negative: async (f) => {
+      await refused(getItemPerformanceReport(f.bCtx, { branchId: f.A.branchId }));
+    },
+  },
+  "reports.getPaymentMethodsReport": {
+    negative: async (f) => {
+      await refused(getPaymentMethodsReport(f.bCtx, { branchId: f.A.branchId }));
+    },
+  },
+  "reports.getDiscountsAndVoidsReport": {
+    negative: async (f) => {
+      await refused(getDiscountsAndVoidsReport(f.bCtx, { branchId: f.A.branchId }));
+    },
+  },
+  "reports.getDailyCloseStatus": {
+    negative: async (f) => {
+      await refused(getDailyCloseStatus(f.bCtx, f.A.branchId, "2026-10-22"));
+    },
+  },
+  "reports.closeDay": {
+    negative: async (f) => {
+      await refused(
+        closeDay(f.bCtx, {
+          branchId: f.A.branchId,
+          businessDate: "2026-10-22",
+          countedCashPaise: 10000,
+        }),
+      );
+    },
+  },
+  "reports.reopenDay": {
+    negative: async (f) => {
+      await refused(
+        reopenDay(f.bCtx, {
+          branchId: f.A.branchId,
+          businessDate: "2026-10-22",
+          reason: "cross-tenant attempt",
+        }),
+      );
+    },
+  },
+  "reports.exportReportCsv": {
+    negative: async (f) => {
+      await refused(
+        exportReportCsv(f.bCtx, "sales", { branchId: f.A.branchId }),
+      );
+    },
+  },
+
+  // Phase 7 Actions & Routes
+  "reports.closeDayAction": { coveredBy: "reports.closeDay" },
+  "reports.reopenDayAction": { coveredBy: "reports.reopenDay" },
+  "route:reports.export": { coveredBy: "reports.exportReportCsv" },
 };

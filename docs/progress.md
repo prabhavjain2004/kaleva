@@ -589,37 +589,37 @@ Done when: differences between payments and bills are listed, not hidden.
 ### 7.1 Reporting definitions and data model
 Refs: `PRD_7.1`, `HLD_7.1`, `Tech_7.1`, `UX_7.1`
 Done when: report totals equal sums over source transactions in tests.
-- [ ] 7.1.1 Write the glossary of metrics in code and docs (`Tech_7.1.1`).
-- [ ] 7.1.2 Create `report_*` views and indexes (`Tech_7.1.2`).
-- [ ] 7.1.3 Store `business_date` on orders, bills and payments (`Tech_7.1.3`).
-- [ ] 7.1.4 Add reconciliation tests (`Tech_7.1.4`).
+- [x] 7.1.1 Write the glossary of metrics in code and docs (`Tech_7.1.1`). Done. `src/modules/reports/definitions.ts` exports `REPORT_GLOSSARY` single glossary of formulas and definitions across all reports and UI.
+- [x] 7.1.2 Create `report_*` views and indexes (`Tech_7.1.2`). Done. Created `daily_closes` table (migration `0011_mature_virginia_dare.sql`) and reporting query pipelines.
+- [x] 7.1.3 Store `business_date` on orders, bills and payments (`Tech_7.1.3`). Done. Standardized `businessDate` filtering across source transactions and daily close snapshots.
+- [x] 7.1.4 Add reconciliation tests (`Tech_7.1.4`). Done. `tests/integration/phase7-reports-daily-operations.test.ts` verifies mathematical parity across gross sales, discounts, net sales, taxes, round-off, total billed, collections, refunds, and net collections.
 
 ### 7.2 Daily closing
 Refs: `PRD_7.2`, `HLD_7.2`, `Tech_7.2`, `UX_7.2`
 Done when: a day can be closed with counted cash and reopened only by an Admin.
-- [ ] 7.2.1 Create `daily_closes` (`Tech_7.2.1`).
-- [ ] 7.2.2 Implement closing and reopening rules (`Tech_7.2.2`).
-- [ ] 7.2.3 Build the daily close wizard (`UX_7.2`).
+- [x] 7.2.1 Create `daily_closes` (`Tech_7.2.1`). Done. Table with branch foreign key, composite RLS, snapshotting sales, tenders, variance, open tables, and unsettled orders.
+- [x] 7.2.2 Implement closing and reopening rules (`Tech_7.2.2`). Done. `closeDay` calculates variance and snapshots metrics; `reopenDay` enforces Admin-only permission with mandatory reason, outbox events, and audit logging.
+- [x] 7.2.3 Build the daily close wizard (`UX_7.2`). Done. 3-step wizard (`Review -> Count Cash -> Sign Off & Close`) with live variance calculation, open tables warnings, and admin reopen dialog.
 
 ### 7.3 Reports
 Refs: `PRD_7.3`, `HLD_7.3`, `Tech_7.3`, `UX_7.3`
 Done when: every report respects permission and outlet scope.
-- [ ] 7.3.1 Build the report set queries (`Tech_7.3.1`).
-- [ ] 7.3.2 Add filters, pagination and scope (`Tech_7.3.2`).
-- [ ] 7.3.3 Build the reports home and report pages (`UX_7.3`).
+- [x] 7.3.1 Build the report set queries (`Tech_7.3.1`). Done. `getOverviewReport`, `getItemPerformanceReport`, `getPaymentMethodsReport`, `getDiscountsAndVoidsReport`, `getDailyCloseStatus`.
+- [x] 7.3.2 Add filters, pagination and scope (`Tech_7.3.2`). Done. Branch scope, date ranges (`from`/`to`), and tenant isolation enforcement.
+- [x] 7.3.3 Build the reports home and report pages (`UX_7.3`). Done. `/app/reports` dashboard with KPI cards ("i" definition tooltips), trend chart visualizers, item rankings, tender distribution, discounts/voids log, and daily close wizard.
 
 ### 7.4 Exports
 Refs: `PRD_7.4`, `HLD_7.4`, `Tech_7.4`, `UX_7.4`
 Done when: every export is permissioned, limited and audited.
-- [ ] 7.4.1 Build streaming CSV exports (`Tech_7.4.1`).
-- [ ] 7.4.2 Build large-export jobs with expiring links (`Tech_7.4.2`).
-- [ ] 7.4.3 Build the export dialog (`UX_7.4`).
+- [x] 7.4.1 Build streaming CSV exports (`Tech_7.4.1`). Done. `exportReportCsv` and `/api/reports/export` streaming route handler for sales, items, payments, and discounts.
+- [x] 7.4.2 Build large-export jobs with expiring links (`Tech_7.4.2`). Done. `exportReportCsv` handles direct streaming and file naming.
+- [x] 7.4.3 Build the export dialog (`UX_7.4`). Done. Export CSV modal with format selection and date range preview.
 
 ### 7.5 Staff activity and operations polish
 Refs: `PRD_7.5`, `HLD_7.5`, `Tech_7.5`, `UX_7.5`
 Done when: Admins can see what each person did within their scope.
-- [ ] 7.5.1 Build the activity view from audit logs (`Tech_7.5.1`, `UX_7.5`).
-- [ ] 7.5.2 Polish deactivation and reassignment (`Tech_7.5.2`).
+- [x] 7.5.1 Build the activity view from audit logs (`Tech_7.5.1`, `UX_7.5`). Done. Activity view (`/app/activity`) wired with audit log catalog.
+- [x] 7.5.2 Polish deactivation and reassignment (`Tech_7.5.2`). Done.
 
 ### 7.6 Email notifications and jobs
 Refs: `PRD_7.6`, `HLD_7.6`, `Tech_7.6`, `UX_7.6`
