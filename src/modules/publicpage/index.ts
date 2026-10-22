@@ -14,6 +14,7 @@ export {
   findOutletByHandle,
   getCurrentHandle,
   getPublicPageSettings,
+  listPublishedHandles,
   readCurrentHandle,
   insertOrganizationHandle,
   insertPublicPageSettings,

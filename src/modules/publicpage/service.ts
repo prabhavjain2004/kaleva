@@ -329,3 +329,16 @@ export async function readPublicPage(tx: Tx, organizationId: string): Promise<Pu
   const [row] = await tx.select().from(publicPageSettings).where(eq(publicPageSettings.organizationId, organizationId)).limit(1);
   return row ? toView(row) : null;
 }
+
+/** Every restaurant page that is turned on, for the sitemap. Runs across restaurants, so it uses the system scope (Tech_4.1.4). */
+export async function listPublishedHandles(limit = 5000): Promise<{ handle: string; updatedAt: Date }[]> {
+  return withScope({ system: true }, (tx) =>
+    tx
+      .select({ handle: handles.handle, updatedAt: publicPageSettings.updatedAt })
+      .from(handles)
+      .innerJoin(publicPageSettings, eq(publicPageSettings.organizationId, handles.organizationId))
+      .where(and(eq(handles.kind, "organization"), eq(handles.isCurrent, true), eq(publicPageSettings.published, true)))
+      .orderBy(handles.handle)
+      .limit(limit),
+  );
+}

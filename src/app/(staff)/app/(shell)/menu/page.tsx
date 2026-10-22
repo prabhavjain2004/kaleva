@@ -128,6 +128,8 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
                 </Button>
               ) : null}
               <Button asChild variant="outline" size="sm">
+                {/* A file download from a route handler, not a page, so a plain link is right. */}
+                {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
                 <a href="/app/menu/export">
                   <Download aria-hidden="true" />
                   Export

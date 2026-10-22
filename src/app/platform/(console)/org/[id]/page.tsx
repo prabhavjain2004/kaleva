@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { sql } from "drizzle-orm";
 import { Lock } from "lucide-react";
@@ -92,7 +93,7 @@ export default async function PlatformOrgPage({
         ))}
       </div>
       <Button asChild variant="ghost" className="w-fit">
-        <a href="/platform">Back to restaurants</a>
+        <Link href="/platform">Back to restaurants</Link>
       </Button>
     </div>
   );

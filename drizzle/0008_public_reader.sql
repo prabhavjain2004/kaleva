@@ -1,0 +1,1 @@
+CREATE POLICY "public_page_settings_system" ON "public_page_settings" AS PERMISSIVE FOR ALL TO "kaleva_app" USING (current_setting('app.system', true) = 'on') WITH CHECK (current_setting('app.system', true) = 'on');

@@ -372,3 +372,30 @@
     break-inside: avoid;
   }
 }
+
+/* ---------- Landing hero demo (UX_4.2.2) ----------
+ * One moment, played once: a table code is scanned, the order is placed and a ticket slip prints into the kitchen rail.
+ * With reduced motion the final picture is shown and nothing moves. */
+@keyframes demo-scan {
+  0% { transform: translateY(0); opacity: 1; }
+  45% { transform: translateY(100%); opacity: 1; }
+  50%, 100% { transform: translateY(100%); opacity: 0; }
+}
+@keyframes demo-press {
+  0%, 52% { transform: scale(1); }
+  58% { transform: scale(0.96); }
+  66%, 100% { transform: scale(1); }
+}
+@keyframes demo-print {
+  0%, 68% { transform: translateY(-105%); opacity: 0; }
+  70% { opacity: 1; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+.demo-run .demo-scan-line { animation: demo-scan 1.8s ease-in-out 1 both; }
+.demo-run .demo-button { animation: demo-press 3.2s ease-out 1 both; }
+.demo-run .demo-slip { animation: demo-print 3.2s cubic-bezier(0.2, 0.7, 0.2, 1) 1 both; }
+@media (prefers-reduced-motion: reduce) {
+  .demo-run .demo-scan-line { animation: none; opacity: 0; }
+  .demo-run .demo-button { animation: none; }
+  .demo-run .demo-slip { animation: none; transform: none; opacity: 1; }
+}

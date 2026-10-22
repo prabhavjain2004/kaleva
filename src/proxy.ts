@@ -50,7 +50,9 @@ function redirect(url: URL, request: NextRequest, dev: boolean, https: boolean) 
 function apply(response: NextResponse, headers: Record<string, string>, pathname: string) {
   for (const [k, v] of Object.entries(headers)) response.headers.set(k, v);
   if (isNoReferrerPath(pathname)) response.headers.set("Referrer-Policy", "no-referrer");
-  response.headers.set("X-Robots-Tag", pathname.startsWith("/app") || pathname.startsWith("/platform") ? "noindex, nofollow" : "");
+  // Private surfaces are never indexed: the staff app, the console, table links, receipts and the scanner (Tech_4.1.5).
+  const private_ = ["/app", "/platform", "/t/", "/r/", "/scan"].some((p) => pathname === p || pathname.startsWith(p.endsWith("/") ? p : `${p}/`) || pathname.startsWith(p));
+  response.headers.set("X-Robots-Tag", private_ ? "noindex, nofollow" : "");
   if (!response.headers.get("X-Robots-Tag")) response.headers.delete("X-Robots-Tag");
 }
 

@@ -132,12 +132,16 @@ function Wizard() {
             </p>
             <div className="flex flex-wrap gap-2">
               <Button asChild variant="outline">
+                {/* A file download from a route handler, not a page, so a plain link is right. */}
+                {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
                 <a href="/app/menu/template">
                   <Download aria-hidden="true" />
                   Download the template
                 </a>
               </Button>
               <Button asChild variant="ghost">
+                {/* A file download from a route handler, not a page, so a plain link is right. */}
+                {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
                 <a href="/app/menu/export">Or export your current menu</a>
               </Button>
             </div>
