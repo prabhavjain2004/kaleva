@@ -127,8 +127,19 @@ export function holdsAll(
   return wanted.every((p) => can(ctx, p, resource));
 }
 
+/**
+ * Screens that exist. Navigation and the home screen only point at these, so nobody is sent to a page
+ * that has not been built. Each phase adds its routes here when they ship.
+ */
+export const SHIPPED_ROUTES: ReadonlySet<string> = new Set(["/app/dashboard", "/app/team", "/app/access", "/app/activity", "/app/settings", "/app/tables"]);
+
 /** The first screen after sign-in comes from the permissions the person holds (Tech_1.4.6, UX_1.2.2). */
-export function homeRouteFor(ctx: TenantContext): string {
+export function homeRouteFor(ctx: TenantContext, shipped: ReadonlySet<string> = SHIPPED_ROUTES): string {
+  const route = preferredHomeRoute(ctx);
+  return shipped.has(route) ? route : "/app/dashboard";
+}
+
+function preferredHomeRoute(ctx: TenantContext): string {
   if (ctx.kind === "admin") return "/app/dashboard";
   if (
     canAny(ctx, ["tickets.update", "tickets.view"]) &&
@@ -223,8 +234,11 @@ const NAV: Array<NavItem & { anyOf: PermissionId[]; admin?: boolean }> = [
   },
 ];
 
-export function navigationFor(ctx: TenantContext): NavItem[] {
-  return NAV.filter((item) =>
-    ctx.kind === "admin" ? true : !item.admin && canAny(ctx, item.anyOf),
-  ).map(({ key, label, href, group }) => ({ key, label, href, group }));
+export function navigationFor(
+  ctx: TenantContext,
+  shipped: ReadonlySet<string> = SHIPPED_ROUTES,
+): NavItem[] {
+  return NAV.filter((item) => shipped.has(item.href))
+    .filter((item) => (ctx.kind === "admin" ? true : !item.admin && canAny(ctx, item.anyOf)))
+    .map(({ key, label, href, group }) => ({ key, label, href, group }));
 }

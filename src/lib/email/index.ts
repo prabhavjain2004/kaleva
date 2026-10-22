@@ -86,7 +86,7 @@ export function getEmailProvider(): EmailProvider {
   const env = serverEnv();
   provider = env.RESEND_API_KEY
     ? new ResendProvider(env.RESEND_API_KEY, env.EMAIL_FROM ?? "Kaleva <no-reply@kaleva.example>")
-    : new FileProvider(join(process.cwd(), ".dev-emails"));
+    : new FileProvider(env.EMAIL_DIR ?? join(process.cwd(), ".dev-emails"));
   return provider;
 }
 

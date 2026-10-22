@@ -28,10 +28,14 @@ export type CreateDbOptions = {
 
 export function createDb({ url, schema = DEFAULT_SCHEMA, max = 5 }: CreateDbOptions): DbHandle {
   assertSafeIdentifier(schema);
-  const pool = new Pool({ connectionString: url, max, idleTimeoutMillis: 10_000 });
+  // Idle connections are dropped early: the server closes quiet connections, and a dead one in the pool
+  // would fail the next transaction. See retryIfNeverStarted in retry.ts for the safety net.
+  const pool = new Pool({ connectionString: url, max, idleTimeoutMillis: 5_000 });
   // The role default search_path covers the pooled app connection. This covers direct
   // connections (tests, scripts) where a per-run schema is used.
   pool.on("connect", (client: PoolClient) => {
+    // A connection that the server closes must never crash the process.
+    client.on("error", () => undefined);
     client.query(`set search_path to "${schema}", pg_catalog`).catch(() => undefined);
   });
   pool.on("error", () => undefined);

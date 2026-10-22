@@ -13,7 +13,7 @@ import {
   setActiveOrganization,
 } from "@/modules/tenancy";
 import { isPermissionId, limitsSchema, type PermissionId } from "./catalog";
-import { reachableBranchIds, type AssignmentScope, type TenantContext } from "./evaluate";
+import { homeRouteFor, reachableBranchIds, type AssignmentScope, type TenantContext } from "./evaluate";
 import {
   permissionSetItems,
   permissionSets,
@@ -183,4 +183,23 @@ export async function requireStaffSession(): Promise<StaffSession> {
   const req = await resolveStaffRequest();
   if (!req) throw AppError.unauthenticated();
   return req.session;
+}
+
+/**
+ * Where a person should land right now: their organisation's first screen, a choice to make, or the
+ * "create your restaurant" step. Server Actions redirect straight there: a redirect that itself
+ * redirects (/app then /app/dashboard) leaves the address bar on the first hop after a soft navigation.
+ */
+export async function resolveLanding(session: StaffSession): Promise<string> {
+  const mine = await listMyOrganizations(session.user.id);
+  if (mine.length === 0) return "/app/new";
+  let activeId = await getActiveOrganizationId(session.sessionId, session.user.id);
+  if (activeId && !mine.some((m) => m.organizationId === activeId)) activeId = null;
+  if (!activeId && mine.length === 1 && mine[0]) {
+    activeId = mine[0].organizationId;
+    await setActiveOrganization(session.sessionId, session.user.id, activeId);
+  }
+  if (!activeId) return "/choose-restaurant";
+  const ctx = await loadTenantContext({ userId: session.user.id, orgId: activeId });
+  return ctx ? homeRouteFor(ctx) : "/choose-restaurant";
 }

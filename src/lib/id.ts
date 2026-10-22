@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { AppError } from "./errors";
 
 /**
  * UUIDv7 generated in the application (Tech_0.3.3): 48-bit millisecond timestamp,
@@ -23,4 +24,13 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_RE.test(value);
+}
+
+/**
+ * An id that arrived from outside (a form field, a query string). Anything that is not a UUID cannot name a row, so it is
+ * answered with the same "not found" as a row that does not exist, instead of reaching the database and failing there.
+ */
+export function requireUuid(value: unknown, what = "item"): string {
+  if (!isUuid(value)) throw AppError.notFound(`We could not find that ${what}.`);
+  return value;
 }

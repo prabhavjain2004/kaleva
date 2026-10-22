@@ -115,3 +115,12 @@ IDs: `Tech_2.T.S`. Related: `HLD_2.*`, `UX_2.*`. Index: [README.md](./README.md)
 
 ### Tech_2.7.2 — Test orders
 - Orders and sessions have `is_test`. A test order placed from the onboarding flow is excluded from reports, billing totals and inventory. It is how the checklist knows the flow works end to end.
+
+---
+
+## Built notes (Phase 2)
+
+- Modules: `onboarding` (steps, progress, events, checklist), `outlets` (settings, hours, add outlet), `stations`, `tables` (areas, tables, QR), `taxes`, `publicpage` (handles, page settings). Pure parts for browser code are exported from `@/modules/<name>/client`.
+- Every table that points at an outlet uses a composite foreign key `(branch_id, organization_id)` to `branches`, so a row cannot reference another restaurant's outlet even where row-level security allows the `*` outlet scope.
+- The go-live checklist has no stored flags. The menu and test-order items use probes registered by Phases 3 and 4.
+- Routes: `/app/setup`, `/app/settings/*`, `/app/tables`, `/app/tables/print`, `/app/tables/qr/[tableId]`, `/app/tables/qr-zip`, `/api/handle-check`.

@@ -1,0 +1,68 @@
+import Link from "next/link";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { Logo } from "@/components/shared/logo";
+import { BottomNav, SidebarNav } from "@/components/staff/nav-links";
+import { OutletSwitcher } from "@/components/staff/outlet-switcher";
+import { UserMenu } from "@/components/staff/user-menu";
+import { navigationFor, reachableBranchIds, resolveStaffRequest } from "@/modules/access";
+import { listBranchesInScope, readOrganization } from "@/modules/tenancy";
+import { signOutNow } from "../../../(auth)/actions";
+
+/**
+ * The staff shell (UX_1.2.1): a sidebar on tablets and laptops, a top bar and bottom navigation on
+ * phones. Navigation follows permissions: nobody sees an item that would only say they cannot use it.
+ */
+export default async function ShellLayout({ children }: { children: React.ReactNode }) {
+  const req = await resolveStaffRequest();
+  if (!req) redirect("/sign-in");
+  if (!req.ctx) redirect("/app");
+  const { ctx, session } = req;
+  const scope = { orgId: ctx.orgId, userId: ctx.userId, branchIds: reachableBranchIds(ctx) };
+  const [org, outlets] = await Promise.all([readOrganization(scope), listBranchesInScope(scope)]);
+  const nav = navigationFor(ctx);
+  const jar = await cookies();
+  const wanted = jar.get("kaleva-outlet")?.value;
+  const activeOutlet = outlets.find((o) => o.id === wanted) ?? outlets[0];
+  const showOutlets = org?.outletMode === "multi" && outlets.length > 1;
+  const orgName = org?.name ?? "Your restaurant";
+
+  return (
+    <div className="min-h-dvh md:grid md:grid-cols-[16rem_1fr]">
+      <aside className="hidden print:hidden border-r border-border bg-surface md:sticky md:top-0 md:flex md:h-dvh md:flex-col md:gap-4 md:overflow-y-auto md:p-3">
+        <Link href="/app" className="rounded-(--button-radius) px-3 pt-2">
+          <Logo />
+        </Link>
+        <div className="flex flex-col gap-2 px-3">
+          <p className="truncate text-sm font-medium" title={orgName}>
+            {orgName}
+          </p>
+          {showOutlets && activeOutlet ? <OutletSwitcher outlets={outlets} activeId={activeOutlet.id} /> : null}
+        </div>
+        <div className="flex-1">
+          <SidebarNav items={nav} />
+        </div>
+        <UserMenu name={session.user.name} email={session.user.email} canSwitch={req.organizationCount > 1} signOut={signOutNow} />
+      </aside>
+
+      <div className="flex min-w-0 flex-col">
+        <header className="print:hidden sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2 pt-safe md:hidden">
+          <div className="flex min-w-0 flex-col">
+            <span className="truncate text-base font-semibold">{orgName}</span>
+            {showOutlets && activeOutlet ? <span className="truncate text-sm text-text-muted">{activeOutlet.name}</span> : null}
+          </div>
+          <div className="w-44 shrink-0">
+            <UserMenu name={session.user.name} email={session.user.email} canSwitch={req.organizationCount > 1} signOut={signOutNow} />
+          </div>
+        </header>
+        <main id="content" className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 pb-24 md:px-8 md:pb-10">
+          {children}
+        </main>
+      </div>
+      <div className="print:hidden">
+        <BottomNav items={nav} />
+      </div>
+    </div>
+  );
+}
+

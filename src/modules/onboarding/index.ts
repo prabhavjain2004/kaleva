@@ -1,5 +1,32 @@
+export { getSetupChecklist, registerChecklistProbe, type Checklist, type ChecklistItem, type ChecklistItemId } from "./checklist";
 export {
+  completeStep,
   createOrganization,
   createOrganizationSchema,
+  funnelCounts,
+  getOnboarding,
+  profileSchema,
+  recordStepViewed,
+  saveProfile,
   type CreateOrganizationInput,
+  type OnboardingState,
+  type ProfileInput,
 } from "./service";
+export {
+  MENU_SAMENESS,
+  MENU_STARTS,
+  OUTLET_BANDS,
+  PREP_STYLES,
+  STEPS,
+  TEAM_SIZES,
+  VENUE_TYPES,
+  describeMinutesLeft,
+  minutesLeft,
+  nextStep,
+  stepDefinition,
+  suggestedCounters,
+  visibleSteps,
+  type StepDefinition,
+  type StepId,
+  type StepStatus,
+} from "./steps";

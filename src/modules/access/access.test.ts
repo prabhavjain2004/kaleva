@@ -13,7 +13,9 @@ import {
   type PermissionId,
 } from "./catalog";
 import { PERMISSION_TEMPLATES } from "./templates";
+import { isStationOnly, sessionExpired, sessionLimits } from "./context";
 import {
+  SHIPPED_ROUTES,
   branchesWith,
   can,
   canAdminOnly,
@@ -193,26 +195,69 @@ describe("can()", () => {
   });
 });
 
+const EVERYTHING = new Set([
+  "/app/dashboard",
+  "/app/orders",
+  "/app/kitchen",
+  "/app/tables",
+  "/app/menu",
+  "/app/billing",
+  "/app/reports",
+  "/app/settings",
+  "/app/team",
+  "/app/access",
+  "/app/activity",
+]);
+
 describe("home route and navigation", () => {
   it("sends a kitchen person to the kitchen and a cashier to billing", () => {
+    const home = (c: TenantContext) => homeRouteFor(c, EVERYTHING);
+    expect(home(staff([assignment({ permissions: ["tickets.view", "tickets.update"] })]))).toBe("/app/kitchen");
     expect(
-      homeRouteFor(staff([assignment({ permissions: ["tickets.view", "tickets.update"] })])),
-    ).toBe("/app/kitchen");
-    expect(
-      homeRouteFor(
-        staff([assignment({ permissions: ["billing.view", "billing.manage", "payments.record"] })]),
-      ),
+      home(staff([assignment({ permissions: ["billing.view", "billing.manage", "payments.record"] })])),
     ).toBe("/app/billing");
-    expect(
-      homeRouteFor(staff([assignment({ permissions: ["orders.view", "orders.confirm"] })])),
-    ).toBe("/app/orders");
-    expect(homeRouteFor(admin())).toBe("/app/dashboard");
+    expect(home(staff([assignment({ permissions: ["orders.view", "orders.confirm"] })]))).toBe("/app/orders");
+    expect(home(admin())).toBe("/app/dashboard");
   });
-  it("shows only items the person can use", () => {
-    const keys = (ctx: TenantContext) => navigationFor(ctx).map((n) => n.key);
+  it("falls back to the overview while a screen has not shipped", () => {
+    const kitchen = staff([assignment({ permissions: ["tickets.view", "tickets.update"] })]);
+    expect(homeRouteFor(kitchen, new Set(["/app/dashboard"]))).toBe("/app/dashboard");
+    expect(SHIPPED_ROUTES.has("/app/dashboard")).toBe(true);
+  });
+  it("shows only items the person can use, and only screens that exist", () => {
+    const keys = (ctx: TenantContext) => navigationFor(ctx, EVERYTHING).map((n) => n.key);
     expect(keys(staff([assignment({ permissions: ["tickets.view"] })]))).toEqual(["kitchen"]);
     expect(keys(staff([]))).toEqual([]);
     expect(keys(admin())).toContain("access");
     expect(keys(staff([assignment({ permissions: PERMISSION_IDS })]))).not.toContain("access");
+    expect(navigationFor(admin(), new Set(["/app/team"])).map((n) => n.key)).toEqual(["team"]);
+  });
+});
+
+describe("session policy (Tech_1.1.3)", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = Date.UTC(2026, 5, 1);
+  const session = (createdDaysAgo: number, updatedDaysAgo: number) => ({
+    createdAt: new Date(now - createdDaysAgo * DAY),
+    updatedAt: new Date(now - updatedDaysAgo * DAY),
+  });
+  const cashier = staff([assignment({ permissions: ["billing.view", "payments.record"] })]);
+  const kitchen = staff([assignment({ permissions: ["tickets.view", "tickets.update"] })]);
+
+  it("recognises kitchen and counter devices", () => {
+    expect(isStationOnly(kitchen)).toBe(true);
+    expect(isStationOnly(cashier)).toBe(false);
+    expect(isStationOnly(admin())).toBe(false);
+    expect(isStationOnly(staff([]))).toBe(false);
+  });
+  it("ends an ordinary session after a week idle or a month in total", () => {
+    expect(sessionExpired(session(5, 1), cashier, now)).toBe(false);
+    expect(sessionExpired(session(10, 8), cashier, now)).toBe(true);
+    expect(sessionExpired(session(31, 1), cashier, now)).toBe(true);
+  });
+  it("lets a kitchen device stay signed in much longer", () => {
+    expect(sessionExpired(session(60, 20), kitchen, now)).toBe(false);
+    expect(sessionExpired(session(95, 1), kitchen, now)).toBe(true);
+    expect(sessionLimits(kitchen).idleMs).toBeGreaterThan(sessionLimits(cashier).idleMs);
   });
 });

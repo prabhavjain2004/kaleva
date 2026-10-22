@@ -54,8 +54,8 @@ Agents cannot do these. Mark `[x]` when done so blocked tasks can proceed.
 | Phase | Title | Status | Exit gate |
 |---|---|---|---|
 | 0 | Foundation | Built. Human items open (0.2.2, 0.2.3) | A push to `dev` deploys, CI is green, a migration runs, and a pull request into `main` deploys to production |
-| 1 | Identity, tenancy and access | Not started | Two test tenants cannot reach each other's data. Isolation suite runs in CI |
-| 2 | Restaurant setup and onboarding | Not started | A new owner completes onboarding, gets a page address, tables and QR codes |
+| 1 | Identity, tenancy and access | Built and committed. Journeys and isolation suite green | Two test tenants cannot reach each other's data. Isolation suite runs in CI |
+| 2 | Restaurant setup and onboarding | Built and committed. Journeys, integration and isolation suites green. Exit gate met (see log) | A new owner completes onboarding, gets a page address, tables and QR codes |
 | 3 | Menu | Not started | An owner builds a full menu with extras and outlet overrides, and `priceCart` passes its test suite |
 | 4 | Public site and customer ordering | Not started | A visitor reads a menu at `/<handle>`, scans a table, and places an order that two phones can share |
 | 5 | Confirmation, kitchen and service | Not started | End-to-end test: scan, order, confirm, kitchen, ready, served, with two phones in one session |
@@ -152,19 +152,19 @@ Done when: a sample Server Action runs the full request pipeline in a test.
 Refs: `PRD_1.1`, `HLD_1.1`, `Tech_1.1`, `UX_1.1`
 Done when: a person can register, verify email, sign in, reset a password and sign out, and an unverified account cannot reach `/app`.
 - [x] 1.1.1 Add Better Auth with the Drizzle adapter and the `users`, `accounts`, `sessions`, `verifications` tables (`Tech_1.1.1`).
-- [ ] 1.1.2 Build verification and reset flows with Resend and single-use hashed tokens (`Tech_1.1.2`).
-- [ ] 1.1.3 Configure cookies, session timeouts and revocation (`Tech_1.1.3`).
-- [ ] 1.1.4 Add Origin checks for mutating Route Handlers (`Tech_1.1.4`).
-- [ ] 1.1.5 Keep staff, Super Admin and customer cookies and middleware separate (`Tech_1.1.5`).
+- [x] 1.1.2 Build verification and reset flows with Resend and single-use hashed tokens (`Tech_1.1.2`). Verification and reset emails go through the EmailProvider (Resend adapter unverified without a key, local file stand-in verified).
+- [x] 1.1.3 Configure cookies, session timeouts and revocation (`Tech_1.1.3`).
+- [x] 1.1.4 Add Origin checks for mutating Route Handlers (`Tech_1.1.4`).
+- [x] 1.1.5 Keep staff, Super Admin and customer cookies and middleware separate (`Tech_1.1.5`).
 - [x] 1.1.6 Record the organisation-plugin decision as a short ADR (`Tech_1.1.6`).
-- [ ] 1.1.7 Build the sign-in, sign-up, check-email, forgot and reset screens (`UX_1.1`).
+- [x] 1.1.7 Build the sign-in, sign-up, check-email, forgot and reset screens (`UX_1.1`).
 
 ### 1.2 Organisations, outlets and memberships
 Refs: `PRD_1.2`, `HLD_1.2`, `Tech_1.2`
 Done when: a user can belong to two organisations and switch between them with revalidation.
 - [x] 1.2.1 Create `organizations`, `branches` and `organization_memberships` with the single-owner index (`Tech_1.2.1`).
 - [x] 1.2.2 Store and revalidate the active organisation on the session (`Tech_1.2.2`).
-- [ ] 1.2.3 Build the organisation chooser and switch action (`UX_1.1.1`, `UX_1.2.3`).
+- [x] 1.2.3 Build the organisation chooser and switch action (`UX_1.1.1`, `UX_1.2.3`).
 
 ### 1.3 Tenant isolation enforcement
 Refs: `PRD_1.3`, `HLD_1.3`, `Tech_1.3`
@@ -172,7 +172,7 @@ Done when: the isolation suite passes in CI and a test proves every tenant table
 - [x] 1.3.1 Implement `requireTenantContext()` (`Tech_1.3.1`).
 - [x] 1.3.2 Implement `db.forTenant(ctx, fn)` that sets `app.org_id` and `app.branch_ids` inside a transaction (`Tech_1.3.2`).
 - [x] 1.3.3 Add RLS policies and a migration template, and a test that inspects the catalog (`Tech_1.3.3`).
-- [ ] 1.3.4 Add outlet-level policies (`Tech_1.3.4`).
+- [x] 1.3.4 Add outlet-level policies (`Tech_1.3.4`). Policy helper and a probe-table test in tests/isolation/branch-scope.test.ts; real outlet-owned tables arrive in Phase 2 onwards.
 - [x] 1.3.5 Build the isolation test suite with its endpoint registry and the "missing entry fails" check (`Tech_1.3.5`).
 - [x] 1.3.6 Add the public-reader pattern for public and customer paths (`Tech_1.3.6`).
 
@@ -185,7 +185,7 @@ Done when: an Admin can build an access level, assign it, and a change takes eff
 - [x] 1.4.4 Add starter templates copied at organisation creation (`Tech_1.4.4`).
 - [x] 1.4.5 Enforce the guardrails: last Admin, self-escalation, set in use, cross-organisation ids (`Tech_1.4.5`, `PRD_1.4.8`).
 - [x] 1.4.6 Implement `homeRouteFor(ctx)` (`Tech_1.4.6`).
-- [ ] 1.4.7 Build the access-level list and editor with `PermissionMatrix` and the live summary (`UX_1.4`).
+- [x] 1.4.7 Build the access-level list and editor with `PermissionMatrix` and the live summary (`UX_1.4`).
 
 ### 1.5 Staff invitations and management
 Refs: `PRD_1.5`, `HLD_1.5`, `Tech_1.5`, `UX_1.5`
@@ -193,8 +193,8 @@ Done when: an invited person accepts once, and a used or expired link fails.
 - [x] 1.5.1 Create `invitations` and the accept flow (`Tech_1.5.1`).
 - [x] 1.5.2 Implement deactivation with immediate effect (`Tech_1.5.2`).
 - [x] 1.5.3 Build the invitation email (`Tech_1.5.3`).
-- [ ] 1.5.4 Build the team list, invite dialog and accept page (`UX_1.5`).
-- [ ] 1.5.5 Build the application shell, navigation from permissions and the "no access" state (`UX_1.2`, `UX_1.3`).
+- [x] 1.5.4 Build the team list, invite dialog and accept page (`UX_1.5`). Team list, invite dialog and accept page done. The Kitchen counters field arrives with task 2.5.3 (braindump A22).
+- [x] 1.5.5 Build the application shell, navigation from permissions and the "no access" state (`UX_1.2`, `UX_1.3`).
 
 ### 1.6 Platform Super Admin and audited access
 Refs: `PRD_1.6`, `HLD_1.6`, `Tech_1.6`, `UX_1.6`
@@ -202,7 +202,7 @@ Done when: a Super Admin can read a tenant only through a live, reasoned, logged
 - [x] 1.6.1 Create `platform_admins` and the separate `/platform/login` with TOTP (`Tech_1.6.1`).
 - [x] 1.6.2 Create `support_access_grants` and the owner notification email (`Tech_1.6.2`).
 - [x] 1.6.3 Add the platform data path with the `kaleva_platform` role and audited functions (`Tech_1.6.3`).
-- [ ] 1.6.4 Build the platform sign-in and the access-reason dialog (`UX_1.6`).
+- [x] 1.6.4 Build the platform sign-in and the access-reason dialog (`UX_1.6`).
 
 ### 1.7 Audit logging
 Refs: `PRD_1.7`, `HLD_1.7`, `Tech_1.7`, `UX_1.7`
@@ -210,14 +210,14 @@ Done when: sensitive actions write rows that the runtime role cannot change or d
 - [x] 1.7.1 Create `audit_logs` (`Tech_1.7.1`).
 - [x] 1.7.2 Revoke `UPDATE` and `DELETE` for the runtime role and test it (`Tech_1.7.2`).
 - [x] 1.7.3 Add the `audit()` helper and the catalogue of audited actions (`Tech_1.7.3`).
-- [ ] 1.7.4 Build the audit list view (`UX_1.7`).
+- [x] 1.7.4 Build the audit list view (`UX_1.7`).
 
 ### 1.8 Rate limiting and security baseline
 Refs: `PRD_1.8`, `HLD_1.8`, `Tech_1.8`
 Done when: repeated sign-in attempts are limited and security headers are present on every response.
-- [ ] 1.8.1 Add Upstash rate limiting to sign-in, reset, invitations and sensitive actions (`Tech_1.8.1`).
-- [ ] 1.8.2 Add security headers and a camera policy limited to the scan page (`Tech_1.8.2`).
-- [ ] 1.8.3 Confirm Zod validation at every boundary and no unsafe HTML for user content (`Tech_1.8.3`).
+- [x] 1.8.1 Add Upstash rate limiting to sign-in, reset, invitations and sensitive actions (`Tech_1.8.1`). RateLimiter interface with an in-memory limiter and an Upstash adapter (unverified without keys, H.4). Applied to sign-in, sign-up, reset, resend, invitations, platform sign-in and sensitive actions.
+- [x] 1.8.2 Add security headers and a camera policy limited to the scan page (`Tech_1.8.2`).
+- [x] 1.8.3 Confirm Zod validation at every boundary and no unsafe HTML for user content (`Tech_1.8.3`).
 
 **Phase 1 exit gate:** two seeded tenants cannot read or change each other's data through any endpoint or SQL path. The isolation suite runs in CI and blocks merges.
 
@@ -230,61 +230,61 @@ Done when: repeated sign-in attempts are limited and security headers are presen
 ### 2.1 Onboarding wizard and profile
 Refs: `PRD_2.1`, `HLD_2.1`, `Tech_2.1`, `UX_2.1`, [onboarding-ux.md](./onboarding-ux.md)
 Done when: a new owner can finish onboarding on a phone and resume after closing the tab.
-- [ ] 2.1.1 Create `onboarding_progress` and profile columns, with autosave actions (`Tech_2.1.1`).
-- [ ] 2.1.2 Add `outlet_mode` and the single and multi interface switch (`Tech_2.1.2`).
-- [ ] 2.1.3 Record funnel events (`Tech_2.1.3`).
-- [ ] 2.1.4 Build the organisation creation transaction with defaults (`Tech_2.1.4`).
-- [ ] 2.1.5 Build the wizard screens, stepper, question cards and skip behaviour (`UX_2.1.1`, `UX_2.1.2`).
+- [x] 2.1.1 Create `onboarding_progress` and profile columns, with autosave actions (`Tech_2.1.1`). Done. `onboarding_progress`, profile columns and `saveProfile`/`completeStep` (row lock, autosave per step).
+- [x] 2.1.2 Add `outlet_mode` and the single and multi interface switch (`Tech_2.1.2`). Done. `outlet_mode` follows the outlet answer and switches to multi when a second outlet is added. The switcher shows only in multi mode.
+- [x] 2.1.3 Record funnel events (`Tech_2.1.3`). Done. `onboarding_events` records one `viewed` per step plus `completed`/`skipped`; `funnelCounts` feeds the platform console later.
+- [x] 2.1.4 Build the organisation creation transaction with defaults (`Tech_2.1.4`). Done. `createOrganization` also creates outlet settings, the default counter, a service-charge row, an empty public page and the progress row.
+- [x] 2.1.5 Build the wizard screens, stepper, question cards and skip behaviour (`UX_2.1.1`, `UX_2.1.2`). Done. `/app/setup` with stepper (side list, compact bar on phones), answer cards, skip, Need help and resume. Menu and test-order steps join in Phases 3 and 4 (A31). Playwright journey passes on desktop and phone.
 
 ### 2.2 Outlet settings
 Refs: `PRD_2.2`, `HLD_2.2`, `Tech_2.2`, `UX_2.2`
 Done when: an Admin can change both switches, others cannot, and every change is audited.
-- [ ] 2.2.1 Create `branch_settings` with the confirmation and tax columns (`Tech_2.2.1`).
-- [ ] 2.2.2 Create `branch_hours` and the open-or-closed computation (`Tech_2.2.2`).
-- [ ] 2.2.3 Store the setting snapshot on orders later; add the helper now (`Tech_2.2.3`).
-- [ ] 2.2.4 Implement "Add another outlet" with copy (`Tech_2.2.4`).
-- [ ] 2.2.5 Build the Ordering and Billing and tax settings sections with the warning dialogs (`UX_2.2.2`, `UX_2.2.3`).
-- [ ] 2.2.6 Build the hours editor (`UX_2.2.4`).
+- [x] 2.2.1 Create `branch_settings` with the confirmation and tax columns (`Tech_2.2.1`). Done. Admin-only ordering and tax-mode saves, audited with old and new value.
+- [x] 2.2.2 Create `branch_hours` and the open-or-closed computation (`Tech_2.2.2`). Done. Intervals per weekday, past-midnight closes, circular overlap check, unit tested.
+- [x] 2.2.3 Store the setting snapshot on orders later; add the helper now (`Tech_2.2.3`). Done. `snapshotOrderSettings(tx, branchId)`; orders store it from Phase 4/5 (task 5.1.3).
+- [x] 2.2.4 Implement "Add another outlet" with copy (`Tech_2.2.4`). Done. `addOutlet` copies settings, hours, counters and service charge, and switches to multi mode.
+- [x] 2.2.5 Build the Ordering and Billing and tax settings sections with the warning dialogs (`UX_2.2.2`, `UX_2.2.3`). Done. Ordering section with the waiting-orders dialog, Billing and tax section with the include/exclude warning.
+- [x] 2.2.6 Build the hours editor (`UX_2.2.4`). Done. Hours editor with split shifts, copy to all days and 'next day' wording.
 
 ### 2.3 Restaurant public identity
 Refs: `PRD_2.3`, `HLD_2.3`, `Tech_2.3`, `UX_2.3`
 Done when: an owner can claim a handle, change it, and the old one redirects.
-- [ ] 2.3.1 Create `handles` with the uniqueness and redirect fields (`Tech_2.3.1`).
-- [ ] 2.3.2 Build the availability check endpoint with suggestions (`Tech_2.3.2`).
-- [ ] 2.3.3 Create `public_page_settings` with contrast validation (`Tech_2.3.3`).
-- [ ] 2.3.4 Add `RESERVED_HANDLES` and the test that compares it with `src/app` (`Tech_2.3.4`).
-- [ ] 2.3.5 Build the page address picker and public page editor with preview (`UX_2.3`).
+- [x] 2.3.1 Create `handles` with the uniqueness and redirect fields (`Tech_2.3.1`). Done. Handles with case-insensitive uniqueness, retired rows redirect, outlet handles.
+- [x] 2.3.2 Build the availability check endpoint with suggestions (`Tech_2.3.2`). Done. `/api/handle-check` (signed in, rate limited) with suggestions.
+- [x] 2.3.3 Create `public_page_settings` with contrast validation (`Tech_2.3.3`). Done. Public page settings with server-side contrast validation and https-only links.
+- [x] 2.3.4 Add `RESERVED_HANDLES` and the test that compares it with `src/app` (`Tech_2.3.4`). Done. `RESERVED_HANDLES` and the test comparing it with `src/app`.
+- [x] 2.3.5 Build the page address picker and public page editor with preview (`UX_2.3`). Done. Address picker with live check and the public page editor with a phone preview (logo and cover upload arrive with Vercel Blob in Phase 3).
 
 ### 2.4 Tables, areas and QR credentials
 Refs: `PRD_2.4`, `HLD_2.4`, `Tech_2.4`, `UX_2.4`
 Done when: an Admin can create tables in bulk, print QR codes and replace one.
-- [ ] 2.4.1 Create `areas` and `tables` (`Tech_2.4.1`).
-- [ ] 2.4.2 Create `qr_credentials` with hashed lookup and encrypted copy (`Tech_2.4.2`).
-- [ ] 2.4.3 Render QR codes and the print sheet (`Tech_2.4.3`, `Tech_2.4.4`).
-- [ ] 2.4.4 Add bulk creation and revoke or rotate (`Tech_2.4.5`, `Tech_2.4.6`).
-- [ ] 2.4.5 Build the tables screen and QR actions (`UX_2.4`).
+- [x] 2.4.1 Create `areas` and `tables` (`Tech_2.4.1`). Done. Areas and tables; label unique per outlet.
+- [x] 2.4.2 Create `qr_credentials` with hashed lookup and encrypted copy (`Tech_2.4.2`). Done. Token hash plus AES-256-GCM copy; one live code per table.
+- [x] 2.4.3 Render QR codes and the print sheet (`Tech_2.4.3`, `Tech_2.4.4`). Done. SVG/PNG rendering, A4 print sheet, single download and zip of all.
+- [x] 2.4.4 Add bulk creation and revoke or rotate (`Tech_2.4.5`, `Tech_2.4.6`). Done. Bulk create is all-or-nothing; rotate keeps the old row with `revoked_at` and `replaced_by`; switch off.
+- [x] 2.4.5 Build the tables screen and QR actions (`UX_2.4`). Done. Tables screen with areas, Add one or many, QR dialog, disabled tables greyed.
 
 ### 2.5 Preparation stations
 Refs: `PRD_2.5`, `HLD_2.5`, `Tech_2.5`, `UX_2.5`
 Done when: a single-counter outlet shows no station screens and a multi-counter outlet can manage them.
-- [ ] 2.5.1 Create `stations` with keys and a default (`Tech_2.5.1`).
-- [ ] 2.5.2 Create the station scope join used by assignments (`Tech_2.5.2`).
-- [ ] 2.5.3 Build the kitchen counters screen (`UX_2.5`).
+- [x] 2.5.1 Create `stations` with keys and a default (`Tech_2.5.1`). Done. Stations with keys and one default per outlet.
+- [x] 2.5.2 Create the station scope join used by assignments (`Tech_2.5.2`). Done. `staff_assignment_stations` foreign key to stations.
+- [x] 2.5.3 Build the kitchen counters screen (`UX_2.5`). Done. Kitchen counters screen, shown only when there are several counters.
 
 ### 2.6 Taxes and service charge
 Refs: `PRD_2.6`, `HLD_2.6`, `Tech_2.6`, `UX_2.6`
 Done when: tax rates have effective dates and GSTIN is validated.
-- [ ] 2.6.1 Create `tax_rates` (`Tech_2.6.1`).
-- [ ] 2.6.2 Store and validate GSTIN and legal name (`Tech_2.6.2`).
-- [ ] 2.6.3 Create `service_charge_settings` (`Tech_2.6.3`).
-- [ ] 2.6.4 Build the taxes screen (`UX_2.6`).
+- [x] 2.6.1 Create `tax_rates` (`Tech_2.6.1`). Done. Effective-dated rates; a change is a new row.
+- [x] 2.6.2 Store and validate GSTIN and legal name (`Tech_2.6.2`). Done. GSTIN with check digit, legal name; the decision is recorded.
+- [x] 2.6.3 Create `service_charge_settings` (`Tech_2.6.3`). Done. Per-outlet service charge, off by default. Tax treatment is unreviewed until the accountant confirms.
+- [x] 2.6.4 Build the taxes screen (`UX_2.6`). Done. Billing and tax screen with rates, GSTIN and service charge.
 
 ### 2.7 Go-live checklist
 Refs: `PRD_2.7`, `HLD_2.7`, `Tech_2.7`, `UX_2.7`
 Done when: the checklist reflects real data and flips to "ready" when the last item is done.
-- [ ] 2.7.1 Compute the checklist from data (`Tech_2.7.1`).
-- [ ] 2.7.2 Add `is_test` to orders and sessions with report exclusion (`Tech_2.7.2`).
-- [ ] 2.7.3 Build `SetupChecklist` and the ready card (`UX_2.7`).
+- [x] 2.7.1 Compute the checklist from data (`Tech_2.7.1`). Done. `getSetupChecklist` computed from data; menu and test order register probes in Phases 3 and 4.
+- [x] 2.7.2 Add `is_test` to orders and sessions with report exclusion (`Tech_2.7.2`). Done for now. `isTestColumn()` and `excludeTestRows()` in `src/lib/db/test-flag.ts`; the columns are added when the orders and sessions tables are created (4.6.1, Phase 5).
+- [x] 2.7.3 Build `SetupChecklist` and the ready card (`UX_2.7`). Done. `SetupChecklist` ('Setup 6 of 8', Needed marks) and the ready card with Copy link.
 
 **Phase 2 exit gate:** a brand-new owner registers, sets an outlet and tables, claims a handle, prints QR codes and reaches a checklist that is complete except the menu and test order.
 
@@ -716,3 +716,75 @@ Agents add one line per finished task: date, task id, what changed, commit id.
 |---|---|---|---|
 | 2026-10-22 | Docs | PRD, tech approach, HLD, UI/UX, glossary, progress and braindump written | not committed |
 | 2026-10-22 | 0.1 to 0.7 | Project scaffold, Neon roles and per-test schemas, CI workflow, health checks, design system and /dev/ui, idempotency, outbox, money, time, pagination, request pipeline. Doc correction: four colour values in `UX_0.6.2` and `UX_0.6.5` changed so contrast reaches 4.5:1 (braindump A8). Human items left open: 0.2.2, 0.2.3 | see git log |
+| 2026-10-22 | 1 (all tasks) | Identity, tenancy, row-level security, access model, invitations, audit, platform realm, headers, rate limits. Backend committed as a2ae80e. The screens, proxy, security headers, Playwright journeys (staff, platform, two restaurants, phone shell) and the web-design-guidelines fixes are **not committed yet**. Last runs: unit and integration green; isolation had one registry-test fix that was not re-run; Playwright journeys green before the last edits | uncommitted |
+| 2026-10-22 | 2 (all tasks) | Onboarding wizard, outlet settings and hours, page address, public page editor, tables and QR codes with print sheet, kitchen counters, taxes and service charge, setup checklist. Composite outlet foreign keys so no row can point at another restaurant's outlet. 108 integration, 148 isolation and 143 unit tests, plus the Phase 2 Playwright journeys (desktop and phone, axe clean) | committed on dev |
+
+---
+
+# Resume notes (written when the run was paused by the owner, 2026-10-22)
+
+Read this first when continuing. The run was stopped on purpose. Nothing was pushed. Nothing touched `main`.
+
+## What is committed on `dev`
+
+1. `9b26043` Phase 0 (foundation, Neon test schemas, design system, request pipeline).
+2. `a2ae80e` Phase 1 backend (identity, tenancy, RLS, access, invitations, audit, platform realm, isolation suite).
+
+## What exists in the working tree but is not committed
+
+Phase 1 (finished, needs a green full run, then commit and the phase reviews):
+- Screens: `src/app/(auth)`, `src/app/(staff)/app`, `src/app/platform`, `src/components/{auth,staff,platform,shared}`.
+- `src/proxy.ts` and `src/lib/security/headers.ts` (CSP profiles, camera policy), `src/lib/http/{action,request}.ts`, `src/lib/ratelimit.ts`, `src/lib/email`.
+- Playwright journeys in `tests/e2e` (`phase1-staff`, `phase1-platform`, `phase1-restaurants`, `phone-shell`) and the runner `scripts/e2e.ts`.
+- Web-design-guidelines fixes (skip link, theme-color, focus-first-error, unsaved-changes warning, touch-action, overscroll, card titles are h2).
+- Docs: ADR 0001, `docs/deployment.md`, braindump decisions A13 to A25.
+
+Phase 2 (started, paused, nothing tested):
+- Schemas: `tenancy/schema.ts` (organization profile columns, `branch_settings`, `branch_hours`), `stations`, `tables`, `taxes`, `publicpage`, `onboarding/schema.ts`, and the station foreign key in `access/schema.ts`.
+- Migration `drizzle/0002_slimy_silverclaw.sql` was generated **before** `onboarding/schema.ts` existed. Delete it (and its snapshot and journal entry) and run `pnpm db:generate` again so it includes the onboarding tables.
+- Services written and typechecked: `stations`, `taxes` (GSTIN with check digit, effective-dated rates), `publicpage` (handles, availability, page settings), `tables` (areas, bulk create, QR rotate, QR rendering), `outlets` (ordering settings, tax mode, details, hours, add outlet), `tenancy/outlet-config.ts` and `tenancy/hours.ts`.
+- Not written: `onboarding/steps.ts` was only partly saved when the run stopped (check it exists and is complete), the onboarding service (progress, profile, checklist), the update of `createOrganization` to create outlet settings, a default counter, a service-charge row and the public-page row, all Phase 2 screens and Server Actions, the print sheet and QR downloads, the availability HTTP endpoint, `is_test` columns (they belong with the orders tables in Phases 4 and 5), and every Phase 2 test except the unit tests that were written for GSTIN, hours, handles and rates.
+
+## First steps when resuming
+
+1. `pnpm typecheck && pnpm lint`.
+2. Delete the stale migration 0002 files, run `pnpm db:generate`, then `pnpm db:verify`.
+3. Run `pnpm test:all` and fix what fails. Do not edit `src` while a run is in progress: a mid-run edit once broke a whole run.
+4. `pnpm build`, then `pnpm e2e` (about 10 minutes).
+5. Commit Phase 1 on its own, then run code-review, simplify and security-review for Phase 1 and fix findings.
+6. Add the new operations to `tests/isolation/registry.ts` (every `defineService` and every Server Action must have an entry) and the new tables to the isolation tests.
+7. Continue Phase 2 at task 2.1.
+
+## Things learned that save time
+
+- On this Windows machine call pnpm through `C:\Users\aadim\pn.sh` from Git Bash.
+- `String.replace(a, b)` treats `$'` and `$&` in `b` as special patterns and silently corrupted a file once. Use `split(a).join(b)` or the Edit tool for any text containing `$`.
+- Node resolves `/tmp/...` to `C:\tmp`, while Git Bash maps it to the user temp folder. Use `process.env.TEMP` when a node script reads a file written from bash.
+- Heredocs in the Bash tool break on some apostrophes. Use the Write tool for files.
+- Drizzle wraps database errors ("Failed query: ..."). Tests use `expectRejection` from `tests/support/assertions.ts`, which reads the underlying message.
+- A script error can print the failing SQL, which once exposed a freshly generated database password. Scripts now print only a short message. Both role passwords were rotated afterwards.
+- A server action that redirects to a page that itself redirects leaves the address bar on the first hop. Actions redirect straight to the final route (`resolveLanding`).
+- Neon closes idle connections. See braindump A20.
+
+## Open items that need a human (still `[!]`)
+
+0.2.2 GitHub branch rules, 0.2.3 Vercel project, accounts and keys for Sentry, Resend, Upstash, Ably, Inngest and Vercel Blob (H.4), a Neon API key for CI branches, the domain (H.5) and the accountant review (H.6). The app runs without all of them.
+
+
+---
+
+# Resume notes after Phase 2 (2026-10-22)
+
+Phases 0, 1 and 2 are built and committed on `dev`. Nothing was pushed. The owner asked to stop after Phase 2.
+
+Start Phase 3 at task 3.1.1. Things to carry forward:
+
+- `registerChecklistProbe("menu", fn)` in `src/modules/onboarding` must be called by Phase 3 (a published item exists), and `"test"` by Phase 4 (a test order completed). The checklist items show 'Coming soon' until then.
+- Orders and table sessions need `isTestColumn()` and every report, billing total and stock query needs `excludeTestRows()` (`src/lib/db/test-flag.ts`).
+- Orders must store `snapshotOrderSettings()` at creation (task 5.1.3).
+- `registerWaitingOrdersCounter()` in `src/modules/outlets` must be called by Phase 5 so the 'turn off confirmation' dialog shows the real number.
+- Menu items point at a station key (`stations`), and the menu builder needs the counter picker (UX_2.5.1).
+- Public pages (Phase 4) must render social links with `rel="noopener noreferrer"` and read only the validated theme from `publicpage`.
+- QR scans (`/t/<token>`) look up by `qr_credentials.token_hash`; Phase 4 adds the dedicated lookup policy (A30).
+- Client components may import only `@/modules/<name>/client` or `catalog` from a module (pure data). The lint rule enforces it.
+- Server Actions must live in a file named `actions.ts` and routes in `route.ts` so the isolation suite loads them; every new operation needs an entry in `tests/isolation/registry.ts`.

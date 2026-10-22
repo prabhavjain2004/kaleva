@@ -15,6 +15,13 @@
       "when": 1792616761006,
       "tag": "0001_nasty_lord_tyger",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792661681969,
+      "tag": "0002_big_peter_quill",
+      "breakpoints": true
     }
   ]
 }

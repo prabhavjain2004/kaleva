@@ -143,3 +143,82 @@ Choices made during the autonomous build, with the reason. Each is easy to rever
 | A10 | 0 | Veg, non-veg and egg marks use a square outline with a circle (veg, egg) or triangle (non-veg), coloured by status tokens. | Unreviewed: confirm the current official marks and colours before release (see Risks). |
 | A11 | 0 | Sentry is wired but only starts when `SENTRY_DSN` is set. Source-map upload is not configured. | No account yet. Needs a human (H.4). Unverified without a DSN. |
 | A12 | 0 | The CI workflow uses a temporary Neon branch only when `NEON_API_KEY` exists. Otherwise it uses per-run schemas. The branch steps are untested. | No API key available (H-list). |
+| A13 | 1 | Email verification links are signed tokens issued by Better Auth, not database rows. Using one twice changes nothing and cannot sign anyone in. Password reset tokens are single-use rows whose identifiers are stored hashed (`verification.storeIdentifier: hashed`). | That is how the library works. `Tech_1.1.2` asked for single-use hashed tokens; replay of a verification link is harmless because the address is already verified. |
+| A14 | 1 | The Content-Security-Policy has two profiles. Pages behind sign-in, the platform console, the auth screens and the API use a per-request nonce with `strict-dynamic`. The landing page and restaurant pages use a policy without a nonce (`'self' 'unsafe-inline'` for scripts) so they can stay static and cached. Framing, base, forms and objects are locked down identically in both. The theme script is an external file (`/theme-init.js`) so no inline script of our own is needed. | A nonce forces dynamic rendering of every page it covers, which would make the public pages slow and uncacheable (`Tech_4.1.3`, `UX_4.2.5`). |
+| A15 | 1 | Better Auth's HTTP handler is mounted at `/api/auth/*` but answers only the two email links (`GET verify-email`, `GET reset-password/:token`). Everything else returns 404. Sign-in, sign-up and reset requests go through our own Server Actions. | Our actions add rate limits, the no-enumeration rule and the single wrong-credentials message. The raw endpoints would bypass them. |
+| A16 | 1 | The platform data path is the NOLOGIN role `kaleva_platform`. The runtime role may `SET LOCAL ROLE` to it (membership with `INHERIT FALSE, SET TRUE`) but does not inherit its privileges. It has SELECT on tenant tables only through policies scoped to the granted organisation, and full access to the platform-only tables (`platform_admins`, `platform_sessions`), which the runtime role cannot touch at all. | Gives a separate database role (`Tech_1.6.3`) without a second connection pool or password. Residual risk: code running as `kaleva_app` that is able to run arbitrary SQL could switch roles. |
+| A17 | 1 | An invitation is looked up by the hash of its emailed token through a dedicated row-level security policy (`app.invite_token_hash`). Once found and validated, the transaction is narrowed to that organisation (`adoptOrganization`) to create the membership. | The accept page has no organisation or session yet. The token is the only authority, so the policy admits exactly one row. |
+| A18 | 1 | The active outlet is stored in an `httpOnly` cookie (`kaleva-outlet`). It carries no authority: it is matched against the person's reachable outlets on every use. | `Tech_1.2.2` stores the active organisation on the session; the outlet is a convenience choice and does not need a table. |
+| A19 | 1 | Navigation and the home screen point only at screens that exist (`SHIPPED_ROUTES` in `src/modules/access/evaluate.ts`). Each phase adds its routes there. | Nobody should be sent to a page that has not been built, and `UX_1.2.2` says nobody sees an item that leads nowhere useful. |
+| A20 | 1 | Neon closes quiet connections. Idle pool connections are dropped after 5 seconds, a client error never crashes the process, and a transaction is retried when the connection was already dead before it began (`retryIfNeverStarted`). A failure after the transaction started is never retried. | Seen during end-to-end runs ("Connection terminated unexpectedly" on `begin`). |
+| A21 | 1 | `drizzle-kit` qualifies foreign key targets with `"public".`. The migration runner removes that qualifier when it applies a file (the stored hash covers the committed file). | The application schema is named (`kaleva`, or a per-run test schema), so references must resolve through the search path. |
+| A22 | 1 | The invite dialog's "Kitchen counters" field is not shown yet. The data model accepts counter ids; the stations table arrives in Phase 2 (task 2.5), which adds the field and the foreign key. | `UX_1.5.2` shows the field only when a level has ticket permissions, and counters do not exist yet. |
+| A23 | 1 | Starter templates: Branch Manager does not include `staff.manage` (it can see the team). `staff.manage` is sensitive, and it never lets someone give more access than they hold. Admins can add it to a copy. | Safer default. Easy to change in `src/modules/access/templates.ts`. |
+| A24 | 1 | Passwords: 10 characters minimum for restaurant staff (Better Auth scrypt), 12 for Super Admins (own scrypt). A Super Admin is created by an operator script, there is no sign-up. | `PRD_1.1.1` does not set a length. These are common baselines. |
+| A25 | 1 | End-to-end runs (`pnpm e2e`) give the app its own per-run schema on Neon, use the direct (unpooled) connection so the schema is pinned per connection, create a Super Admin for the run, and read emails from a temporary folder. | Keeps the shared database clean and lets the journeys read verification links without an email account. |
+
+---
+
+## Status snapshot (run paused by the owner, 2026-10-22)
+
+The full resume notes are at the end of [progress.md](./progress.md). In short:
+
+- **Committed on `dev` (not pushed):** Phase 0 (`9b26043`) and the Phase 1 backend (`a2ae80e`).
+- **Built, tested, not committed:** the Phase 1 screens, proxy and security headers, rate limits, email stand-in, Playwright journeys and the design-guidelines fixes.
+- **Started, not tested:** Phase 2 schemas and services (stations, tables and QR, taxes, public page, outlets, onboarding steps). No screens yet.
+- **Not started:** Phases 3 to 9 and the final real-server verification.
+
+### More autonomous decisions (Phase 1 hardening and Phase 2 start)
+
+| # | Phase | Decision | Reason |
+|---|---|---|---|
+| A26 | 2 | Choosing or changing the restaurant handle needs an Admin or someone with `settings.manage`, not only the Owner. | `PRD_2.3.3` says "Admins, or staff whose set includes settings management". Easy to tighten. |
+| A27 | 2 | Opening hours are intervals per weekday. An interval whose close is not after its open runs into the next day. An outlet with no hours counts as always open. Overlaps are checked on a circular week. | Matches `UX_2.2.4` ("closes 1:00 am next day") and lets a Sunday night run into Monday. |
+| A28 | 2 | The count of orders waiting for confirmation is a registered function (`registerWaitingOrdersCounter`) that answers zero until Phase 5 registers the real one. | The Admin warning dialog needs the number, but orders do not exist yet. |
+| A29 | 2 | GST slabs offered to a registered restaurant are 5, 12 and 18 percent, created only if the restaurant has no rates yet. The service charge is off by default. | Unreviewed proposals until the accountant confirms (`HLD_2.6.2`). |
+| A30 | 2 | QR tokens are 16 random bytes in base64url. The stored copy is AES-256-GCM encrypted with a key derived from `DATA_ENCRYPTION_KEY`. Lookup will be by SHA-256 hash with a dedicated policy added in Phase 4. | `Tech_2.4.2`. |
+| A31 | 2 | The wizard will list only steps whose screens exist. Menu and the guided test order join in Phases 3 and 4. The go-live checklist shows them as not done. | Matches the Phase 2 exit gate ("complete except the menu and test order"). |
+| A32 | 1 | The branch-scope policy uses a `CASE` so the uuid cast is never evaluated when the setting is the `*` wildcard. | A probe-table test showed Postgres does not guarantee short-circuit evaluation of `OR`. |
+
+### Risks and notes found while building
+
+- **Shared database and test runs:** editing source files while a long test run is going can break that run. Do not edit `src` during `pnpm test:all` or `pnpm e2e`.
+- **Run time:** the integration suite takes about 6 minutes and the Playwright journeys about 10, mostly round trips to Neon. A same-region deployment will be faster.
+- **Password exposure incident:** a script error once printed the failing SQL, including a newly generated role password, into the session log. It was a development database role password only. Both role passwords were rotated and scripts now print only a short error.
+- **Better Auth versions:** the library is much newer than the documentation pages that were available. The core schema was read from the installed package. Re-check its behaviour when upgrading.
+- **Neon connections:** see A20. The pooled host does not keep session settings, so the app pins the search path inside every transaction and relies on the role default for Better Auth's own queries.
+- **Things marked unreviewed or unverified without an account or key:** Sentry, the Resend and Upstash adapters, the CI branch-per-run step, the veg and non-veg marks, and all tax defaults.
+
+### Ideas parking lot (added)
+
+- A small "who changed this" panel on every settings screen that reads the audit log for that entity.
+- Let a restaurant import its tables from a spreadsheet in the wizard.
+- Show the QR print sheet preview inside the wizard with the restaurant's own accent colour.
+
+
+## Phase 2 decisions (autonomous)
+
+| # | Phase | Decision | Reason |
+|---|---|---|---|
+| A33 | 2 | Any Admin can run onboarding, not only the Owner. | Open question in onboarding-ux.md section 7. Admins hold every permission anyway. Easy to tighten. |
+| A34 | 2 | 'Need help?' opens a dialog that points to another Admin or the NexGen FC email. No support channel is built. | The help channel is undecided. Replace the dialog text when it is. |
+| A35 | 2 | Outlet and station foreign keys are composite `(branch_id, organization_id)`. Services also refuse an outlet id they cannot see. | Row-level security with the `*` scope does not check that an outlet belongs to the restaurant; the database now does, as a second layer. |
+| A36 | 2 | An id that is not a UUID answers 'not found' before reaching the database. | Stops a malformed form field becoming a database error. |
+| A37 | 2 | Table, area and counter pages act on the outlet in the `kaleva-outlet` cookie, which is checked against reachable outlets on every request. | Same convenience-only rule as the outlet switcher (A20 family). |
+| A38 | 2 | The wizard asks for one area name and a table count. More areas and exact table names are managed on the Tables screen. | Keeps the step to one decision per screen on a phone. |
+| A39 | 2 | The 'is the menu the same at every outlet' answer is stored but not used until Phase 3. | The menu does not exist yet. |
+| A40 | 2 | `0002` migration was edited by hand to create the `branches (id, organization_id)` unique constraint before the foreign keys that use it. | drizzle-kit emitted it after them, which fails on a real database. The schema check still passes. |
+
+### Risks and notes
+
+- The tax defaults (GST slabs, service charge off, per-line rounding) remain unreviewed until a chartered accountant confirms them (H.6).
+- Logo and cover image upload on the public page waits for Vercel Blob (Phase 3, H.4).
+- The QR print layout (two cards across on A4) was checked in the browser, not on paper. A real printer test is still worth doing once a domain is chosen.
+
+### Follow-ups found by the Phase 1 and 2 code review (not fixed yet)
+
+- Creating a restaurant twice with a double-click makes two restaurants; add an idempotency key to `createRestaurantAction`.
+- Kitchen-only staff land on an empty Overview because their screens (Phase 5) do not exist yet; revisit when `/app/kitchen` ships.
+- `checkHandleAvailability` checks suggestions one after another; batch them into one query.
+- `getOnboarding` writes the progress row on first read; move that to organisation creation for old restaurants via a backfill.
+- The `kaleva-outlet` cookie has no `secure` flag; set it from `APP_URL` like the platform cookies.

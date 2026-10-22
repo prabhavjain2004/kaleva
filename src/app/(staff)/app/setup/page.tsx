@@ -1,0 +1,177 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { Printer } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ActionForm, TextField } from "@/components/shared/action-form";
+import { SubmitButton } from "@/components/shared/form";
+import { ChoiceCards } from "@/components/shared/choice-cards";
+import { HandleField } from "@/components/staff/handle-field";
+import { HelpDialog } from "@/components/staff/help-dialog";
+import { HoursEditor } from "@/components/staff/hours-editor";
+import { SetupStepper } from "@/components/staff/setup-stepper";
+import { AboutAnswers, KitchenAnswers, TaxAnswers } from "@/components/staff/setup-steps";
+import { forTenant, requireTenantContext } from "@/modules/access";
+import { TEAM_SIZES, getOnboarding, recordStepViewed, stepDefinition, suggestedCounters, type StepId } from "@/modules/onboarding";
+import { getOutletSettings, listOutlets } from "@/modules/outlets";
+import { getCurrentHandle } from "@/modules/publicpage";
+import { countTablesWithLiveQr } from "@/modules/tables";
+import { getTaxDetails } from "@/modules/taxes";
+import { publicHost } from "@/lib/public-url";
+import { saveAboutStepAction, saveKitchenStepAction, saveOutletStepAction, saveTablesStepAction, saveTaxesStepAction, saveTeamStepAction, skipStepAction } from "./actions";
+
+export const metadata: Metadata = { title: "Set up your restaurant" };
+export const dynamic = "force-dynamic";
+
+export default async function SetupPage({ searchParams }: { searchParams: Promise<{ step?: string }> }) {
+  const ctx = await requireTenantContext();
+  const state = await getOnboarding(ctx);
+  const { step: asked } = await searchParams;
+  const requested = asked && state.steps.some((s) => s.id === asked) ? (asked as StepId) : null;
+  const current = requested ?? state.currentStep;
+  if (!current) redirect("/app/dashboard");
+  const def = stepDefinition(current);
+  if (!def) redirect("/app/dashboard");
+  await recordStepViewed(ctx, current);
+
+  const status = state.steps.find((s) => s.id === current)?.status ?? "todo";
+
+  return (
+    <div className="grid gap-6 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-10">
+      <aside>
+        <SetupStepper state={state} current={current} />
+      </aside>
+      <section className="flex max-w-xl flex-col gap-5" aria-labelledby="step-title">
+        {state.welcomeBack && !requested ? <p className="text-text-muted">Welcome back. You are on {def.title.toLowerCase()}.</p> : null}
+        <div className="flex flex-col gap-1">
+          <h1 id="step-title" className="text-2xl font-semibold">
+            {def.title}
+          </h1>
+          <p className="text-text-muted">{def.why}</p>
+          {def.requiredForGoLive ? <p className="text-sm text-text-muted">Needed before you can take orders.</p> : <p className="text-sm text-text-muted">You can skip this and finish it later.</p>}
+        </div>
+        {await stepBody(ctx, current, state, status)}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+          <HelpDialog step={def.title} />
+          {!def.requiredForGoLive ? (
+            <ActionForm action={skipStepAction} hideSubmit className="gap-0">
+              <input type="hidden" name="step" value={current} />
+              <SubmitButton variant="link" pendingLabel="Skipping">
+                Skip for now
+              </SubmitButton>
+            </ActionForm>
+          ) : null}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+type Ctx = Awaited<ReturnType<typeof requireTenantContext>>;
+type State = Awaited<ReturnType<typeof getOnboarding>>;
+
+async function stepBody(ctx: Ctx, step: StepId, state: State, status: string) {
+  const profile = state.profile;
+  const submit = status === "done" ? "Save and continue" : "Continue";
+  switch (step) {
+    case "about": {
+      const handle = await getCurrentHandle(ctx);
+      return (
+        <ActionForm action={saveAboutStepAction} submit={submit} pending="Saving">
+          <TextField name="name" label="Restaurant name" defaultValue={profile.name} autoComplete="organization" required />
+          <AboutAnswers venueType={profile.venueType} outletBand={profile.outletBand} menuSameness={profile.menuSameness} />
+          <HandleField prefix={publicHost()} defaultValue={handle ?? ""} changing={Boolean(handle)} />
+        </ActionForm>
+      );
+    }
+    case "outlet": {
+      const outlet = (await listOutlets(ctx))[0];
+      if (!outlet) return null;
+      const view = await getOutletSettings(ctx, outlet.id);
+      const d = view.details;
+      return (
+        <ActionForm action={saveOutletStepAction} submit={submit} pending="Saving">
+          <TextField name="name" label="Outlet name" defaultValue={d.name} required />
+          <TextField name="addressLine1" label="Address" defaultValue={d.addressLine1} autoComplete="address-line1" />
+          <div className="grid gap-4 sm:grid-cols-3">
+            <TextField name="city" label="City" defaultValue={d.city} autoComplete="address-level2" />
+            <TextField name="state" label="State" defaultValue={d.state} autoComplete="address-level1" />
+            <TextField name="postalCode" label="PIN code" defaultValue={d.postalCode} autoComplete="postal-code" inputMode="numeric" />
+          </div>
+          <input type="hidden" name="timezone" value={d.timezone} />
+          <div className="flex flex-col gap-2">
+            <h2 className="text-base font-semibold">Opening hours</h2>
+            <p className="text-sm text-text-muted">Leave empty to take orders at any time. Use &ldquo;Open every day&rdquo; for the same hours all week.</p>
+            <HoursEditor branchId={d.id} initial={view.hours} />
+          </div>
+        </ActionForm>
+      );
+    }
+    case "kitchen": {
+      const outlet = (await listOutlets(ctx))[0];
+      if (!outlet) return null;
+      const view = await getOutletSettings(ctx, outlet.id);
+      return (
+        <ActionForm action={saveKitchenStepAction} submit={submit} pending="Saving">
+          <KitchenAnswers prepStyle={profile.prepStyle} suggested={suggestedCounters(profile.venueType)} confirmation={view.settings.orderConfirmationRequired} />
+        </ActionForm>
+      );
+    }
+    case "tables": {
+      const live = await forTenant(ctx, (tx) => countTablesWithLiveQr(tx));
+      if (live > 0) {
+        return (
+          <div className="flex flex-col gap-4">
+            <p>
+              You have {live} {live === 1 ? "table" : "tables"} with QR codes. Print them now or add more any time on the Tables screen.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline">
+                <a href="/app/tables/print" target="_blank" rel="noreferrer">
+                  <Printer aria-hidden="true" />
+                  Print QR codes
+                </a>
+              </Button>
+              <Button asChild variant="outline">
+                <Link href="/app/tables">Manage tables</Link>
+              </Button>
+            </div>
+            <ActionForm action={saveTablesStepAction} submit="Continue" pending="Saving" />
+          </div>
+        );
+      }
+      return (
+        <ActionForm action={saveTablesStepAction} submit="Create tables" pending="Creating">
+          <TextField name="count" label="How many tables do you have?" type="number" inputMode="numeric" min={1} max={200} defaultValue={10} hint="We create Table 1, Table 2 and so on, each with its own QR code." className="max-w-48" required />
+          <TextField name="seats" label="Seats at each table" type="number" inputMode="numeric" min={1} max={100} defaultValue={4} className="max-w-48" />
+          <TextField name="area" label="Area (optional)" placeholder="Indoor" hint="For example Indoor, Rooftop or Garden. You can add more areas later." className="max-w-sm" />
+        </ActionForm>
+      );
+    }
+    case "taxes": {
+      const outlet = (await listOutlets(ctx))[0];
+      if (!outlet) return null;
+      const [details, view] = await Promise.all([getTaxDetails(ctx), getOutletSettings(ctx, outlet.id)]);
+      return (
+        <ActionForm action={saveTaxesStepAction} submit={submit} pending="Saving">
+          <TaxAnswers registered={details.gstRegistered} legalName={details.legalName} gstin={details.gstin} includesTax={view.settings.pricesIncludeTax} />
+        </ActionForm>
+      );
+    }
+    case "team":
+      return (
+        <ActionForm action={saveTeamStepAction} submit={submit} pending="Saving">
+          <ChoiceCards name="teamSize" legend="Who will use Kaleva?" defaultValue={profile.teamSize ?? "small"} options={TEAM_SIZES.map((t) => ({ value: t.value, label: t.label }))} />
+          <p className="text-sm text-text-muted">
+            We suggest the right access levels for your team. You can invite people from the{" "}
+            <Link href="/app/team" className="font-medium text-primary underline underline-offset-4">
+              Team screen
+            </Link>{" "}
+            whenever you are ready.
+          </p>
+        </ActionForm>
+      );
+    default:
+      return null;
+  }
+}

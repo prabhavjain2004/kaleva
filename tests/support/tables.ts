@@ -14,3 +14,9 @@ export {
   platformSessions,
   supportAccessGrants,
 } from "../../src/modules/platform/schema";
+export { branchSettings, branchHours } from "../../src/modules/tenancy/schema";
+export { stations } from "../../src/modules/stations/schema";
+export { areas, tables, qrCredentials } from "../../src/modules/tables/schema";
+export { handles, publicPageSettings } from "../../src/modules/publicpage/schema";
+export { taxRates, serviceChargeSettings } from "../../src/modules/taxes/schema";
+export { onboardingProgress, onboardingEvents } from "../../src/modules/onboarding/schema";

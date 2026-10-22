@@ -7,6 +7,10 @@ import {
   loadTenantContext,
   type TenantContext,
 } from "@/modules/access";
+import { createStation } from "@/modules/stations";
+import { createArea, createTable } from "@/modules/tables";
+import { addTaxRate, saveTaxDetails } from "@/modules/taxes";
+import { getPublicPageSettings, savePublicPageSettings, setHandle } from "@/modules/publicpage";
 import { operationRegistry } from "@/lib/http/pipeline";
 import { REGISTRY, type Fixture } from "./registry";
 import { makeTenant, uniqueEmail } from "../support/fixtures";
@@ -27,6 +31,11 @@ beforeAll(async () => {
   await import("@/modules/access");
   await import("@/modules/tenancy");
   await import("@/modules/onboarding");
+  await import("@/modules/outlets");
+  await import("@/modules/stations");
+  await import("@/modules/tables");
+  await import("@/modules/taxes");
+  await import("@/modules/publicpage");
   await import("@/modules/platform");
   await loadAppOperations();
   const A = await makeTenant("isoa");
@@ -40,7 +49,24 @@ beforeAll(async () => {
   });
   const aAssignmentId = (await listTeam(A.ownerCtx)).members.find((m) => m.userId === A.cashier.id)
     ?.assignments[0]?.id as string;
+  const aStation = await createStation(A.ownerCtx, A.branchId, { name: "Isolation bar" });
+  const aArea = await createArea(A.ownerCtx, A.branchId, "Isolation rooftop");
+  const aTable = await createTable(A.ownerCtx, A.branchId, { label: "Iso 1", seats: 2 });
+  const aHandle = `iso-a-${Date.now().toString(36)}`;
+  await setHandle(A.ownerCtx, aHandle);
+  const aTaxRateName = "Isolation A only";
+  await addTaxRate(A.ownerCtx, { name: aTaxRateName, ratePercent: 5 });
+  await saveTaxDetails(A.ownerCtx, { gstRegistered: false, legalName: "Isolation A Pvt Ltd" });
+  const aTagline = "Isolation A tagline";
+  const aPage = await getPublicPageSettings(A.ownerCtx);
+  await savePublicPageSettings(A.ownerCtx, { ...aPage, accentCustom: undefined, tagline: aTagline });
   fixture = {
+    aStationId: aStation.id,
+    aAreaId: aArea.id,
+    aTableId: aTable.id,
+    aHandle,
+    aTaxRateName,
+    aTagline,
     A,
     B,
     bCtx: (await loadTenantContext({ userId: B.owner.id, orgId: B.orgId })) as TenantContext,
@@ -64,7 +90,7 @@ async function loadAppOperations(): Promise<void> {
   walk(root);
   for (const file of files) {
     const text = readFileSync(file, "utf8");
-    if (!/pipeline|staffAction|defineService|registerOperation/.test(text)) continue;
+    if (!/FormAction|pipeline|defineService|registerOperation/.test(text)) continue;
     await import(/* @vite-ignore */ file);
   }
 }
@@ -82,9 +108,15 @@ describe("registry", () => {
     for (const [name, entry] of Object.entries(REGISTRY)) {
       const meta = operationRegistry.get(name);
       if (!meta) continue;
-      if (meta.tenantScoped)
+      if (entry.coveredBy) {
+        const target = REGISTRY[entry.coveredBy];
+        expect(target, `${name} is covered by ${entry.coveredBy}, which must be registered`).toBeDefined();
+        expect(target?.negative ?? target?.exempt, `${entry.coveredBy} needs a test or a reason`).toBeTruthy();
+      } else if (meta.tenantScoped && !entry.exempt) {
         expect(entry.negative, `${name} needs a cross-tenant negative test`).toBeTypeOf("function");
-      else expect(entry.exempt ?? entry.negative, `${name} needs a reason or a test`).toBeTruthy();
+      } else {
+        expect(entry.exempt ?? entry.negative, `${name} needs a reason or a test`).toBeTruthy();
+      }
     }
   });
 });

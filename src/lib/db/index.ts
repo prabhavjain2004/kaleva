@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { serverEnv } from "../env";
 import { createDb, type DbHandle, type Tx } from "./client";
+import { retryIfNeverStarted } from "./retry";
 import { deriveDbUrls } from "./urls";
 
 export type { Db, DbHandle, Tx } from "./client";
@@ -38,10 +39,13 @@ export async function withTransaction<T>(
   fn: (tx: Tx) => Promise<T>,
   handle: DbHandle = getDbHandle(),
 ): Promise<T> {
-  return handle.db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select set_config('search_path', ${`"${handle.schema}", pg_catalog`}, true)`,
-    );
-    return fn(tx);
-  });
+  return retryIfNeverStarted((markStarted) =>
+    handle.db.transaction(async (tx) => {
+      markStarted();
+      await tx.execute(
+        sql`select set_config('search_path', ${`"${handle.schema}", pg_catalog`}, true)`,
+      );
+      return fn(tx);
+    }),
+  );
 }

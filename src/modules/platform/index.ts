@@ -17,3 +17,4 @@ export {
   type DirectoryRow,
   type SupportGrant,
 } from "./grants";
+export { currentPlatformAdmin, platformFormAction, requirePlatformAdmin } from "./action";
