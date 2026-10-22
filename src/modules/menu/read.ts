@@ -7,6 +7,7 @@ import {
   itemVariants,
   menuCategories,
   menuItems,
+  menuSchedules,
   modifierGroups,
   modifiers,
 } from "./schema";
@@ -21,7 +22,15 @@ import {
   type ItemView,
 } from "./views";
 
+/** The time windows of one category or dish. */
+export type ScheduleView = {
+  categoryId: string | null;
+  itemId: string | null;
+  windows: { days: number[]; startMinute: number; endMinute: number }[];
+};
+
 export type BuilderMenu = {
+  schedules: ScheduleView[];
   categories: CategoryView[];
   items: ItemView[];
   groups: GroupView[];
@@ -55,12 +64,25 @@ export const getBuilderMenu = defineService(
         .from(modifierGroups)
         .orderBy(asc(modifierGroups.sortOrder), asc(modifierGroups.name));
       const mods = await tx.select().from(modifiers).orderBy(asc(modifiers.sortOrder));
+      const windows = await tx.select().from(menuSchedules);
       const variantsByItem = Map.groupBy(variants.map(variantViewWithItem), (v) => v.itemId);
       const linksByItem = Map.groupBy(links, (l) => l.itemId);
       const modsByGroup = Map.groupBy(mods, (m) => m.groupId);
       const usage = new Map<string, number>();
       for (const l of links) usage.set(l.groupId, (usage.get(l.groupId) ?? 0) + 1);
+      const schedules = [
+        ...Map.groupBy(windows, (w) => `${w.categoryId ?? ""}|${w.itemId ?? ""}`).values(),
+      ].map((group) => ({
+        categoryId: group[0]?.categoryId ?? null,
+        itemId: group[0]?.itemId ?? null,
+        windows: group.map((w) => ({
+          days: w.days,
+          startMinute: w.startMinute,
+          endMinute: w.endMinute,
+        })),
+      }));
       return {
+        schedules,
         categories: cats.map(categoryView),
         items: items.map((i) =>
           itemView(

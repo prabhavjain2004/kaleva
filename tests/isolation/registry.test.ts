@@ -61,7 +61,11 @@ beforeAll(async () => {
   await saveTaxDetails(A.ownerCtx, { gstRegistered: false, legalName: "Isolation A Pvt Ltd" });
   const aTagline = "Isolation A tagline";
   const aPage = await getPublicPageSettings(A.ownerCtx);
-  await savePublicPageSettings(A.ownerCtx, { ...aPage, accentCustom: undefined, tagline: aTagline });
+  await savePublicPageSettings(A.ownerCtx, {
+    ...aPage,
+    accentCustom: undefined,
+    tagline: aTagline,
+  });
   const aCategory = await createCategory(A.ownerCtx, { name: "Isolation starters" });
   const aItem = await createItem(A.ownerCtx, {
     categoryId: aCategory.id,
@@ -81,6 +85,7 @@ beforeAll(async () => {
     aCategoryId: aCategory.id,
     aItemId: aItem.id,
     aGroupId: aGroup.id,
+    aVariantId: aItem.variants[0]!.id,
     aStationId: aStation.id,
     aAreaId: aArea.id,
     aTableId: aTable.id,
@@ -130,8 +135,14 @@ describe("registry", () => {
       if (!meta) continue;
       if (entry.coveredBy) {
         const target = REGISTRY[entry.coveredBy];
-        expect(target, `${name} is covered by ${entry.coveredBy}, which must be registered`).toBeDefined();
-        expect(target?.negative ?? target?.exempt, `${entry.coveredBy} needs a test or a reason`).toBeTruthy();
+        expect(
+          target,
+          `${name} is covered by ${entry.coveredBy}, which must be registered`,
+        ).toBeDefined();
+        expect(
+          target?.negative ?? target?.exempt,
+          `${entry.coveredBy} needs a test or a reason`,
+        ).toBeTruthy();
       } else if (meta.tenantScoped && !entry.exempt) {
         expect(entry.negative, `${name} needs a cross-tenant negative test`).toBeTypeOf("function");
       } else {

@@ -139,3 +139,13 @@ export async function listStationKeys(tx: Tx): Promise<string[]> {
   const rows = await tx.selectDistinct({ key: stations.key }).from(stations).orderBy(asc(stations.key));
   return rows.map((r) => r.key);
 }
+
+/** The counters of one outlet, so the menu can fall back to the default counter for a key the outlet lacks. */
+export async function listBranchStationKeys(tx: Tx, branchId: string): Promise<{ key: string; isDefault: boolean }[]> {
+  const rows = await tx
+    .select({ key: stations.key, isDefault: stations.isDefault })
+    .from(stations)
+    .where(eq(stations.branchId, branchId))
+    .orderBy(asc(stations.sortOrder));
+  return rows;
+}

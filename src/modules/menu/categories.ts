@@ -3,13 +3,14 @@ import { z } from "zod";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { requireUuid } from "@/lib/id";
-import { forTenant, type TenantContext } from "@/modules/access";
+import { type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
 import { logChange } from "./changelog";
 import { requireCatalogue } from "./guard";
 import { categoryInputSchema, nameField, parseInput } from "./input";
 import { assertSameSet, maxOrder, ORDER_STEP } from "./order";
 import { menuCategories, menuItems, type MenuStatus } from "./schema";
+import { mutateCatalogue } from "./scoped";
 import { categoryView, type CategoryView } from "./views";
 
 /**
@@ -21,7 +22,7 @@ export const createCategory = defineService(
   async (ctx: TenantContext, raw: unknown): Promise<CategoryView> => {
     requireCatalogue(ctx, "menu.manage");
     const input = parseInput(categoryInputSchema, raw);
-    return forTenant(ctx, async (tx) => {
+    return mutateCatalogue(ctx, async (tx) => {
       if (input.parentId) {
         const [parent] = await tx
           .select({ id: menuCategories.id, parentId: menuCategories.parentId })
@@ -68,7 +69,7 @@ export const renameCategory = defineService(
   async (ctx: TenantContext, categoryId: string, name: string): Promise<CategoryView> => {
     requireCatalogue(ctx, "menu.manage");
     const parsed = parseInput(z.object({ name: nameField("the category", 80) }), { name });
-    return forTenant(ctx, async (tx) => {
+    return mutateCatalogue(ctx, async (tx) => {
       requireUuid(categoryId, "category");
       const [before] = await tx
         .select()
@@ -103,7 +104,7 @@ export const setCategoryStatus = defineService(
     if (status !== "draft" && status !== "published") {
       throw AppError.validation("Choose published or hidden.");
     }
-    return forTenant(ctx, async (tx) => {
+    return mutateCatalogue(ctx, async (tx) => {
       requireUuid(categoryId, "category");
       const [before] = await tx
         .select()
@@ -144,7 +145,7 @@ export const deleteCategory = defineService(
   "menu.deleteCategory",
   async (ctx: TenantContext, categoryId: string): Promise<void> => {
     requireCatalogue(ctx, "menu.manage");
-    await forTenant(ctx, async (tx) => {
+    await mutateCatalogue(ctx, async (tx) => {
       requireUuid(categoryId, "category");
       const [row] = await tx
         .select()
@@ -188,7 +189,7 @@ export const reorderCategories = defineService(
   "menu.reorderCategories",
   async (ctx: TenantContext, parentId: string | null, orderedIds: string[]): Promise<void> => {
     requireCatalogue(ctx, "menu.manage");
-    await forTenant(ctx, async (tx) => {
+    await mutateCatalogue(ctx, async (tx) => {
       if (parentId !== null) requireUuid(parentId, "category");
       orderedIds.forEach((id) => requireUuid(id, "category"));
       const existing = await tx

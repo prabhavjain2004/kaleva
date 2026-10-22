@@ -8,6 +8,7 @@ import {
   jsonb,
   pgPolicy,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -16,8 +17,14 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { id, organizationId, paise, timestamps } from "../../lib/db/columns";
-import { currentOrg, kalevaApp, platformReadPolicies, tenantPolicies } from "../../lib/db/rls";
-import { organizations } from "../tenancy/schema";
+import {
+  branchPolicies,
+  currentOrg,
+  kalevaApp,
+  platformReadPolicies,
+  tenantPolicies,
+} from "../../lib/db/rls";
+import { branches, organizations } from "../tenancy/schema";
 
 /**
  * The menu catalogue (Tech_3.1.1). It belongs to the organisation; outlet differences are stored
@@ -82,6 +89,8 @@ export const menuItems = pgTable(
     status: text("status").notNull().default("draft"),
     /** Restaurant-wide "sold out". Outlets can differ through overrides (Tech_3.2.2). */
     available: boolean("available").notNull().default(true),
+    /** When it was switched to sold out, for the optional daily reset (Tech_3.2.2). */
+    soldOutAt: timestamp("sold_out_at", { withTimezone: true }),
     ...timestamps(),
   },
   (t) => [
@@ -117,6 +126,7 @@ export const itemVariants = pgTable(
     pricePaise: paise("price_paise").notNull(),
     isDefault: boolean("is_default").notNull().default(false),
     available: boolean("available").notNull().default(true),
+    soldOutAt: timestamp("sold_out_at", { withTimezone: true }),
     sortOrder: integer("sort_order").notNull().default(0),
     ...timestamps(),
   },
@@ -177,6 +187,7 @@ export const modifiers = pgTable(
     /** Extra price in paise; never negative. */
     priceDeltaPaise: paise("price_delta_paise").notNull().default(0),
     available: boolean("available").notNull().default(true),
+    soldOutAt: timestamp("sold_out_at", { withTimezone: true }),
     sortOrder: integer("sort_order").notNull().default(0),
     ...timestamps(),
   },
@@ -259,5 +270,159 @@ export const menuChangeLog = pgTable(
       withCheck: sql`organization_id = ${currentOrg}`,
     }),
     ...platformReadPolicies("menu_change_log"),
+  ],
+);
+
+/**
+ * Outlet differences (Tech_3.2.1). A value that is set here wins for that outlet; a null value means the
+ * restaurant-wide value applies. This is the only inheritance rule (HLD_3.1.1).
+ *
+ * A row with `variant_id` null overrides the dish itself (visibility and availability). A row with a
+ * `variant_id` overrides one size (price and availability).
+ */
+export const branchItemOverrides = pgTable(
+  "branch_item_overrides",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    itemId: uuid("item_id").notNull(),
+    variantId: uuid("variant_id"),
+    /** Size rows only. Null means use the restaurant price. */
+    pricePaise: paise("price_paise"),
+    available: boolean("available"),
+    /** Dish rows only. True hides the dish at this outlet. */
+    hidden: boolean("hidden"),
+    soldOutAt: timestamp("sold_out_at", { withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: "branch_item_overrides_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branches.id, branches.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "branch_item_overrides_item_fk",
+      columns: [t.itemId, t.organizationId],
+      foreignColumns: [menuItems.id, menuItems.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "branch_item_overrides_variant_fk",
+      columns: [t.variantId, t.organizationId],
+      foreignColumns: [itemVariants.id, itemVariants.organizationId],
+    }).onDelete("cascade"),
+    uniqueIndex("branch_item_overrides_item_uq")
+      .on(t.branchId, t.itemId)
+      .where(sql`${t.variantId} is null`),
+    uniqueIndex("branch_item_overrides_variant_uq")
+      .on(t.branchId, t.variantId)
+      .where(sql`${t.variantId} is not null`),
+    index("branch_item_overrides_item_idx").on(t.organizationId, t.itemId),
+    check(
+      "branch_item_overrides_shape_chk",
+      sql`(${t.variantId} is not null or ${t.pricePaise} is null) and (${t.variantId} is null or ${t.hidden} is null)`,
+    ),
+    check(
+      "branch_item_overrides_price_chk",
+      sql`${t.pricePaise} is null or ${t.pricePaise} between 0 and 100000000`,
+    ),
+    ...branchPolicies("branch_item_overrides"),
+    ...platformReadPolicies("branch_item_overrides"),
+  ],
+);
+
+/** Sold-out switch for one extra at one outlet. */
+export const branchModifierOverrides = pgTable(
+  "branch_modifier_overrides",
+  {
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    modifierId: uuid("modifier_id").notNull(),
+    available: boolean("available").notNull(),
+    soldOutAt: timestamp("sold_out_at", { withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    primaryKey({ name: "branch_modifier_overrides_pk", columns: [t.branchId, t.modifierId] }),
+    foreignKey({
+      name: "branch_modifier_overrides_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branches.id, branches.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "branch_modifier_overrides_modifier_fk",
+      columns: [t.modifierId, t.organizationId],
+      foreignColumns: [modifiers.id, modifiers.organizationId],
+    }).onDelete("cascade"),
+    ...branchPolicies("branch_modifier_overrides"),
+    ...platformReadPolicies("branch_modifier_overrides"),
+  ],
+);
+
+/** Per-outlet menu settings: whether sold-out switches reset at the start of the next business day. */
+export const branchMenuSettings = pgTable(
+  "branch_menu_settings",
+  {
+    branchId: uuid("branch_id").primaryKey(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    resetSoldOutDaily: boolean("reset_sold_out_daily").notNull().default(false),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: "branch_menu_settings_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branches.id, branches.organizationId],
+    }).onDelete("cascade"),
+    ...branchPolicies("branch_menu_settings"),
+    ...platformReadPolicies("branch_menu_settings"),
+  ],
+);
+
+/**
+ * Time-based menus (Tech_3.2.3). One row is one window on a category or a dish. A category or dish with
+ * no rows is always available. Evaluated in the outlet's timezone.
+ */
+export const menuSchedules = pgTable(
+  "menu_schedules",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    categoryId: uuid("category_id"),
+    itemId: uuid("item_id"),
+    /** ISO weekdays, 1 = Monday ... 7 = Sunday. */
+    days: smallint("days").array().notNull(),
+    startMinute: integer("start_minute").notNull(),
+    endMinute: integer("end_minute").notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: "menu_schedules_category_fk",
+      columns: [t.categoryId, t.organizationId],
+      foreignColumns: [menuCategories.id, menuCategories.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "menu_schedules_item_fk",
+      columns: [t.itemId, t.organizationId],
+      foreignColumns: [menuItems.id, menuItems.organizationId],
+    }).onDelete("cascade"),
+    index("menu_schedules_category_idx").on(t.organizationId, t.categoryId),
+    index("menu_schedules_item_idx").on(t.organizationId, t.itemId),
+    check(
+      "menu_schedules_target_chk",
+      sql`(${t.categoryId} is not null)::int + (${t.itemId} is not null)::int = 1`,
+    ),
+    check(
+      "menu_schedules_days_chk",
+      sql`cardinality(${t.days}) between 1 and 7 and ${t.days} <@ array[1,2,3,4,5,6,7]::smallint[]`,
+    ),
+    check(
+      "menu_schedules_minutes_chk",
+      sql`${t.startMinute} between 0 and 1439 and ${t.endMinute} between 0 and 1439 and ${t.startMinute} <> ${t.endMinute}`,
+    ),
+    ...tenantPolicies("menu_schedules"),
+    ...platformReadPolicies("menu_schedules"),
   ],
 );

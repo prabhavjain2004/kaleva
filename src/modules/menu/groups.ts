@@ -3,13 +3,14 @@ import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { requireUuid } from "@/lib/id";
-import { forTenant, type TenantContext } from "@/modules/access";
+import { type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
 import { logChange } from "./changelog";
 import { requireCatalogue } from "./guard";
 import { groupInputSchema, parseInput, type GroupInput, type ModifierInput } from "./input";
 import { assertSameSet, maxOrder, ORDER_STEP } from "./order";
 import { itemModifierGroups, menuItems, modifierGroups, modifiers } from "./schema";
+import { mutateCatalogue } from "./scoped";
 import { groupView, modifierView, type GroupView } from "./views";
 
 /**
@@ -73,7 +74,7 @@ export const createGroup = defineService(
   async (ctx: TenantContext, raw: GroupInput): Promise<GroupView> => {
     requireCatalogue(ctx, "menu.manage");
     const input = parseInput(groupInputSchema, raw);
-    return forTenant(ctx, async (tx) => {
+    return mutateCatalogue(ctx, async (tx) => {
       const [last] = await tx
         .select({ n: maxOrder(modifierGroups.sortOrder) })
         .from(modifierGroups);
@@ -106,7 +107,7 @@ export const updateGroup = defineService(
   async (ctx: TenantContext, groupId: string, raw: GroupInput): Promise<GroupView> => {
     requireCatalogue(ctx, "menu.manage");
     const input = parseInput(groupInputSchema, raw);
-    return forTenant(ctx, async (tx) => {
+    return mutateCatalogue(ctx, async (tx) => {
       requireUuid(groupId, "group of extras");
       const [before] = await tx
         .select()
@@ -137,7 +138,7 @@ export const deleteGroup = defineService(
   "menu.deleteGroup",
   async (ctx: TenantContext, groupId: string): Promise<void> => {
     requireCatalogue(ctx, "menu.manage");
-    await forTenant(ctx, async (tx) => {
+    await mutateCatalogue(ctx, async (tx) => {
       requireUuid(groupId, "group of extras");
       const [row] = await tx
         .select()
@@ -169,7 +170,7 @@ export const attachGroup = defineService(
   "menu.attachGroup",
   async (ctx: TenantContext, itemId: string, groupId: string): Promise<void> => {
     requireCatalogue(ctx, "menu.manage");
-    await forTenant(ctx, async (tx) => {
+    await mutateCatalogue(ctx, async (tx) => {
       requireUuid(itemId, "dish");
       requireUuid(groupId, "group of extras");
       const [item] = await tx.select().from(menuItems).where(eq(menuItems.id, itemId)).limit(1);
@@ -210,7 +211,7 @@ export const detachGroup = defineService(
   "menu.detachGroup",
   async (ctx: TenantContext, itemId: string, groupId: string): Promise<void> => {
     requireCatalogue(ctx, "menu.manage");
-    await forTenant(ctx, async (tx) => {
+    await mutateCatalogue(ctx, async (tx) => {
       requireUuid(itemId, "dish");
       requireUuid(groupId, "group of extras");
       const [item] = await tx.select().from(menuItems).where(eq(menuItems.id, itemId)).limit(1);
@@ -241,7 +242,7 @@ export const reorderItemGroups = defineService(
   "menu.reorderItemGroups",
   async (ctx: TenantContext, itemId: string, orderedGroupIds: string[]): Promise<void> => {
     requireCatalogue(ctx, "menu.manage");
-    await forTenant(ctx, async (tx) => {
+    await mutateCatalogue(ctx, async (tx) => {
       requireUuid(itemId, "dish");
       orderedGroupIds.forEach((g) => requireUuid(g, "group of extras"));
       const existing = await tx

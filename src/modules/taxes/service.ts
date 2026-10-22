@@ -184,3 +184,9 @@ export async function listTaxRateNames(tx: Tx): Promise<string[]> {
   const rows = await tx.selectDistinct({ name: taxRates.name }).from(taxRates).orderBy(asc(taxRates.name));
   return rows.map((r) => r.name);
 }
+
+/** Every dated rate row of the organisation, for resolving the rate in force on a date (Tech_2.6.1). */
+export async function loadRateRows(tx: Tx): Promise<RateRow[]> {
+  const rows = await tx.select().from(taxRates).orderBy(asc(taxRates.name), asc(taxRates.validFrom));
+  return rows.map((r) => ({ name: r.name, rateBp: r.rateBp, validFrom: r.validFrom }));
+}
