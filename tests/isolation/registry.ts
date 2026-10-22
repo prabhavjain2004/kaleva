@@ -82,13 +82,22 @@ import {
   detachGroup,
   duplicateItem,
   getBuilderMenu,
+  getItemOutletDifferences,
+  getResetSoldOutDaily,
   moveItems,
   renameCategory,
   reorderCategories,
   reorderItemGroups,
   reorderItems,
+  resetOutletDifference,
   setCategoryStatus,
+  setItemHidden,
   setItemStatus,
+  setResetSoldOutDaily,
+  setSchedule,
+  setSoldOut,
+  setSoldOutEverywhere,
+  setVariantPrice,
   updateGroup,
   updateItem,
 } from "@/modules/menu";
@@ -120,6 +129,7 @@ export type Fixture = {
   aCategoryId: string;
   aItemId: string;
   aGroupId: string;
+  aVariantId: string;
 };
 
 async function refused(
@@ -291,18 +301,32 @@ export const REGISTRY: Record<string, Entry> = {
 
   // Phase 2: setup. Tenant B acts on tenant A identifiers.
   "stations.listStations": { negative: async (f) => refused(listStations(f.bCtx, f.A.branchId)) },
-  "stations.createStation": { negative: async (f) => refused(createStation(f.bCtx, f.A.branchId, { name: "Bar" })) },
-  "stations.renameStation": { negative: async (f) => refused(renameStation(f.bCtx, f.aStationId, "Taken over")) },
+  "stations.createStation": {
+    negative: async (f) => refused(createStation(f.bCtx, f.A.branchId, { name: "Bar" })),
+  },
+  "stations.renameStation": {
+    negative: async (f) => refused(renameStation(f.bCtx, f.aStationId, "Taken over")),
+  },
   "stations.deleteStation": { negative: async (f) => refused(deleteStation(f.bCtx, f.aStationId)) },
 
   "tables.listAreas": { negative: async (f) => refused(listAreas(f.bCtx, f.A.branchId)) },
-  "tables.createArea": { negative: async (f) => refused(createArea(f.bCtx, f.A.branchId, "Rooftop")) },
-  "tables.renameArea": { negative: async (f) => refused(renameArea(f.bCtx, f.aAreaId, "Taken over")) },
+  "tables.createArea": {
+    negative: async (f) => refused(createArea(f.bCtx, f.A.branchId, "Rooftop")),
+  },
+  "tables.renameArea": {
+    negative: async (f) => refused(renameArea(f.bCtx, f.aAreaId, "Taken over")),
+  },
   "tables.deleteArea": { negative: async (f) => refused(deleteArea(f.bCtx, f.aAreaId)) },
   "tables.listTables": { negative: async (f) => refused(listTables(f.bCtx, f.A.branchId)) },
-  "tables.createTable": { negative: async (f) => refused(createTable(f.bCtx, f.A.branchId, { label: "X1", seats: 2 })) },
-  "tables.bulkCreateTables": { negative: async (f) => refused(bulkCreateTables(f.bCtx, f.A.branchId, { from: 1, to: 3 })) },
-  "tables.updateTable": { negative: async (f) => refused(updateTable(f.bCtx, f.aTableId, { label: "hijack" })) },
+  "tables.createTable": {
+    negative: async (f) => refused(createTable(f.bCtx, f.A.branchId, { label: "X1", seats: 2 })),
+  },
+  "tables.bulkCreateTables": {
+    negative: async (f) => refused(bulkCreateTables(f.bCtx, f.A.branchId, { from: 1, to: 3 })),
+  },
+  "tables.updateTable": {
+    negative: async (f) => refused(updateTable(f.bCtx, f.aTableId, { label: "hijack" })),
+  },
   "tables.getTableQr": { negative: async (f) => refused(getTableQr(f.bCtx, f.aTableId)) },
   "tables.listQrCards": { negative: async (f) => refused(listQrCards(f.bCtx, f.A.branchId)) },
   "tables.rotateQr": { negative: async (f) => refused(rotateQr(f.bCtx, f.aTableId)) },
@@ -332,9 +356,14 @@ export const REGISTRY: Record<string, Entry> = {
       expect((await getTaxDetails(f.A.ownerCtx)).legalName).toBe("Isolation A Pvt Ltd");
     },
   },
-  "taxes.getServiceCharge": { negative: async (f) => refused(getServiceCharge(f.bCtx, f.A.branchId)) },
+  "taxes.getServiceCharge": {
+    negative: async (f) => refused(getServiceCharge(f.bCtx, f.A.branchId)),
+  },
   "taxes.saveServiceCharge": {
-    negative: async (f) => refused(saveServiceCharge(f.bCtx, f.A.branchId, { enabled: true, ratePercent: 5, taxable: false })),
+    negative: async (f) =>
+      refused(
+        saveServiceCharge(f.bCtx, f.A.branchId, { enabled: true, ratePercent: 5, taxable: false }),
+      ),
   },
 
   "publicpage.getCurrentHandle": {
@@ -346,7 +375,9 @@ export const REGISTRY: Record<string, Entry> = {
     // Another restaurant address cannot be taken.
     negative: async (f) => refused(setHandle(f.bCtx, f.aHandle), ["conflict"]),
   },
-  "publicpage.setOutletHandle": { negative: async (f) => refused(setOutletHandle(f.bCtx, f.A.branchId, "isolation-outlet")) },
+  "publicpage.setOutletHandle": {
+    negative: async (f) => refused(setOutletHandle(f.bCtx, f.A.branchId, "isolation-outlet")),
+  },
   "publicpage.getPublicPageSettings": {
     negative: async (f) => {
       expect((await getPublicPageSettings(f.bCtx)).tagline).not.toBe(f.aTagline);
@@ -355,7 +386,11 @@ export const REGISTRY: Record<string, Entry> = {
   "publicpage.savePublicPageSettings": {
     negative: async (f) => {
       const page = await getPublicPageSettings(f.bCtx);
-      await savePublicPageSettings(f.bCtx, { ...page, accentCustom: undefined, tagline: "Isolation B tagline" });
+      await savePublicPageSettings(f.bCtx, {
+        ...page,
+        accentCustom: undefined,
+        tagline: "Isolation B tagline",
+      });
       expect((await getPublicPageSettings(f.A.ownerCtx)).tagline).toBe(f.aTagline);
     },
   },
@@ -366,20 +401,42 @@ export const REGISTRY: Record<string, Entry> = {
       expect(list.some((o) => o.id === f.A.branchId || o.id === f.A.secondBranchId)).toBe(false);
     },
   },
-  "outlets.getOutletSettings": { negative: async (f) => refused(getOutletSettings(f.bCtx, f.A.branchId)) },
+  "outlets.getOutletSettings": {
+    negative: async (f) => refused(getOutletSettings(f.bCtx, f.A.branchId)),
+  },
   "outlets.saveOrderingSettings": {
     negative: async (f) =>
-      refused(saveOrderingSettings(f.bCtx, f.A.branchId, { orderConfirmationRequired: false, confirmationTimeoutMinutes: 5, orderingEnabled: true, staleSessionAlertHours: 4 })),
+      refused(
+        saveOrderingSettings(f.bCtx, f.A.branchId, {
+          orderConfirmationRequired: false,
+          confirmationTimeoutMinutes: 5,
+          orderingEnabled: true,
+          staleSessionAlertHours: 4,
+        }),
+      ),
   },
-  "outlets.saveTaxMode": { negative: async (f) => refused(saveTaxMode(f.bCtx, f.A.branchId, true)) },
+  "outlets.saveTaxMode": {
+    negative: async (f) => refused(saveTaxMode(f.bCtx, f.A.branchId, true)),
+  },
   "outlets.saveOutletDetails": {
-    negative: async (f) => refused(saveOutletDetails(f.bCtx, f.A.branchId, { name: "Taken over", timezone: "Asia/Kolkata", businessDayCutoff: "04:00" })),
+    negative: async (f) =>
+      refused(
+        saveOutletDetails(f.bCtx, f.A.branchId, {
+          name: "Taken over",
+          timezone: "Asia/Kolkata",
+          businessDayCutoff: "04:00",
+        }),
+      ),
   },
   "outlets.saveHours": {
-    negative: async (f) => refused(saveHours(f.bCtx, f.A.branchId, [{ weekday: 1, opensAt: "09:00", closesAt: "17:00" }])),
+    negative: async (f) =>
+      refused(
+        saveHours(f.bCtx, f.A.branchId, [{ weekday: 1, opensAt: "09:00", closesAt: "17:00" }]),
+      ),
   },
   "outlets.addOutlet": {
-    negative: async (f) => refused(addOutlet(f.bCtx, { name: "Copy of A", copyFromBranchId: f.A.branchId })),
+    negative: async (f) =>
+      refused(addOutlet(f.bCtx, { name: "Copy of A", copyFromBranchId: f.A.branchId })),
   },
 
   "onboarding.getOnboarding": {
@@ -427,7 +484,10 @@ export const REGISTRY: Record<string, Entry> = {
   // Server Actions. Staff actions take the organisation from the session and only call the services above.
   "staff.switchRestaurant": { coveredBy: "tenancy.setActiveOrganization" },
   "staff.createRestaurant": { coveredBy: "onboarding.createOrganization" },
-  "staff.switchOutlet": { exempt: "Stores a convenience cookie only. The outlet is checked against the person's reachable outlets on every use." },
+  "staff.switchOutlet": {
+    exempt:
+      "Stores a convenience cookie only. The outlet is checked against the person's reachable outlets on every use.",
+  },
   "staff.saveAccessLevel": { coveredBy: "access.updatePermissionSet" },
   "staff.deleteAccessLevel": { coveredBy: "access.deletePermissionSet" },
   "staff.createAccessLevelFromTemplate": { coveredBy: "access.createSetFromTemplate" },
@@ -440,16 +500,30 @@ export const REGISTRY: Record<string, Entry> = {
   "staff.setMemberKind": { coveredBy: "access.setMemberKind" },
   "invitation.acceptNewAccount": { coveredBy: "access.acceptInvitationWithNewAccount" },
   "invitation.acceptExisting": { coveredBy: "access.acceptInvitation" },
-  "auth.signIn": { exempt: "Authentication of one person. Touches no tenant data. Covered by tests/integration/identity.test.ts." },
-  "auth.signUp": { exempt: "Authentication of one person. Touches no tenant data. Covered by tests/integration/identity.test.ts." },
+  "auth.signIn": {
+    exempt:
+      "Authentication of one person. Touches no tenant data. Covered by tests/integration/identity.test.ts.",
+  },
+  "auth.signUp": {
+    exempt:
+      "Authentication of one person. Touches no tenant data. Covered by tests/integration/identity.test.ts.",
+  },
   "auth.resendVerification": { exempt: "Authentication of one person. Touches no tenant data." },
   "auth.forgotPassword": { exempt: "Authentication of one person. Touches no tenant data." },
   "auth.resetPassword": { exempt: "Authentication of one person. Touches no tenant data." },
   "auth.signOut": { exempt: "Ends the caller's own session." },
   "auth.signOutNow": { exempt: "Ends the caller's own session." },
-  "route:auth.emailLinks": { exempt: "Opens the single-use confirmation and reset links from an email. Touches no tenant data." },
-  "platform.signInPassword": { exempt: "Super Admin realm, separate credentials and cookie. Covered by tests/integration/platform.test.ts." },
-  "platform.signInCode": { exempt: "Super Admin realm. Covered by tests/integration/platform.test.ts." },
+  "route:auth.emailLinks": {
+    exempt:
+      "Opens the single-use confirmation and reset links from an email. Touches no tenant data.",
+  },
+  "platform.signInPassword": {
+    exempt:
+      "Super Admin realm, separate credentials and cookie. Covered by tests/integration/platform.test.ts.",
+  },
+  "platform.signInCode": {
+    exempt: "Super Admin realm. Covered by tests/integration/platform.test.ts.",
+  },
   "platform.signOutNow": { exempt: "Ends the caller's own Super Admin session." },
   "platform.action.openAccess": { coveredBy: "platform.openSupportAccess" },
   "platform.action.endAccess": { coveredBy: "platform.revokeSupportAccess" },
@@ -464,15 +538,19 @@ export const REGISTRY: Record<string, Entry> = {
     },
   },
   "menu.createCategory": {
-    negative: async (f) => refused(createCategory(f.bCtx, { name: "Under A", parentId: f.aCategoryId })),
+    negative: async (f) =>
+      refused(createCategory(f.bCtx, { name: "Under A", parentId: f.aCategoryId })),
   },
-  "menu.renameCategory": { negative: async (f) => refused(renameCategory(f.bCtx, f.aCategoryId, "Taken")) },
+  "menu.renameCategory": {
+    negative: async (f) => refused(renameCategory(f.bCtx, f.aCategoryId, "Taken")),
+  },
   "menu.setCategoryStatus": {
     negative: async (f) => refused(setCategoryStatus(f.bCtx, f.aCategoryId, "published")),
   },
   "menu.deleteCategory": { negative: async (f) => refused(deleteCategory(f.bCtx, f.aCategoryId)) },
   "menu.reorderCategories": {
-    negative: async (f) => refused(reorderCategories(f.bCtx, null, [f.aCategoryId]), ["conflict", "not_found"]),
+    negative: async (f) =>
+      refused(reorderCategories(f.bCtx, null, [f.aCategoryId]), ["conflict", "not_found"]),
   },
   "menu.createItem": {
     negative: async (f) =>
@@ -487,33 +565,108 @@ export const REGISTRY: Record<string, Entry> = {
         ["validation_failed", "not_found"],
       ),
   },
-  "menu.updateItem": { negative: async (f) => refused(updateItem(f.bCtx, f.aItemId, { name: "Taken" })) },
-  "menu.setItemStatus": { negative: async (f) => refused(setItemStatus(f.bCtx, f.aItemId, "published")) },
+  "menu.updateItem": {
+    negative: async (f) => refused(updateItem(f.bCtx, f.aItemId, { name: "Taken" })),
+  },
+  "menu.setItemStatus": {
+    negative: async (f) => refused(setItemStatus(f.bCtx, f.aItemId, "published")),
+  },
   "menu.deleteItem": { negative: async (f) => refused(deleteItem(f.bCtx, f.aItemId)) },
   "menu.duplicateItem": { negative: async (f) => refused(duplicateItem(f.bCtx, f.aItemId)) },
   "menu.moveItems": {
-    negative: async (f) => refused(moveItems(f.bCtx, [f.aItemId], f.aCategoryId), ["validation_failed", "not_found"]),
+    negative: async (f) =>
+      refused(moveItems(f.bCtx, [f.aItemId], f.aCategoryId), ["validation_failed", "not_found"]),
   },
   "menu.reorderItems": {
-    negative: async (f) => refused(reorderItems(f.bCtx, f.aCategoryId, [f.aItemId]), ["conflict", "not_found"]),
+    negative: async (f) =>
+      refused(reorderItems(f.bCtx, f.aCategoryId, [f.aItemId]), ["conflict", "not_found"]),
   },
   "menu.createGroup": {
     negative: async (f) => {
       // It creates inside B only; A's groups are untouched.
       const before = (await getBuilderMenu(f.A.ownerCtx)).groups.length;
-      await createGroup(f.bCtx, { name: "B extras", minSelect: 0, maxSelect: null, modifiers: [{ name: "x" }] });
+      await createGroup(f.bCtx, {
+        name: "B extras",
+        minSelect: 0,
+        maxSelect: null,
+        modifiers: [{ name: "x" }],
+      });
       expect((await getBuilderMenu(f.A.ownerCtx)).groups.length).toBe(before);
     },
   },
   "menu.updateGroup": {
     negative: async (f) =>
-      refused(updateGroup(f.bCtx, f.aGroupId, { name: "Taken", minSelect: 0, maxSelect: null, modifiers: [{ name: "x" }] })),
+      refused(
+        updateGroup(f.bCtx, f.aGroupId, {
+          name: "Taken",
+          minSelect: 0,
+          maxSelect: null,
+          modifiers: [{ name: "x" }],
+        }),
+      ),
   },
   "menu.deleteGroup": { negative: async (f) => refused(deleteGroup(f.bCtx, f.aGroupId)) },
-  "menu.attachGroup": { negative: async (f) => refused(attachGroup(f.bCtx, f.aItemId, f.aGroupId)) },
-  "menu.detachGroup": { negative: async (f) => refused(detachGroup(f.bCtx, f.aItemId, f.aGroupId)) },
+  "menu.attachGroup": {
+    negative: async (f) => refused(attachGroup(f.bCtx, f.aItemId, f.aGroupId)),
+  },
+  "menu.detachGroup": {
+    negative: async (f) => refused(detachGroup(f.bCtx, f.aItemId, f.aGroupId)),
+  },
   "menu.reorderItemGroups": {
-    negative: async (f) => refused(reorderItemGroups(f.bCtx, f.aItemId, [f.aGroupId]), ["conflict", "not_found"]),
+    negative: async (f) =>
+      refused(reorderItemGroups(f.bCtx, f.aItemId, [f.aGroupId]), ["conflict", "not_found"]),
+  },
+
+  "menu.getItemOutletDifferences": {
+    negative: async (f) => refused(getItemOutletDifferences(f.bCtx, f.aItemId)),
+  },
+  "menu.setItemHidden": {
+    negative: async (f) =>
+      refused(setItemHidden(f.bCtx, f.A.branchId, f.aItemId, { hidden: true }), [
+        "forbidden",
+        "not_found",
+      ]),
+  },
+  "menu.setVariantPrice": {
+    negative: async (f) =>
+      refused(setVariantPrice(f.bCtx, f.A.branchId, f.aVariantId, { pricePaise: 1 }), [
+        "forbidden",
+        "not_found",
+      ]),
+  },
+  "menu.resetOutletDifference": {
+    negative: async (f) =>
+      refused(resetOutletDifference(f.bCtx, f.A.branchId, f.aItemId, null), [
+        "forbidden",
+        "not_found",
+      ]),
+  },
+  "menu.setSoldOut": {
+    negative: async (f) => {
+      await refused(setSoldOut(f.bCtx, f.A.branchId, { itemId: f.aItemId }, true), [
+        "forbidden",
+        "not_found",
+      ]);
+      // Even at B's own outlet, A's dish id names nothing.
+      await refused(setSoldOut(f.bCtx, f.B.branchId, { itemId: f.aItemId }, true));
+    },
+  },
+  "menu.setSoldOutEverywhere": {
+    negative: async (f) => refused(setSoldOutEverywhere(f.bCtx, { itemId: f.aItemId }, true)),
+  },
+  "menu.getResetSoldOutDaily": {
+    negative: async (f) =>
+      refused(getResetSoldOutDaily(f.bCtx, f.A.branchId), ["forbidden", "not_found"]),
+  },
+  "menu.setResetSoldOutDaily": {
+    negative: async (f) =>
+      refused(setResetSoldOutDaily(f.bCtx, f.A.branchId, true), ["forbidden", "not_found"]),
+  },
+  "menu.setSchedule": {
+    negative: async (f) => {
+      await refused(setSchedule(f.bCtx, { itemId: f.aItemId }, []));
+      await refused(setSchedule(f.bCtx, { categoryId: f.aCategoryId }, []));
+    },
   },
 
   // Phase 2 Server Actions and routes. They take the organisation from the session and only call the services above.
@@ -547,5 +700,8 @@ export const REGISTRY: Record<string, Entry> = {
   "setup.saveTeam": { coveredBy: "onboarding.saveProfile" },
   "route:tables.qrDownload": { coveredBy: "tables.getTableQr" },
   "route:tables.qrZip": { coveredBy: "tables.listQrCards" },
-  "route:publicpage.handleCheck": { exempt: "Reveals only whether a page address is taken, which is public. Needs a signed-in person, is rate limited, and reads no tenant data." },
+  "route:publicpage.handleCheck": {
+    exempt:
+      "Reveals only whether a page address is taken, which is public. Needs a signed-in person, is rate limited, and reads no tenant data.",
+  },
 };

@@ -1,9 +1,9 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { requireUuid } from "@/lib/id";
-import { forTenant, type TenantContext } from "@/modules/access";
+import { type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
 import { listStationKeys } from "@/modules/stations";
 import { listTaxRateNames } from "@/modules/taxes";
@@ -25,6 +25,7 @@ import {
   menuItems,
   type MenuStatus,
 } from "./schema";
+import { mutateCatalogue } from "./scoped";
 import { itemView, variantView, type ItemView } from "./views";
 
 /**
@@ -141,7 +142,7 @@ export const createItem = defineService(
   async (ctx: TenantContext, raw: CreateItemInput): Promise<ItemView> => {
     requireCatalogue(ctx, "menu.manage");
     const input = parseInput(createItemSchema, raw);
-    return forTenant(ctx, async (tx) => {
+    return mutateCatalogue(ctx, async (tx) => {
       await assertCategory(tx, input.categoryId);
       await assertTaxAndStation(tx, input);
       const { variants, ...fields } = input;
@@ -172,7 +173,7 @@ export const updateItem = defineService(
   async (ctx: TenantContext, itemId: string, raw: UpdateItemInput): Promise<ItemView> => {
     requireCatalogue(ctx, "menu.manage");
     const input = parseInput(updateItemSchema, raw);
-    return forTenant(ctx, async (tx) => {
+    return mutateCatalogue(ctx, async (tx) => {
       requireUuid(itemId, "dish");
       const [before] = await tx.select().from(menuItems).where(eq(menuItems.id, itemId)).limit(1);
       if (!before) throw AppError.notFound("We could not find that dish.");
@@ -242,7 +243,7 @@ export const setItemStatus = defineService(
     if (status !== "draft" && status !== "published") {
       throw AppError.validation("Choose published or hidden.");
     }
-    return forTenant(ctx, async (tx) => {
+    return mutateCatalogue(ctx, async (tx) => {
       requireUuid(itemId, "dish");
       const [before] = await tx.select().from(menuItems).where(eq(menuItems.id, itemId)).limit(1);
       if (!before) throw AppError.notFound("We could not find that dish.");
@@ -285,7 +286,7 @@ export const deleteItem = defineService(
   "menu.deleteItem",
   async (ctx: TenantContext, itemId: string): Promise<void> => {
     requireCatalogue(ctx, "menu.manage");
-    await forTenant(ctx, async (tx) => {
+    await mutateCatalogue(ctx, async (tx) => {
       requireUuid(itemId, "dish");
       const [row] = await tx.select().from(menuItems).where(eq(menuItems.id, itemId)).limit(1);
       if (!row) throw AppError.notFound("We could not find that dish.");
@@ -314,7 +315,7 @@ export const duplicateItem = defineService(
   "menu.duplicateItem",
   async (ctx: TenantContext, itemId: string): Promise<ItemView> => {
     requireCatalogue(ctx, "menu.manage");
-    return forTenant(ctx, async (tx) => {
+    return mutateCatalogue(ctx, async (tx) => {
       requireUuid(itemId, "dish");
       const [src] = await tx.select().from(menuItems).where(eq(menuItems.id, itemId)).limit(1);
       if (!src) throw AppError.notFound("We could not find that dish.");
@@ -387,7 +388,7 @@ export const moveItems = defineService(
     if (itemIds.length === 0 || itemIds.length > 200) {
       throw AppError.validation("Choose between 1 and 200 dishes.");
     }
-    return forTenant(ctx, async (tx) => {
+    return mutateCatalogue(ctx, async (tx) => {
       await assertCategory(tx, categoryId);
       itemIds.forEach((i) => requireUuid(i, "dish"));
       const rows = await tx.select().from(menuItems).where(inArray(menuItems.id, itemIds));
@@ -417,7 +418,7 @@ export const reorderItems = defineService(
   "menu.reorderItems",
   async (ctx: TenantContext, categoryId: string, orderedIds: string[]): Promise<void> => {
     requireCatalogue(ctx, "menu.manage");
-    await forTenant(ctx, async (tx) => {
+    await mutateCatalogue(ctx, async (tx) => {
       requireUuid(categoryId, "category");
       orderedIds.forEach((i) => requireUuid(i, "dish"));
       const existing = await tx
