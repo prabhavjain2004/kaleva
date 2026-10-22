@@ -1,0 +1,61 @@
+import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { Receipt } from "lucide-react";
+import { clientIp } from "@/lib/http/request";
+import { enforceRateLimit, RULES } from "@/lib/ratelimit";
+import { readReceiptToken, getReceiptViewData } from "@/modules/billing/receipt";
+import { CustomerReceiptView } from "@/components/public/customer-receipt";
+
+/** Customer receipts are private expiring links: never indexed and never sent in referrer (Tech_6.6.3). */
+export const metadata: Metadata = {
+  title: "Receipt",
+  robots: { index: false, follow: false },
+  referrer: "no-referrer",
+};
+
+export const dynamic = "force-dynamic";
+
+function InvalidReceipt() {
+  return (
+    <main
+      id="content"
+      className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 px-4 text-center"
+    >
+      <Receipt className="size-10 text-text-muted" aria-hidden="true" />
+      <h1 className="text-2xl font-semibold">This receipt is unavailable.</h1>
+      <p className="text-text-muted">
+        The link may have expired or is invalid. Please request a copy from the restaurant staff.
+      </p>
+    </main>
+  );
+}
+
+export default async function CustomerReceiptPage({
+  params,
+}: {
+  params: Promise<{ token: string }>;
+}) {
+  const { token } = await params;
+
+  try {
+    await enforceRateLimit(RULES.scan, clientIp(await headers()) ?? "unknown");
+  } catch {
+    return <InvalidReceipt />;
+  }
+
+  const payload = readReceiptToken(token);
+  if (!payload) {
+    return <InvalidReceipt />;
+  }
+
+  try {
+    const receipt = await getReceiptViewData(
+      payload.billId,
+      payload.organizationId,
+      payload.exp,
+    );
+    return <CustomerReceiptView receipt={receipt} />;
+  } catch {
+    return <InvalidReceipt />;
+  }
+}

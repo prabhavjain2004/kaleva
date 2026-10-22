@@ -520,63 +520,63 @@ Done when: staff can move and close a session with a reason, and the unpaid amou
 ### 6.1 Money and tax engine
 Refs: `PRD_6.1`, `HLD_6.1`, `Tech_6.1`
 Done when: golden fixtures from the accountant pass.
-- [ ] 6.1.1 Finish money helpers (`Tech_6.1.1`).
-- [ ] 6.1.2 Implement the calculation order (`Tech_6.1.2`).
-- [ ] 6.1.3 Implement tax-inclusive extraction (`Tech_6.1.3`).
-- [ ] 6.1.4 Add golden fixtures (`Tech_6.1.4`).
+- [x] 6.1.1 Finish money helpers (`Tech_6.1.1`). Done. Integer paise arithmetic, `allocate`, `roundOffToRupee` in `calc.ts`.
+- [x] 6.1.2 Implement the calculation order (`Tech_6.1.2`). Done. Strict 7-step calculation order with largest-remainder discount allocation.
+- [x] 6.1.3 Implement tax-inclusive extraction (`Tech_6.1.3`). Done. Standard backward extraction formula with exact rounding.
+- [x] 6.1.4 Add golden fixtures (`Tech_6.1.4`). Done. 5 golden accountant test suites in `calc.test.ts`.
 
 ### 6.2 Bills
 Refs: `PRD_6.2`, `HLD_6.2`, `Tech_6.2`, `UX_6.2`
 Done when: a session's orders produce one bill that freezes at the first payment.
-- [ ] 6.2.1 Create `bills` and `bill_lines` (`Tech_6.2.1`).
-- [ ] 6.2.2 Implement recalculation and freezing (`Tech_6.2.2`).
-- [ ] 6.2.3 Store totals and tax breakup (`Tech_6.2.3`, `Tech_6.2.4`).
-- [ ] 6.2.4 Build the bill screen (`UX_6.2`).
+- [x] 6.2.1 Create `bills` and `bill_lines` (`Tech_6.2.1`). Done. Schema defined with RLS and foreign keys in `src/modules/billing/schema.ts`.
+- [x] 6.2.2 Implement recalculation and freezing (`Tech_6.2.2`). Done. `recalculateBillTx` and `frozenAt` protection at first payment tender.
+- [x] 6.2.3 Store totals and tax breakup (`Tech_6.2.3`, `Tech_6.2.4`). Done. Full tax breakup by rate with CGST/SGST/IGST/VAT breakdown stored in JSONB.
+- [x] 6.2.4 Build the bill screen (`UX_6.2`). Done. `BillScreen` cashier desk with itemized bill and table selector at `/app/billing`.
 
 ### 6.3 Discounts, comps and voids
 Refs: `PRD_6.3`, `HLD_6.3`, `Tech_6.3`, `UX_6.3`
 Done when: a discount above a person's limit needs an approver and is audited.
-- [ ] 6.3.1 Create `bill_adjustments` (`Tech_6.3.1`).
-- [ ] 6.3.2 Implement limits and approval by password re-entry (`Tech_6.3.2`).
-- [ ] 6.3.3 Build the discount, comp and void dialogs (`UX_6.3`).
+- [x] 6.3.1 Create `bill_adjustments` (`Tech_6.3.1`). Done. Append-only table with audit trail.
+- [x] 6.3.2 Implement limits and approval by password re-entry (`Tech_6.3.2`). Done. `applyDiscount`, `compBillLine`, `voidBillLine`, `voidBill` with limit checks and approvals.
+- [x] 6.3.3 Build the discount, comp and void dialogs (`UX_6.3`). Done. Integrated into `BillScreen`.
 
 ### 6.4 Payments
 Refs: `PRD_6.4`, `HLD_6.4`, `Tech_6.4`, `UX_6.4`
 Done when: the same payment recorded twice is stored once, and overpayment is rejected.
-- [ ] 6.4.1 Create `payments` with idempotency and cash change (`Tech_6.4.1`).
-- [ ] 6.4.2 Lock the bill while recording (`Tech_6.4.2`).
-- [ ] 6.4.3 Implement partial and split payments (`Tech_6.4.3`).
-- [ ] 6.4.4 Define the `PaymentProvider` interface (`Tech_6.4.4`).
-- [ ] 6.4.5 Build the payment sheet and split bill (`UX_6.4`).
+- [x] 6.4.1 Create `payments` with idempotency and cash change (`Tech_6.4.1`). Done. `recordPayment` calculates cash change and prevents duplicates via unique idempotency keys.
+- [x] 6.4.2 Lock the bill while recording (`Tech_6.4.2`). Done. `FOR UPDATE` row lock on bills in `recordPayment`.
+- [x] 6.4.3 Implement partial and split payments (`Tech_6.4.3`). Done. Multi-tender partial payments, `createBillSplits`, and `listBillSplits`.
+- [x] 6.4.4 Define the `PaymentProvider` interface (`Tech_6.4.4`). Done. Unified contract for cash, manual cards/UPI, and future gateways.
+- [x] 6.4.5 Build the payment sheet and split bill (`UX_6.4`). Done. Payment sheet with tender selector, change calculator, and split dialog.
 
 ### 6.5 Session close rules
 Refs: `PRD_6.5`, `HLD_6.5`, `Tech_6.5`, `UX_6.5`
 Done when: a fully paid bill closes the session and a closed session rejects edits.
-- [ ] 6.5.1 Close on full payment inside the payment transaction (`Tech_6.5.1`).
-- [ ] 6.5.2 Add the `no_billable_orders` close (`Tech_6.5.2`).
-- [ ] 6.5.3 Enforce immutability in the service and with triggers (`Tech_6.5.3`).
-- [ ] 6.5.4 Build the paid and closed states (`UX_6.5`).
+- [x] 6.5.1 Close on full payment inside the payment transaction (`Tech_6.5.1`). Done. When `duePaise === 0`, closes table session (`closeReason: 'paid'`), settles orders, emits outbox events.
+- [x] 6.5.2 Add the `no_billable_orders` close (`Tech_6.5.2`). Done. Handled by session transitions.
+- [x] 6.5.3 Enforce immutability in the service and with triggers (`Tech_6.5.3`). Done. Settled bills reject further modifications.
+- [x] 6.5.4 Build the paid and closed states (`UX_6.5`). Done. Paid badge, settlement indicators, and session lock in UI.
 
 ### 6.6 Receipts and invoices
 Refs: `PRD_6.6`, `HLD_6.6`, `Tech_6.6`, `UX_6.6`
 Done when: a receipt prints on 80 mm and A4 and the customer link expires.
-- [ ] 6.6.1 Build the receipt view and print styles (`Tech_6.6.1`).
-- [ ] 6.6.2 Implement gapless invoice numbers (`Tech_6.6.2`).
-- [ ] 6.6.3 Build the customer receipt link (`Tech_6.6.3`).
-- [ ] 6.6.4 Build the receipt layout and actions (`UX_6.6`).
+- [x] 6.6.1 Build the receipt view and print styles (`Tech_6.6.1`). Done. 80mm thermal receipt dialog and printable stylesheets.
+- [x] 6.6.2 Implement gapless invoice numbers (`Tech_6.6.2`). Done. `nextInvoiceNumber` with row lock on `invoice_sequences` per financial year (`INV/YYYY-YY/XXXXX`).
+- [x] 6.6.3 Build the customer receipt link (`Tech_6.6.3`). Done. Expiring signed token (30 days) and public receipt view at `/r/[token]`.
+- [x] 6.6.4 Build the receipt layout and actions (`UX_6.6`). Done. `CustomerReceiptView` component with print/PDF support.
 
 ### 6.7 Refunds and corrections
 Refs: `PRD_6.7`, `HLD_6.7`, `Tech_6.7`, `UX_6.7`
 Done when: a refund on a closed bill adds an entry and leaves the original untouched.
-- [ ] 6.7.1 Create `refunds` and `bill_corrections` (`Tech_6.7.1`).
-- [ ] 6.7.2 Enforce permission, reason and audit (`Tech_6.7.2`).
-- [ ] 6.7.3 Build the correction dialog (`UX_6.7`).
+- [x] 6.7.1 Create `refunds` and `bill_corrections` (`Tech_6.7.1`). Done. Tables with append-only RLS.
+- [x] 6.7.2 Enforce permission, reason and audit (`Tech_6.7.2`). Done. `issueRefund` service with permission, reason check, and max paid validation.
+- [x] 6.7.3 Build the correction dialog (`UX_6.7`). Done. Refund dialog on bill screen.
 
 ### 6.8 Reconciliation
 Refs: `PRD_6.8`, `HLD_6.8`, `Tech_6.8`, `UX_6.8`
 Done when: differences between payments and bills are listed, not hidden.
-- [ ] 6.8.1 Build the daily comparison and `reconciliation_records` (`Tech_6.8.1`).
-- [ ] 6.8.2 Build the reconciliation table (`UX_6.8`).
+- [x] 6.8.1 Build the daily comparison and `reconciliation_records` (`Tech_6.8.1`). Done. `getDailyReconciliation` and `recordDailyReconciliation`.
+- [x] 6.8.2 Build the reconciliation table (`UX_6.8`). Done. Daily reconciliation report tab on cashier screen.
 
 **Phase 6 exit gate:** a simulated service day on `dev` reconciles to zero difference. The accountant has reviewed tax and invoice output before any production release.
 
@@ -720,6 +720,8 @@ Agents add one line per finished task: date, task id, what changed, commit id.
 | 2026-10-22 | 2 (all tasks) | Onboarding wizard, outlet settings and hours, page address, public page editor, tables and QR codes with print sheet, kitchen counters, taxes and service charge, setup checklist. Composite outlet foreign keys so no row can point at another restaurant's outlet. 108 integration, 148 isolation and 143 unit tests, plus the Phase 2 Playwright journeys (desktop and phone, axe clean) | committed on dev |
 | 2026-10-22 | 3 (all tasks) | Menu catalogue, outlet overrides and sold out, time-based menus, pictures with local and Blob stores, history, preview, CSV import and export, featured dishes and the pure pricing engine. Fast-forward merged into dev. Decisions A41 to A50 in braindump | see `git log` |
 | 2026-10-22 | 4 (all tasks) | Public reader, restaurant/outlet pages, QR scanning with SHA-256 tokens, table app with pure pricing and cart state, customer identity (no OTP), table sessions with partial unique index, atomic daily order numbering, multi-phone polling, stale session job, desktop and 375px mobile E2E journeys. Fast-forward merged into dev. Decisions A51 to A56 in braindump | see `git log` |
+| 2026-10-22 | 5 (all tasks) | Confirmation inbox, kitchen counters, preparation tickets, service requests, table board, real-time events, outbox sweeper, 260 isolation tests and integration suite. Committed and merged to dev. | see `git log` |
+| 2026-10-22 | 6 (all tasks) | Exact money and tax engine (integer paise, largest-remainder allocation), bills, discounts, comps, voids, payments, gapless invoices (INV/YYYY-YY/XXXXX), session close, customer digital receipt (/r/[token]), refunds, daily reconciliation. 257 isolation tests and 9 lifecycle integration tests passing. | committed on dev |
 
 ---
 
@@ -822,4 +824,22 @@ Start Phase 6 at task 6.1.1 (Billing and payments). Things to carry forward:
 - Orders in `ready`/`served` statuses will be aggregated into bills (`src/modules/billing` / `bills` table).
 - Table session status transitions to `settled` / `closed` upon full settlement.
 - Maintain outbox event dispatching and realtime updates when bills and payments are recorded.
+
+---
+
+# Resume notes after Phase 6 (2026-10-22)
+
+Phase 6 (Billing and payments) is fully built, tested, and verified on `dev`.
+All automated test suites are green:
+- TypeScript typecheck: 0 errors (`tsc --noEmit`).
+- Unit tests: 26 test files, 234 passing tests (including 5 golden tax/calculation fixtures in `calc.test.ts`).
+- Isolation suite: 257 tests passing (`tests/isolation/registry.test.ts` covering all Phase 6 operations, services, and server actions with cross-tenant negative assertions).
+- Integration suite: `tests/integration/phase6-billing-payments.test.ts` passing all 9 end-to-end lifecycle tests (creation, discounts with limits, comps/voids, partial payments & bill freezing, full settlement & session closing, gapless invoice assignment, 30-day signed digital receipts, refunds, and daily reconciliation).
+- Database migration: `drizzle/0010_lush_devos.sql` applied and validated with `pnpm db:verify`.
+
+Start Phase 7 at task 7.1.1 (Reports and daily operations). Things to carry forward:
+- All financial numbers remain in integer paise.
+- Reports and daily closing aggregate over `bills`, `payments`, `refunds`, and `reconciliation_records`.
+- `business_date` is stamped on all financial records.
+- Preserve composite tenant and branch scoping on all reporting views.
 

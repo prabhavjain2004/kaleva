@@ -63,6 +63,16 @@ export const AUDIT_ACTIONS = {
   "session.manual_closed": "A table session was closed manually",
   "order.cancelled": "An order was cancelled or voided",
 
+  // Billing and payments (Phase 6)
+  "bill.split": "A bill was divided into split parts",
+  "bill.discount_applied": "A discount was added to a bill",
+  "bill.line_comped": "An item was marked complimentary",
+  "bill.line_voided": "An item was voided from a bill",
+  "bill.voided": "An entire bill was voided",
+  "payment.recorded": "A payment was recorded on a bill",
+  "bill.refund_issued": "A refund was issued on a settled bill",
+  "billing.reconciliation_recorded": "Daily cash count and reconciliation was recorded",
+
   // Platform
   "platform.sign_in": "Platform administrator signed in",
   "platform.sign_in_failed": "Platform sign-in failed",

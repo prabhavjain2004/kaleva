@@ -19,6 +19,7 @@ import {
   participantTokenFor,
   placeOrder,
 } from "@/modules/orders";
+import { getOrCreateBillForSession, recordPayment } from "@/modules/billing";
 import { getPublicPageSettings, savePublicPageSettings, setHandle } from "@/modules/publicpage";
 import { operationRegistry } from "@/lib/http/pipeline";
 import { MemoryFileStore, overrideFileStore } from "@/lib/storage";
@@ -49,6 +50,7 @@ beforeAll(async () => {
   await import("@/modules/publicpage");
   await import("@/modules/menu");
   await import("@/modules/orders");
+  await import("@/modules/billing");
   await import("@/modules/platform");
   await loadAppOperations();
   const A = await makeTenant("isoa");
@@ -120,6 +122,14 @@ beforeAll(async () => {
   const aBoard = await getTableBoard(A.ownerCtx, A.branchId);
   const aSessionId = aBoard.find((t) => t.tableId === aOrderTable.tableId)?.sessionId ?? "";
 
+  const aBill = await getOrCreateBillForSession(A.ownerCtx, aSessionId);
+  const aBillLineId = aBill.lines[0]?.id ?? "";
+  const aPayment = await recordPayment(A.ownerCtx, aBill.id, {
+    method: "cash",
+    amountPaise: 1000,
+    idempotencyKey: "iso-seed-pay-1",
+  });
+
   fixture = {
     aCategoryId: aCategory.id,
     aItemId: aItem.id,
@@ -147,6 +157,9 @@ beforeAll(async () => {
     aSessionId,
     aTicketId,
     aServiceRequestId: waiterCall.requestId,
+    aBillId: aBill.id,
+    aBillLineId,
+    aPaymentId: aPayment.paymentId,
   };
 }, 180_000);
 

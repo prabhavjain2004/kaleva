@@ -1,0 +1,535 @@
+import { and, desc, eq, inArray, not } from "drizzle-orm";
+import type { Tx } from "@/lib/db";
+import { AppError } from "@/lib/errors";
+import { defineService } from "@/lib/http/pipeline";
+import { forTenant, type TenantContext } from "@/modules/access";
+import { assertBranchVisible } from "@/modules/tenancy";
+import { audit } from "@/modules/audit";
+import { branchSettings } from "@/modules/tenancy/schema";
+import { serviceChargeSettings } from "@/modules/taxes/schema";
+import { orders, orderLines, tableSessions } from "@/modules/orders/schema";
+import { calculateBill, type BillingLineInput, type BillDiscountInput } from "./calc";
+import {
+  bills,
+  billLines,
+  billAdjustments,
+  payments,
+  refunds,
+  billSplits,
+  type BillStatus,
+  type TaxBreakupItem,
+  type ModifierSnapshot,
+} from "./schema";
+
+export type BillDetailView = {
+  id: string;
+  organizationId: string;
+  branchId: string;
+  tableSessionId: string;
+  billNumber: number;
+  invoiceNumber: string | null;
+  invoiceDate: string | null;
+  status: BillStatus;
+  pricingMode: "tax_exclusive" | "tax_inclusive";
+  subtotalPaise: number;
+  discountPaise: number;
+  serviceChargePaise: number;
+  taxTotalPaise: number;
+  roundOffPaise: number;
+  totalPaise: number;
+  paidPaise: number;
+  refundedPaise: number;
+  duePaise: number;
+  taxBreakup: TaxBreakupItem[];
+  frozenAt: string | null;
+  paidAt: string | null;
+  createdAt: string;
+  lines: {
+    id: string;
+    orderId: string;
+    orderLineId: string;
+    itemName: string;
+    variantName: string;
+    quantity: number;
+    unitPricePaise: number;
+    modifiers: ModifierSnapshot[];
+    grossPaise: number;
+    discountPaise: number;
+    netPaise: number;
+    taxRateName: string;
+    taxRateBp: number;
+    taxPaise: number;
+    status: "active" | "comped" | "voided";
+    adjustmentReason: string | null;
+  }[];
+  adjustments: {
+    id: string;
+    billLineId: string | null;
+    type: string;
+    percentBp: number | null;
+    amountPaise: number;
+    reason: string;
+    appliedById: string;
+    approvedById: string | null;
+    createdAt: string;
+  }[];
+  payments: {
+    id: string;
+    method: string;
+    amountPaise: number;
+    tenderedPaise: number | null;
+    changePaise: number | null;
+    reference: string | null;
+    status: string;
+    recordedById: string;
+    createdAt: string;
+  }[];
+  refunds: {
+    id: string;
+    paymentId: string | null;
+    amountPaise: number;
+    reason: string;
+    notes: string | null;
+    issuedById: string;
+    createdAt: string;
+  }[];
+};
+
+/**
+ * Recalculates an open bill inside a transaction.
+ * If frozen, skips recalculation of lines unless forced.
+ */
+export async function recalculateBillTx(
+  tx: Tx,
+  billId: string,
+  options: { force?: boolean } = {},
+): Promise<void> {
+  const [bill] = await tx
+    .select()
+    .from(bills)
+    .where(eq(bills.id, billId))
+    .for("update");
+
+  if (!bill) {
+    throw AppError.notFound("Bill not found.");
+  }
+
+  if (bill.status === "void") {
+    return;
+  }
+
+  if (bill.frozenAt && !options.force) {
+    // Bill is frozen by payment: amounts cannot change under cashier
+    return;
+  }
+
+  // Fetch session orders that are confirmed and not cancelled
+  const eligibleOrders = await tx
+    .select()
+    .from(orders)
+    .where(
+      and(
+        eq(orders.tableSessionId, bill.tableSessionId),
+        inArray(orders.status, ["confirmed", "in_preparation", "ready", "served", "settled"]),
+      ),
+    );
+
+  const orderIds = eligibleOrders.map((o) => o.id);
+  const eligibleLines =
+    orderIds.length > 0
+      ? await tx.select().from(orderLines).where(inArray(orderLines.orderId, orderIds))
+      : [];
+
+  // Fetch outlet settings
+  const [bSettings] = await tx
+    .select()
+    .from(branchSettings)
+    .where(eq(branchSettings.branchId, bill.branchId))
+    .limit(1);
+
+  const [scSettings] = await tx
+    .select()
+    .from(serviceChargeSettings)
+    .where(eq(serviceChargeSettings.branchId, bill.branchId))
+    .limit(1);
+
+  const pricingMode = bSettings?.pricesIncludeTax ? "tax_inclusive" : "tax_exclusive";
+
+  // Fetch existing bill adjustments
+  const adjustments = await tx
+    .select()
+    .from(billAdjustments)
+    .where(eq(billAdjustments.billId, billId));
+
+  // Determine line inputs for calc
+  const calcInputs: BillingLineInput[] = eligibleLines.map((ol) => {
+    const lineAdj = adjustments
+      .filter((a) => a.billLineId === ol.id)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+    let status: "active" | "comped" | "voided" = "active";
+    let lineDiscountPaise = 0;
+
+    if (lineAdj) {
+      if (lineAdj.type === "comp") status = "comped";
+      else if (lineAdj.type === "void") status = "voided";
+      else lineDiscountPaise = lineAdj.amountPaise;
+    }
+
+    const modsTotal = ol.modifiers.reduce((sum: number, m) => sum + (m.pricePaise || 0), 0);
+
+    return {
+      id: ol.id,
+      itemName: ol.itemName,
+      variantName: ol.variantName,
+      quantity: ol.quantity,
+      unitPricePaise: ol.unitPricePaise,
+      modifiersPricePaise: modsTotal,
+      taxRateName: "GST",
+      taxRateBp: ol.taxRateBps,
+      status,
+      lineDiscountPaise,
+    };
+  });
+
+  // Check if there is a bill-level discount adjustment (take latest from append-only table)
+  const billDiscountAdj = adjustments
+    .filter((a) => a.billLineId === null)
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+  let billDiscount: BillDiscountInput = null;
+  if (billDiscountAdj) {
+    if (billDiscountAdj.type === "percent_discount" && billDiscountAdj.percentBp) {
+      billDiscount = { type: "percent", percentBp: billDiscountAdj.percentBp };
+    } else {
+      billDiscount = { type: "amount", amountPaise: billDiscountAdj.amountPaise };
+    }
+  }
+
+  const calc = calculateBill({
+    lines: calcInputs,
+    billDiscount,
+    pricingMode,
+    serviceCharge: {
+      enabled: scSettings?.enabled ?? false,
+      rateBp: scSettings?.rateBp ?? 0,
+      taxable: scSettings?.taxable ?? false,
+    },
+    paidPaise: bill.paidPaise,
+    refundedPaise: bill.refundedPaise,
+  });
+
+  const now = new Date();
+
+  // Re-sync bill_lines
+  await tx.delete(billLines).where(eq(billLines.billId, billId));
+
+  if (calc.lines.length > 0) {
+    const linesToInsert = calc.lines.map((cl) => {
+      const originalLine = eligibleLines.find((ol) => ol.id === cl.id)!;
+      return {
+        organizationId: bill.organizationId,
+        branchId: bill.branchId,
+        billId: bill.id,
+        orderId: originalLine.orderId,
+        orderLineId: originalLine.id,
+        itemName: cl.itemName,
+        variantName: cl.variantName,
+        quantity: cl.quantity,
+        unitPricePaise: cl.unitPricePaise,
+        modifiers: originalLine.modifiers.map((m) => ({
+          id: m.id,
+          name: m.name,
+          priceDeltaPaise: m.pricePaise,
+        })),
+        grossPaise: cl.grossPaise,
+        discountPaise: cl.discountPaise,
+        netPaise: cl.netPaise,
+        taxRateName: cl.taxRateName,
+        taxRateBp: cl.taxRateBp,
+        taxPaise: cl.taxPaise,
+        status: cl.status,
+        adjustmentReason:
+          adjustments
+            .filter((a) => a.billLineId === originalLine.id)
+            .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]?.reason ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+    });
+
+    await tx.insert(billLines).values(linesToInsert);
+  }
+
+  // Update bill totals
+  await tx
+    .update(bills)
+    .set({
+      pricingMode,
+      subtotalPaise: calc.subtotalPaise,
+      discountPaise: calc.discountPaise,
+      serviceChargePaise: calc.serviceChargePaise,
+      taxTotalPaise: calc.taxTotalPaise,
+      roundOffPaise: calc.roundOffPaise,
+      totalPaise: calc.totalPaise,
+      duePaise: calc.duePaise,
+      taxBreakup: calc.taxBreakup,
+      updatedAt: now,
+    })
+    .where(eq(bills.id, billId));
+}
+
+/**
+ * Fetches or creates one live bill for an active table session (Tech_6.2.1, PRD_6.2).
+ */
+export const getOrCreateBillForSession = defineService(
+  "billing.getOrCreateBillForSession",
+  async (ctx: TenantContext, sessionId: string): Promise<BillDetailView> => {
+    return forTenant(ctx, async (tx: Tx) => {
+      // 1. Check if an active bill already exists for this session
+      const [existingBill] = await tx
+        .select()
+        .from(bills)
+        .where(and(eq(bills.tableSessionId, sessionId), not(eq(bills.status, "void"))))
+        .limit(1);
+
+      if (existingBill) {
+        await assertBranchVisible(tx, existingBill.branchId);
+        // Recalculate bill if not frozen
+        if (!existingBill.frozenAt) {
+          await recalculateBillTx(tx, existingBill.id);
+        }
+        return await loadBillDetails(tx, existingBill.id);
+      }
+
+      // 2. Fetch session
+      const [session] = await tx
+        .select()
+        .from(tableSessions)
+        .where(eq(tableSessions.id, sessionId))
+        .limit(1);
+
+      if (!session) {
+        throw AppError.notFound("Table session not found.");
+      }
+
+      await assertBranchVisible(tx, session.branchId);
+
+      // Create new bill row
+      const now = new Date();
+      const [created] = await tx
+        .insert(bills)
+        .values({
+          organizationId: session.organizationId,
+          branchId: session.branchId,
+          tableSessionId: session.id,
+          status: "open",
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
+
+      // Recalculate and populate lines
+      await recalculateBillTx(tx, created!.id);
+
+      return await loadBillDetails(tx, created!.id);
+    });
+  },
+);
+
+/**
+ * Loads bill by bill ID with lines, adjustments, and payments (Tech_6.2.3, UX_6.2.1).
+ */
+export const getBill = defineService(
+  "billing.getBill",
+  async (ctx: TenantContext, billId: string): Promise<BillDetailView> => {
+    return forTenant(ctx, async (tx: Tx) => {
+      const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).limit(1);
+      if (!bill) {
+        throw AppError.notFound("Bill not found.");
+      }
+      await assertBranchVisible(tx, bill.branchId);
+      return await loadBillDetails(tx, bill.id);
+    });
+  },
+);
+
+/**
+ * Gets bill by session ID.
+ */
+export const getBillBySession = defineService(
+  "billing.getBillBySession",
+  async (ctx: TenantContext, sessionId: string): Promise<BillDetailView | null> => {
+    return forTenant(ctx, async (tx: Tx) => {
+      const [bill] = await tx
+        .select()
+        .from(bills)
+        .where(and(eq(bills.tableSessionId, sessionId), not(eq(bills.status, "void"))))
+        .limit(1);
+
+      if (!bill) return null;
+      await assertBranchVisible(tx, bill.branchId);
+      return await loadBillDetails(tx, bill.id);
+    });
+  },
+);
+
+/**
+ * Creates split bill parts (Tech_6.4.3, UX_6.4.3).
+ */
+export const createBillSplits = defineService(
+  "billing.createBillSplits",
+  async (
+    ctx: TenantContext,
+    billId: string,
+    splits: { splitType: "by_amount" | "by_item" | "by_person"; label: string; amountPaise: number }[],
+  ) => {
+    return forTenant(ctx, async (tx: Tx) => {
+      const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).limit(1);
+      if (!bill) throw AppError.notFound("Bill not found.");
+      await assertBranchVisible(tx, bill.branchId);
+
+      if (bill.status === "paid" || bill.status === "void") {
+        throw AppError.rule("Cannot split a settled or voided bill.");
+      }
+
+      if (splits.length === 0) {
+        throw AppError.validation("Provide at least one split part.");
+      }
+
+      const totalSplit = splits.reduce((sum, s) => sum + s.amountPaise, 0);
+      if (totalSplit !== bill.totalPaise) {
+        throw AppError.rule(
+          `The split parts must add up exactly to the bill total (₹${(bill.totalPaise / 100).toFixed(2)}).`,
+        );
+      }
+
+      // Delete existing splits for this bill
+      await tx.delete(billSplits).where(eq(billSplits.billId, billId));
+
+      const rows = splits.map((s) => ({
+        organizationId: bill.organizationId,
+        branchId: bill.branchId,
+        billId: bill.id,
+        splitType: s.splitType,
+        label: s.label,
+        amountPaise: s.amountPaise,
+        status: "pending",
+      }));
+
+      await tx.insert(billSplits).values(rows);
+
+      await audit(tx, {
+        organizationId: bill.organizationId,
+        branchId: bill.branchId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "bill.split",
+        entity: { type: "bill", id: bill.id },
+        after: { splitCount: splits.length, totalSplitPaise: totalSplit },
+      });
+
+      return { success: true, count: splits.length };
+    });
+  },
+);
+
+/**
+ * Lists bill splits for a bill.
+ */
+export const listBillSplits = defineService(
+  "billing.listBillSplits",
+  async (ctx: TenantContext, billId: string) => {
+    return forTenant(ctx, async (tx: Tx) => {
+      const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).limit(1);
+      if (!bill) throw AppError.notFound("Bill not found.");
+      await assertBranchVisible(tx, bill.branchId);
+
+      return await tx.select().from(billSplits).where(eq(billSplits.billId, billId));
+    });
+  },
+);
+
+async function loadBillDetails(tx: Tx, billId: string): Promise<BillDetailView> {
+  const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).limit(1);
+  if (!bill) throw AppError.notFound("Bill not found.");
+
+  const lines = await tx.select().from(billLines).where(eq(billLines.billId, billId));
+  const adjustments = await tx
+    .select()
+    .from(billAdjustments)
+    .where(eq(billAdjustments.billId, billId));
+  const billPayments = await tx.select().from(payments).where(eq(payments.billId, billId));
+  const billRefunds = await tx.select().from(refunds).where(eq(refunds.billId, billId));
+
+  return {
+    id: bill.id,
+    organizationId: bill.organizationId,
+    branchId: bill.branchId,
+    tableSessionId: bill.tableSessionId,
+    billNumber: bill.billNumber,
+    invoiceNumber: bill.invoiceNumber,
+    invoiceDate: bill.invoiceDate,
+    status: bill.status as BillStatus,
+    pricingMode: bill.pricingMode as "tax_exclusive" | "tax_inclusive",
+    subtotalPaise: bill.subtotalPaise,
+    discountPaise: bill.discountPaise,
+    serviceChargePaise: bill.serviceChargePaise,
+    taxTotalPaise: bill.taxTotalPaise,
+    roundOffPaise: bill.roundOffPaise,
+    totalPaise: bill.totalPaise,
+    paidPaise: bill.paidPaise,
+    refundedPaise: bill.refundedPaise,
+    duePaise: bill.duePaise,
+    taxBreakup: bill.taxBreakup,
+    frozenAt: bill.frozenAt ? bill.frozenAt.toISOString() : null,
+    paidAt: bill.paidAt ? bill.paidAt.toISOString() : null,
+    createdAt: bill.createdAt.toISOString(),
+    lines: lines.map((l) => ({
+      id: l.id,
+      orderId: l.orderId,
+      orderLineId: l.orderLineId,
+      itemName: l.itemName,
+      variantName: l.variantName,
+      quantity: l.quantity,
+      unitPricePaise: l.unitPricePaise,
+      modifiers: l.modifiers,
+      grossPaise: l.grossPaise,
+      discountPaise: l.discountPaise,
+      netPaise: l.netPaise,
+      taxRateName: l.taxRateName,
+      taxRateBp: l.taxRateBp,
+      taxPaise: l.taxPaise,
+      status: l.status as "active" | "comped" | "voided",
+      adjustmentReason: l.adjustmentReason,
+    })),
+    adjustments: adjustments.map((a) => ({
+      id: a.id,
+      billLineId: a.billLineId,
+      type: a.type,
+      percentBp: a.percentBp,
+      amountPaise: a.amountPaise,
+      reason: a.reason,
+      appliedById: a.appliedById,
+      approvedById: a.approvedById,
+      createdAt: a.createdAt.toISOString(),
+    })),
+    payments: billPayments.map((p) => ({
+      id: p.id,
+      method: p.method,
+      amountPaise: p.amountPaise,
+      tenderedPaise: p.tenderedPaise,
+      changePaise: p.changePaise,
+      reference: p.reference,
+      status: p.status,
+      recordedById: p.recordedById,
+      createdAt: p.createdAt.toISOString(),
+    })),
+    refunds: billRefunds.map((r) => ({
+      id: r.id,
+      paymentId: r.paymentId,
+      amountPaise: r.amountPaise,
+      reason: r.reason,
+      notes: r.notes,
+      issuedById: r.issuedById,
+      createdAt: r.createdAt.toISOString(),
+    })),
+  };
+}

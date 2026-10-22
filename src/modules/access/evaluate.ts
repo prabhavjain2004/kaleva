@@ -141,6 +141,7 @@ export const SHIPPED_ROUTES: ReadonlySet<string> = new Set([
   "/app/settings",
   "/app/tables",
   "/app/menu",
+  "/app/billing",
 ]);
 
 /** The first screen after sign-in comes from the permissions the person holds (Tech_1.4.6, UX_1.2.2). */

@@ -135,6 +135,21 @@ import {
   unlockTableOrdering,
   type TableContext,
 } from "@/modules/orders";
+import {
+  applyDiscount,
+  compBillLine,
+  createBillSplits,
+  getBill,
+  getBillBySession,
+  getDailyReconciliation,
+  getOrCreateBillForSession,
+  issueRefund,
+  listBillSplits,
+  recordDailyReconciliation,
+  recordPayment,
+  voidBill,
+  voidBillLine,
+} from "@/modules/billing";
 import { resolveQrToken } from "@/modules/tables";
 import { AppError } from "@/lib/errors";
 import sharp from "sharp";
@@ -178,6 +193,10 @@ export type Fixture = {
   aSessionId: string;
   aTicketId: string;
   aServiceRequestId: string;
+  /** Phase 6: billing & payments */
+  aBillId: string;
+  aBillLineId: string;
+  aPaymentId: string;
 };
 
 async function refused(
@@ -1046,4 +1065,105 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "tables.unlockTableOrderingAction": { coveredBy: "orders.unlockTableOrdering" },
   "tables.acknowledgeServiceRequestAction": { coveredBy: "orders.acknowledgeServiceRequest" },
   "tables.resolveServiceRequestAction": { coveredBy: "orders.resolveServiceRequest" },
+
+  // Phase 6: Billing and payments (Tech_6.*)
+  "billing.getOrCreateBillForSession": {
+    negative: async (f) => {
+      await refused(getOrCreateBillForSession(f.bCtx, f.aSessionId));
+    },
+  },
+  "billing.getBill": {
+    negative: async (f) => {
+      await refused(getBill(f.bCtx, f.aBillId));
+    },
+  },
+  "billing.getBillBySession": {
+    negative: async (f) => {
+      expect(await getBillBySession(f.bCtx, f.aSessionId)).toBeNull();
+    },
+  },
+  "billing.createBillSplits": {
+    negative: async (f) => {
+      await refused(
+        createBillSplits(f.bCtx, f.aBillId, [
+          { splitType: "by_amount", label: "Split 1", amountPaise: 1000 },
+        ]),
+      );
+    },
+  },
+  "billing.listBillSplits": {
+    negative: async (f) => {
+      await refused(listBillSplits(f.bCtx, f.aBillId));
+    },
+  },
+  "billing.applyDiscount": {
+    negative: async (f) => {
+      await refused(
+        applyDiscount(f.bCtx, f.aBillId, {
+          type: "percent",
+          percentBp: 1000,
+          reason: "cross tenant test",
+        }),
+      );
+    },
+  },
+  "billing.compBillLine": {
+    negative: async (f) => {
+      await refused(compBillLine(f.bCtx, f.aBillId, f.aBillLineId, "cross tenant test"));
+    },
+  },
+  "billing.voidBillLine": {
+    negative: async (f) => {
+      await refused(voidBillLine(f.bCtx, f.aBillId, f.aBillLineId, "cross tenant test"));
+    },
+  },
+  "billing.voidBill": {
+    negative: async (f) => {
+      await refused(voidBill(f.bCtx, f.aBillId, "cross tenant test"));
+    },
+  },
+  "billing.recordPayment": {
+    negative: async (f) => {
+      await refused(
+        recordPayment(f.bCtx, f.aBillId, {
+          method: "cash",
+          amountPaise: 1000,
+          idempotencyKey: "iso-test-pay-1",
+        }),
+      );
+    },
+  },
+  "billing.issueRefund": {
+    negative: async (f) => {
+      await refused(
+        issueRefund(f.bCtx, f.aBillId, {
+          paymentId: f.aPaymentId,
+          amountPaise: 1000,
+          reason: "cross tenant test",
+        }),
+      );
+    },
+  },
+  "billing.getDailyReconciliation": {
+    negative: async (f) => {
+      await refused(getDailyReconciliation(f.bCtx, f.A.branchId, "2026-10-22"));
+    },
+  },
+  "billing.recordDailyReconciliation": {
+    negative: async (f) => {
+      await refused(
+        recordDailyReconciliation(f.bCtx, f.A.branchId, "2026-10-22", 10000),
+      );
+    },
+  },
+
+  // Phase 6 Server Actions
+  "billing.applyDiscountAction": { coveredBy: "billing.applyDiscount" },
+  "billing.compBillLineAction": { coveredBy: "billing.compBillLine" },
+  "billing.voidBillLineAction": { coveredBy: "billing.voidBillLine" },
+  "billing.voidBillAction": { coveredBy: "billing.voidBill" },
+  "billing.recordPaymentAction": { coveredBy: "billing.recordPayment" },
+  "billing.splitBillAction": { coveredBy: "billing.createBillSplits" },
+  "billing.issueRefundAction": { coveredBy: "billing.issueRefund" },
+  "billing.recordReconciliationAction": { coveredBy: "billing.recordDailyReconciliation" },
 };

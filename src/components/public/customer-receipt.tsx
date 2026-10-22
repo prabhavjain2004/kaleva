@@ -1,0 +1,211 @@
+"use client";
+
+import * as React from "react";
+import { Printer, CheckCircle2, Receipt } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import type { ReceiptViewData } from "@/modules/billing/receipt";
+
+function formatRupees(paise: number): string {
+  const rs = Math.abs(paise) / 100;
+  const formatted = rs.toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return paise < 0 ? `-₹${formatted}` : `₹${formatted}`;
+}
+
+export function CustomerReceiptView({ receipt }: { receipt: ReceiptViewData }) {
+  const isPaid = receipt.duePaise === 0;
+
+  return (
+    <div className="min-h-screen bg-bg-secondary py-8 px-4 flex flex-col items-center justify-start print:bg-white print:p-0">
+      {/* Action Header - hidden when printing */}
+      <div className="w-full max-w-md mb-4 flex items-center justify-between print:hidden">
+        <div className="flex items-center gap-2">
+          <Receipt className="size-5 text-primary" />
+          <span className="font-medium text-sm text-text-muted">Digital Receipt</span>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => window.print()}
+          className="gap-2"
+        >
+          <Printer className="size-4" />
+          Print / Save PDF
+        </Button>
+      </div>
+
+      {/* 80mm styled receipt card */}
+      <div className="w-full max-w-md bg-surface border border-border shadow-sm rounded-xl p-6 print:border-none print:shadow-none print:p-2 print:max-w-[80mm] print:mx-auto font-mono text-sm text-text">
+        {/* Restaurant Header */}
+        <div className="text-center pb-4 border-b border-dashed border-border-strong space-y-1">
+          <h1 className="text-xl font-bold tracking-tight uppercase font-sans text-text">
+            {receipt.restaurantName}
+          </h1>
+          <p className="text-xs text-text-muted">{receipt.branchName}</p>
+          {receipt.branchAddress && (
+            <p className="text-xs text-text-muted">{receipt.branchAddress}</p>
+          )}
+          {receipt.gstin && (
+            <p className="text-xs text-text-muted font-mono">GSTIN: {receipt.gstin}</p>
+          )}
+
+          {isPaid && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 mt-2 rounded-full bg-success/10 text-success text-xs font-semibold uppercase tracking-wider print:border print:border-current">
+              <CheckCircle2 className="size-3.5" />
+              Paid
+            </div>
+          )}
+        </div>
+
+        {/* Invoice / Bill Meta */}
+        <div className="py-3 border-b border-dashed border-border-strong text-xs space-y-1">
+          <div className="flex justify-between">
+            <span className="text-text-muted">Invoice No:</span>
+            <span className="font-semibold">{receipt.invoiceNumber ?? `Bill #${receipt.billNumber}`}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-text-muted">Date:</span>
+            <span>{receipt.invoiceDate ?? receipt.billDate}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-text-muted">Table:</span>
+            <span className="font-semibold">{receipt.tableLabel}</span>
+          </div>
+        </div>
+
+        {/* Line Items */}
+        <div className="py-3 border-b border-dashed border-border-strong">
+          <div className="flex justify-between text-xs font-semibold text-text-muted pb-2 border-b border-border">
+            <span>Item</span>
+            <span>Qty x Rate</span>
+            <span>Amount</span>
+          </div>
+
+          <div className="divide-y divide-border/40 text-xs">
+            {receipt.lines.map((line, idx) => (
+              <div key={idx} className="py-2 space-y-0.5">
+                <div className="flex justify-between font-medium">
+                  <span className="pr-2">{line.itemName}</span>
+                  <span className="whitespace-nowrap font-semibold">
+                    {formatRupees(line.grossPaise)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-text-muted text-[11px]">
+                  <span>
+                    {line.variantName}
+                    {line.modifiers.length > 0 &&
+                      ` (+${line.modifiers.map((m) => m.name).join(", ")})`}
+                  </span>
+                  <span>
+                    {line.quantity} × {formatRupees(line.unitPricePaise)}
+                  </span>
+                </div>
+                {line.discountPaise > 0 && (
+                  <div className="flex justify-between text-success text-[11px]">
+                    <span>Discount</span>
+                    <span>-{formatRupees(line.discountPaise)}</span>
+                  </div>
+                )}
+                {line.status === "comp" && (
+                  <span className="text-[10px] font-bold text-success uppercase">[COMPED]</span>
+                )}
+                {line.status === "void" && (
+                  <span className="text-[10px] font-bold text-danger uppercase">[VOIDED]</span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Totals */}
+        <div className="py-3 border-b border-dashed border-border-strong space-y-1.5 text-xs">
+          <div className="flex justify-between">
+            <span className="text-text-muted">Subtotal:</span>
+            <span>{formatRupees(receipt.subtotalPaise)}</span>
+          </div>
+
+          {receipt.discountPaise > 0 && (
+            <div className="flex justify-between text-success font-medium">
+              <span>Discounts:</span>
+              <span>-{formatRupees(receipt.discountPaise)}</span>
+            </div>
+          )}
+
+          {receipt.serviceChargePaise > 0 && (
+            <div className="flex justify-between">
+              <span className="text-text-muted">Service Charge:</span>
+              <span>{formatRupees(receipt.serviceChargePaise)}</span>
+            </div>
+          )}
+
+          {receipt.taxBreakup.map((tb, idx) => (
+            <div key={idx} className="flex justify-between text-text-muted">
+              <span>
+                {tb.rateName} ({(tb.rateBp / 100).toFixed(1)}%):
+              </span>
+              <span>{formatRupees(tb.taxPaise)}</span>
+            </div>
+          ))}
+
+          {receipt.roundOffPaise !== 0 && (
+            <div className="flex justify-between text-text-muted">
+              <span>Round Off:</span>
+              <span>{formatRupees(receipt.roundOffPaise)}</span>
+            </div>
+          )}
+
+          <div className="flex justify-between text-base font-bold pt-2 border-t border-border font-sans">
+            <span>Total:</span>
+            <span>{formatRupees(receipt.totalPaise)}</span>
+          </div>
+
+          <div className="flex justify-between text-xs pt-1 text-text-muted">
+            <span>Paid:</span>
+            <span className="font-semibold text-text">{formatRupees(receipt.paidPaise)}</span>
+          </div>
+
+          {receipt.duePaise > 0 && (
+            <div className="flex justify-between text-xs text-danger font-bold">
+              <span>Balance Due:</span>
+              <span>{formatRupees(receipt.duePaise)}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Payments Summary */}
+        {receipt.payments.length > 0 && (
+          <div className="py-3 border-b border-dashed border-border-strong text-xs space-y-1">
+            <p className="font-semibold text-text-muted uppercase text-[11px]">Payment Details</p>
+            {receipt.payments.map((p, idx) => (
+              <div key={idx} className="space-y-0.5">
+                <div className="flex justify-between">
+                  <span className="capitalize font-medium">{p.method.replace("_", " ")}:</span>
+                  <span>{formatRupees(p.amountPaise)}</span>
+                </div>
+                {p.tenderedPaise != null && p.changePaise != null && (
+                  <div className="flex justify-between text-text-muted text-[11px]">
+                    <span>Tendered: {formatRupees(p.tenderedPaise)}</span>
+                    <span>Change: {formatRupees(p.changePaise)}</span>
+                  </div>
+                )}
+                {p.reference && (
+                  <div className="text-[10px] text-text-muted">Ref: {p.reference}</div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Footer */}
+        <div className="pt-4 text-center text-[11px] text-text-muted space-y-1 font-sans">
+          <p className="font-medium">Thank you for dining with us!</p>
+          <p className="text-[10px] text-text-muted/80">
+            Valid digital copy. Link expires {receipt.expiresAt}.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
