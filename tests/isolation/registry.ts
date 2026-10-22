@@ -72,6 +72,7 @@ import {
   saveTaxDetails,
 } from "@/modules/taxes";
 import {
+  applyMenuImport,
   attachGroup,
   createCategory,
   createGroup,
@@ -81,7 +82,14 @@ import {
   deleteItem,
   detachGroup,
   duplicateItem,
+  exportMenuCsv,
   getBuilderMenu,
+  getFeatured,
+  getPreviewMenu,
+  listMenuHistory,
+  previewMenuImport,
+  setFeatured,
+  templateCsv,
   getItemOutletDifferences,
   getResetSoldOutDaily,
   moveItems,
@@ -671,11 +679,73 @@ export const REGISTRY: Record<string, Entry> = {
     },
   },
 
+  "menu.previewMenuImport": {
+    negative: async (f) => {
+      // B checks a file naming A's tax rate: it is unknown to B, so the file is rejected and nothing leaks.
+      const csv = `category,item,dietary_mark,price,tax_rate
+Mains,Probe,veg,10,${f.aTaxRateName}`;
+      const plan = await previewMenuImport(f.bCtx, csv);
+      expect(plan.ok).toBe(false);
+      expect(plan.errors[0]?.message).toMatch(/not set up/);
+    },
+  },
+  "menu.applyMenuImport": {
+    negative: async (f) => {
+      await refused(
+        applyMenuImport(
+          f.bCtx,
+          `category,item,dietary_mark,price,tax_rate
+Mains,Probe,veg,10,${f.aTaxRateName}`,
+        ),
+        ["validation_failed"],
+      );
+      // Importing the template into B changes nothing for A.
+      const before = (await getBuilderMenu(f.A.ownerCtx)).items.length;
+      await expect(applyMenuImport(f.bCtx, templateCsv())).rejects.toBeInstanceOf(AppError);
+      expect((await getBuilderMenu(f.A.ownerCtx)).items.length).toBe(before);
+    },
+  },
+  "menu.exportMenuCsv": {
+    negative: async (f) => {
+      const csv = await exportMenuCsv(f.bCtx);
+      expect(csv).not.toContain("Isolation tikka");
+    },
+  },
+  "menu.listMenuHistory": {
+    negative: async (f) => {
+      const page = await listMenuHistory(f.bCtx, { limit: 100 });
+      expect(
+        page.items.some((i) => i.entityId === f.aItemId || i.entityName === "Isolation tikka"),
+      ).toBe(false);
+    },
+  },
+  "menu.getPreviewMenu": {
+    negative: async (f) => {
+      await refused(getPreviewMenu(f.bCtx, f.A.branchId), ["forbidden", "not_found"]);
+    },
+  },
+  "menu.getFeatured": {
+    negative: async (f) => {
+      await refused(getFeatured(f.bCtx, f.A.branchId), ["forbidden", "not_found"]);
+      expect((await getFeatured(f.bCtx, null)).items).toEqual([]);
+    },
+  },
+  "menu.setFeatured": {
+    negative: async (f) =>
+      refused(setFeatured(f.bCtx, null, [f.aItemId]), [
+        "validation_failed",
+        "not_found",
+        "forbidden",
+      ]),
+  },
+
   // Phase 3: pictures (Tech_3.3).
   "media.uploadImage": {
     negative: async (f) => {
       // B uploads into B's own path; nothing appears for A and A's folder is never named.
-      const bytes = await sharp({ create: { width: 33, height: 22, channels: 3, background: "#123456" } })
+      const bytes = await sharp({
+        create: { width: 33, height: 22, channels: 3, background: "#123456" },
+      })
         .png()
         .toBuffer();
       const mine = await uploadImage(f.bCtx, "menu", bytes);
@@ -685,10 +755,12 @@ export const REGISTRY: Record<string, Entry> = {
   },
   "route:media.upload": { coveredBy: "media.uploadImage" },
   "route:media.file": {
-    exempt: "Serves public pictures by an unguessable content-hash path, like the Blob store. Takes no tenant input.",
+    exempt:
+      "Serves public pictures by an unguessable content-hash path, like the Blob store. Takes no tenant input.",
   },
   "route:jobs.mediaCleanup": {
-    exempt: "System job authenticated by the cron secret. Takes no input and deletes only unused files older than a week.",
+    exempt:
+      "System job authenticated by the cron secret. Takes no input and deletes only unused files older than a week.",
   },
 
   // Phase 2 Server Actions and routes. They take the organisation from the session and only call the services above.

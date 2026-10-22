@@ -19,7 +19,7 @@ import { groupView, modifierView, type GroupView } from "./views";
  * is priced (HLD_3.1.3); here we only store them in a shape that makes sense.
  */
 
-async function replaceModifiers(
+export async function replaceModifiers(
   tx: Tx,
   organizationId: string,
   groupId: string,

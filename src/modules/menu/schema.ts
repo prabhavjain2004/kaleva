@@ -432,3 +432,41 @@ export const menuSchedules = pgTable(
     ...platformReadPolicies("menu_schedules"),
   ],
 );
+
+/**
+ * The dishes an owner features on the public page (Tech_3.7.1). A list can belong to the whole restaurant
+ * (`branch_id` null) or to one outlet, which then uses its own list. A small fixed maximum keeps the page
+ * focused; the service enforces it.
+ */
+export const featuredItems = pgTable(
+  "featured_items",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id").notNull(),
+    branchId: uuid("branch_id"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: "featured_items_item_fk",
+      columns: [t.itemId, t.organizationId],
+      foreignColumns: [menuItems.id, menuItems.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "featured_items_branch_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branches.id, branches.organizationId],
+    }).onDelete("cascade"),
+    uniqueIndex("featured_items_org_item_uq")
+      .on(t.organizationId, t.itemId)
+      .where(sql`${t.branchId} is null`),
+    uniqueIndex("featured_items_branch_item_uq")
+      .on(t.branchId, t.itemId)
+      .where(sql`${t.branchId} is not null`),
+    index("featured_items_org_idx").on(t.organizationId, t.branchId, t.sortOrder),
+    ...tenantPolicies("featured_items"),
+    ...platformReadPolicies("featured_items"),
+  ],
+);
