@@ -10,6 +10,7 @@ import {
 import { createStation } from "@/modules/stations";
 import { createArea, createTable } from "@/modules/tables";
 import { addTaxRate, saveTaxDetails } from "@/modules/taxes";
+import { attachGroup, createCategory, createGroup, createItem } from "@/modules/menu";
 import { getPublicPageSettings, savePublicPageSettings, setHandle } from "@/modules/publicpage";
 import { operationRegistry } from "@/lib/http/pipeline";
 import { REGISTRY, type Fixture } from "./registry";
@@ -36,6 +37,7 @@ beforeAll(async () => {
   await import("@/modules/tables");
   await import("@/modules/taxes");
   await import("@/modules/publicpage");
+  await import("@/modules/menu");
   await import("@/modules/platform");
   await loadAppOperations();
   const A = await makeTenant("isoa");
@@ -60,7 +62,25 @@ beforeAll(async () => {
   const aTagline = "Isolation A tagline";
   const aPage = await getPublicPageSettings(A.ownerCtx);
   await savePublicPageSettings(A.ownerCtx, { ...aPage, accentCustom: undefined, tagline: aTagline });
+  const aCategory = await createCategory(A.ownerCtx, { name: "Isolation starters" });
+  const aItem = await createItem(A.ownerCtx, {
+    categoryId: aCategory.id,
+    name: "Isolation tikka",
+    dietaryMark: "veg",
+    taxRateName: aTaxRateName,
+    variants: [{ name: "Regular", pricePaise: 25000 }],
+  });
+  const aGroup = await createGroup(A.ownerCtx, {
+    name: "Isolation dips",
+    minSelect: 0,
+    maxSelect: 2,
+    modifiers: [{ name: "Mint", priceDeltaPaise: 1000 }],
+  });
+  await attachGroup(A.ownerCtx, aItem.id, aGroup.id);
   fixture = {
+    aCategoryId: aCategory.id,
+    aItemId: aItem.id,
+    aGroupId: aGroup.id,
     aStationId: aStation.id,
     aAreaId: aArea.id,
     aTableId: aTable.id,

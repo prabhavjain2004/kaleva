@@ -7,6 +7,7 @@ export {
   getServiceCharge,
   getTaxDetails,
   insertServiceCharge,
+  listTaxRateNames,
   listTaxRates,
   saveServiceCharge,
   saveTaxDetails,

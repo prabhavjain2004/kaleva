@@ -20,3 +20,12 @@ export { areas, tables, qrCredentials } from "../../src/modules/tables/schema";
 export { handles, publicPageSettings } from "../../src/modules/publicpage/schema";
 export { taxRates, serviceChargeSettings } from "../../src/modules/taxes/schema";
 export { onboardingProgress, onboardingEvents } from "../../src/modules/onboarding/schema";
+export {
+  itemModifierGroups,
+  itemVariants,
+  menuCategories,
+  menuChangeLog,
+  menuItems,
+  modifierGroups,
+  modifiers,
+} from "../../src/modules/menu/schema";

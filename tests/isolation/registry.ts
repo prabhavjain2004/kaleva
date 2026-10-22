@@ -71,6 +71,27 @@ import {
   saveServiceCharge,
   saveTaxDetails,
 } from "@/modules/taxes";
+import {
+  attachGroup,
+  createCategory,
+  createGroup,
+  createItem,
+  deleteCategory,
+  deleteGroup,
+  deleteItem,
+  detachGroup,
+  duplicateItem,
+  getBuilderMenu,
+  moveItems,
+  renameCategory,
+  reorderCategories,
+  reorderItemGroups,
+  reorderItems,
+  setCategoryStatus,
+  setItemStatus,
+  updateGroup,
+  updateItem,
+} from "@/modules/menu";
 import { AppError } from "@/lib/errors";
 import type { Tenant } from "../support/fixtures";
 
@@ -95,6 +116,10 @@ export type Fixture = {
   aHandle: string;
   aTaxRateName: string;
   aTagline: string;
+  /** Phase 3 rows that belong to tenant A. */
+  aCategoryId: string;
+  aItemId: string;
+  aGroupId: string;
 };
 
 async function refused(
@@ -428,6 +453,68 @@ export const REGISTRY: Record<string, Entry> = {
   "platform.signOutNow": { exempt: "Ends the caller's own Super Admin session." },
   "platform.action.openAccess": { coveredBy: "platform.openSupportAccess" },
   "platform.action.endAccess": { coveredBy: "platform.revokeSupportAccess" },
+
+  // Phase 3: the menu catalogue (Tech_3.1).
+  "menu.getBuilderMenu": {
+    negative: async (f) => {
+      const menu = await getBuilderMenu(f.bCtx);
+      expect(menu.items.some((i) => i.id === f.aItemId)).toBe(false);
+      expect(menu.categories.some((c) => c.id === f.aCategoryId)).toBe(false);
+      expect(menu.groups.some((g) => g.id === f.aGroupId)).toBe(false);
+    },
+  },
+  "menu.createCategory": {
+    negative: async (f) => refused(createCategory(f.bCtx, { name: "Under A", parentId: f.aCategoryId })),
+  },
+  "menu.renameCategory": { negative: async (f) => refused(renameCategory(f.bCtx, f.aCategoryId, "Taken")) },
+  "menu.setCategoryStatus": {
+    negative: async (f) => refused(setCategoryStatus(f.bCtx, f.aCategoryId, "published")),
+  },
+  "menu.deleteCategory": { negative: async (f) => refused(deleteCategory(f.bCtx, f.aCategoryId)) },
+  "menu.reorderCategories": {
+    negative: async (f) => refused(reorderCategories(f.bCtx, null, [f.aCategoryId]), ["conflict", "not_found"]),
+  },
+  "menu.createItem": {
+    negative: async (f) =>
+      refused(
+        createItem(f.bCtx, {
+          categoryId: f.aCategoryId,
+          name: "Into A",
+          dietaryMark: "veg",
+          taxRateName: f.aTaxRateName,
+          variants: [{ name: "Regular", pricePaise: 100 }],
+        }),
+        ["validation_failed", "not_found"],
+      ),
+  },
+  "menu.updateItem": { negative: async (f) => refused(updateItem(f.bCtx, f.aItemId, { name: "Taken" })) },
+  "menu.setItemStatus": { negative: async (f) => refused(setItemStatus(f.bCtx, f.aItemId, "published")) },
+  "menu.deleteItem": { negative: async (f) => refused(deleteItem(f.bCtx, f.aItemId)) },
+  "menu.duplicateItem": { negative: async (f) => refused(duplicateItem(f.bCtx, f.aItemId)) },
+  "menu.moveItems": {
+    negative: async (f) => refused(moveItems(f.bCtx, [f.aItemId], f.aCategoryId), ["validation_failed", "not_found"]),
+  },
+  "menu.reorderItems": {
+    negative: async (f) => refused(reorderItems(f.bCtx, f.aCategoryId, [f.aItemId]), ["conflict", "not_found"]),
+  },
+  "menu.createGroup": {
+    negative: async (f) => {
+      // It creates inside B only; A's groups are untouched.
+      const before = (await getBuilderMenu(f.A.ownerCtx)).groups.length;
+      await createGroup(f.bCtx, { name: "B extras", minSelect: 0, maxSelect: null, modifiers: [{ name: "x" }] });
+      expect((await getBuilderMenu(f.A.ownerCtx)).groups.length).toBe(before);
+    },
+  },
+  "menu.updateGroup": {
+    negative: async (f) =>
+      refused(updateGroup(f.bCtx, f.aGroupId, { name: "Taken", minSelect: 0, maxSelect: null, modifiers: [{ name: "x" }] })),
+  },
+  "menu.deleteGroup": { negative: async (f) => refused(deleteGroup(f.bCtx, f.aGroupId)) },
+  "menu.attachGroup": { negative: async (f) => refused(attachGroup(f.bCtx, f.aItemId, f.aGroupId)) },
+  "menu.detachGroup": { negative: async (f) => refused(detachGroup(f.bCtx, f.aItemId, f.aGroupId)) },
+  "menu.reorderItemGroups": {
+    negative: async (f) => refused(reorderItemGroups(f.bCtx, f.aItemId, [f.aGroupId]), ["conflict", "not_found"]),
+  },
 
   // Phase 2 Server Actions and routes. They take the organisation from the session and only call the services above.
   "settings.saveRestaurant": { coveredBy: "onboarding.saveProfile" },
