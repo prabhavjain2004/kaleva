@@ -8,9 +8,10 @@ import {
   type TenantContext,
 } from "@/modules/access";
 import { createStation } from "@/modules/stations";
-import { createArea, createTable } from "@/modules/tables";
+import { createArea, createTable, getTableQr } from "@/modules/tables";
 import { addTaxRate, saveTaxDetails } from "@/modules/taxes";
-import { attachGroup, createCategory, createGroup, createItem } from "@/modules/menu";
+import { attachGroup, createCategory, createGroup, createItem, setCategoryStatus, setItemStatus } from "@/modules/menu";
+import { participantTokenFor, placeOrder } from "@/modules/orders";
 import { getPublicPageSettings, savePublicPageSettings, setHandle } from "@/modules/publicpage";
 import { operationRegistry } from "@/lib/http/pipeline";
 import { MemoryFileStore, overrideFileStore } from "@/lib/storage";
@@ -40,6 +41,7 @@ beforeAll(async () => {
   await import("@/modules/taxes");
   await import("@/modules/publicpage");
   await import("@/modules/menu");
+  await import("@/modules/orders");
   await import("@/modules/platform");
   await loadAppOperations();
   const A = await makeTenant("isoa");
@@ -83,11 +85,30 @@ beforeAll(async () => {
     modifiers: [{ name: "Mint", priceDeltaPaise: 1000 }],
   });
   await attachGroup(A.ownerCtx, aItem.id, aGroup.id);
+  await setCategoryStatus(A.ownerCtx, aCategory.id, "published");
+  await setItemStatus(A.ownerCtx, aItem.id, "published");
+  const toTable = async (t: typeof A, label: string) => {
+    const table = await createTable(t.ownerCtx, t.branchId, { label, seats: 2 });
+    const qr = await getTableQr(t.ownerCtx, table.id);
+    return { organizationId: t.orgId, branchId: t.branchId, tableId: table.id, test: false, token: qr.url.split("/t/")[1] as string };
+  };
+  const aOrderTable = await toTable(A, "Iso order A");
+  const bOrderTable = await toTable(B, "Iso order B");
+  const guestKey = `isolation-guest-${Date.now()}`;
+  await placeOrder(aOrderTable, null, guestKey, {
+    cart: { lines: [{ itemId: aItem.id, variantId: aItem.variants[0]!.id, quantity: 1 }] },
+    customer: { name: "Isolation guest", phone: "9876543210" },
+  });
   fixture = {
     aCategoryId: aCategory.id,
     aItemId: aItem.id,
     aGroupId: aGroup.id,
     aVariantId: aItem.variants[0]!.id,
+    aTable: aOrderTable,
+    bTable: bOrderTable,
+    aGuestToken: participantTokenFor(guestKey, aOrderTable.tableId),
+    aTikkaId: aItem.id,
+    aTikkaVariantId: aItem.variants[0]!.id,
     aStationId: aStation.id,
     aAreaId: aArea.id,
     aTableId: aTable.id,

@@ -7,6 +7,8 @@ import { isUuid, requireUuid } from "@/lib/id";
 import { can, forTenant, type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
 import { assertBranchVisible } from "@/modules/tenancy";
+import { hashToken } from "@/lib/crypto";
+import { withScope } from "@/lib/db/scope";
 import { newQrToken, openQrToken, qrUrl, renderQrSvg } from "./qr";
 import { areas, qrCredentials, tables } from "./schema";
 
@@ -337,4 +339,54 @@ export async function countTablesWithLiveQr(tx: Tx): Promise<number> {
     .innerJoin(qrCredentials, and(eq(qrCredentials.tableId, tables.id), isNull(qrCredentials.revokedAt)))
     .where(eq(tables.status, "enabled"));
   return row?.n ?? 0;
+}
+
+/** What a scan of a table QR code finds: where it is and which table. Nothing about people. */
+export type ScannedTable = { organizationId: string; branchId: string; tableId: string; label: string };
+
+/**
+ * Finds the table a scanned QR token belongs to (Tech_4.4.1). The token is hashed and the database lets this one lookup read
+ * exactly that credential and nothing else. A token that is unknown, revoked, or belongs to a disabled table all answer the
+ * same way, `null`, so nobody can probe which codes exist (HLD_4.4.2).
+ */
+export const resolveQrToken = defineService(
+  "tables.resolveQrToken",
+  async (token: string): Promise<ScannedTable | null> => {
+    if (typeof token !== "string" || !/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null;
+    const found = await withScope({ qrTokenHash: hashToken(token) }, async (tx) => {
+      const [credential] = await tx
+        .select({
+          organizationId: qrCredentials.organizationId,
+          branchId: qrCredentials.branchId,
+          tableId: qrCredentials.tableId,
+          revokedAt: qrCredentials.revokedAt,
+        })
+        .from(qrCredentials)
+        .where(eq(qrCredentials.tokenHash, hashToken(token)))
+        .limit(1);
+      return credential && credential.revokedAt === null ? credential : null;
+    });
+    if (!found) return null;
+    // Now that the restaurant is known, read the table inside that restaurant only.
+    return withScope({ orgId: found.organizationId, branchIds: [found.branchId], readOnly: true }, async (tx) => {
+      const [table] = await tx
+        .select({ id: tables.id, label: tables.label, status: tables.status })
+        .from(tables)
+        .where(eq(tables.id, found.tableId))
+        .limit(1);
+      if (!table || table.status !== "enabled") return null;
+      return { organizationId: found.organizationId, branchId: found.branchId, tableId: table.id, label: table.label };
+    });
+  },
+  { tenantScoped: false },
+);
+
+/** One table inside an existing transaction, for the order flow, which has already proved the restaurant (Tech_4.7.2). */
+export async function readTableRow(tx: Tx, tableId: string): Promise<{ id: string; branchId: string; label: string; status: string } | null> {
+  const [row] = await tx
+    .select({ id: tables.id, branchId: tables.branchId, label: tables.label, status: tables.status })
+    .from(tables)
+    .where(eq(tables.id, tableId))
+    .limit(1);
+  return row ?? null;
 }

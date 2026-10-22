@@ -111,6 +111,8 @@ import {
   updateItem,
 } from "@/modules/menu";
 import { uploadImage } from "@/modules/media";
+import { getSessionTracking, placeOrder, type TableContext } from "@/modules/orders";
+import { resolveQrToken } from "@/modules/tables";
 import { AppError } from "@/lib/errors";
 import sharp from "sharp";
 import type { Tenant } from "../support/fixtures";
@@ -141,6 +143,12 @@ export type Fixture = {
   aItemId: string;
   aGroupId: string;
   aVariantId: string;
+  /** Phase 4: a table of restaurant A with a guest who has ordered, and a table of restaurant B. */
+  aTable: TableContext & { token: string };
+  bTable: TableContext & { token: string };
+  aGuestToken: string;
+  aTikkaId: string;
+  aTikkaVariantId: string;
 };
 
 async function refused(
@@ -773,6 +781,42 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
     negative: async (f) => {
       const lookups = await getMenuLookups(f.bCtx);
       expect(lookups.taxRateNames).not.toContain(f.aTaxRateName);
+    },
+  },
+
+  // Phase 4: customer ordering (Tech_4.4 to Tech_4.8). These take the table from a verified code, never from the request.
+  "tables.resolveQrToken": {
+    negative: async (f) => {
+      // A scan finds only the restaurant the code belongs to, and a token of one restaurant never opens another's table.
+      expect((await resolveQrToken(f.aTable.token))?.organizationId).toBe(f.A.orgId);
+      expect((await resolveQrToken(f.bTable.token))?.organizationId).toBe(f.B.orgId);
+      expect(await resolveQrToken("A".repeat(22))).toBeNull();
+    },
+  },
+  "orders.placeOrder": {
+    negative: async (f) => {
+      // Restaurant B's table cannot order restaurant A's dishes, and A's guest token means nothing at B's table.
+      await refused(
+        placeOrder(f.bTable, f.aGuestToken, "isolation-" + Date.now(), {
+          cart: { lines: [{ itemId: f.aTikkaId, variantId: f.aTikkaVariantId, quantity: 1 }] },
+          customer: { name: "Intruder", phone: "9876543210" },
+        }),
+        ["rule_violation"],
+      );
+      await refused(
+        placeOrder(f.bTable, f.aGuestToken, "isolation-b-" + Date.now(), {
+          cart: { lines: [{ itemId: f.aTikkaId, variantId: f.aTikkaVariantId, quantity: 1 }] },
+        }),
+        ["validation_failed", "rule_violation"],
+      );
+    },
+  },
+  "orders.getSessionTracking": {
+    negative: async (f) => {
+      expect((await getSessionTracking(f.aTable, f.aGuestToken)).orders.length).toBeGreaterThan(0);
+      // The same token at another restaurant's table sees nothing.
+      const other = await getSessionTracking(f.bTable, f.aGuestToken);
+      expect(other).toMatchObject({ state: "none", orders: [] });
     },
   },
 

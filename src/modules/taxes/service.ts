@@ -190,3 +190,9 @@ export async function loadRateRows(tx: Tx): Promise<RateRow[]> {
   const rows = await tx.select().from(taxRates).orderBy(asc(taxRates.name), asc(taxRates.validFrom));
   return rows.map((r) => ({ name: r.name, rateBp: r.rateBp, validFrom: r.validFrom }));
 }
+
+/** The outlet's service charge inside an existing transaction. A missing row means no charge (Tech_2.6.3). */
+export async function loadServiceCharge(tx: Tx, branchId: string): Promise<{ enabled: boolean; rateBp: number; taxable: boolean }> {
+  const [row] = await tx.select().from(serviceChargeSettings).where(eq(serviceChargeSettings.branchId, branchId)).limit(1);
+  return row ? { enabled: row.enabled, rateBp: row.rateBp, taxable: row.taxable } : { enabled: false, rateBp: 0, taxable: false };
+}

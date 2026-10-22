@@ -1,0 +1,310 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  date,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgPolicy,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { id, organizationId, paise, timestamps } from "../../lib/db/columns";
+import { isTestColumn } from "../../lib/db/test-flag";
+import {
+  branchPolicies,
+  currentOrg,
+  kalevaApp,
+  platformReadPolicies,
+  systemPolicies,
+} from "../../lib/db/rls";
+import { tables } from "../tables/schema";
+import { branches, organizations } from "../tenancy/schema";
+
+/**
+ * Table sessions, participants, orders (Tech_4.5 to Tech_4.7). Internally each occupied table is a shared room;
+ * customers never see that word. Every table here carries its organisation and outlet, and every foreign key that
+ * points at another tenant table names the organisation too, so a row can never point at another restaurant's row.
+ */
+
+export const SESSION_STATUSES = ["open", "bill_requested", "closed"] as const;
+export type SessionStatus = (typeof SESSION_STATUSES)[number];
+export const CLOSE_REASONS = ["paid", "staff_closed", "no_billable_orders"] as const;
+
+export const tableSessions = pgTable(
+  "table_sessions",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    tableId: uuid("table_id").notNull(),
+    status: text("status").notNull().default("open"),
+    closeReason: text("close_reason"),
+    closeNote: text("close_note"),
+    closedBy: uuid("closed_by"),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    /** Set once the manager has been told this session has been open for a long time (Tech_4.6.4). */
+    staleAlertedAt: timestamp("stale_alerted_at", { withTimezone: true }),
+    isTest: isTestColumn(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique("table_sessions_id_org_uq").on(t.id, t.organizationId),
+    foreignKey({
+      name: "table_sessions_branch_org_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branches.id, branches.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "table_sessions_table_org_fk",
+      columns: [t.tableId, t.organizationId],
+      foreignColumns: [tables.id, tables.organizationId],
+    }).onDelete("cascade"),
+    // One live session per table, enforced by the database (HLD_4.6.3).
+    uniqueIndex("table_sessions_one_live_uq")
+      .on(t.tableId)
+      .where(sql`${t.status} <> 'closed'`),
+    index("table_sessions_branch_status_idx").on(t.branchId, t.status),
+    index("table_sessions_org_idx").on(t.organizationId, t.openedAt),
+    check("table_sessions_status_chk", sql`${t.status} in ('open', 'bill_requested', 'closed')`),
+    check(
+      "table_sessions_reason_chk",
+      sql`${t.closeReason} is null or ${t.closeReason} in ('paid', 'staff_closed', 'no_billable_orders')`,
+    ),
+    check("table_sessions_closed_chk", sql`(${t.status} = 'closed') = (${t.closedAt} is not null)`),
+    ...branchPolicies("table_sessions"),
+    // The stale-session alert job sweeps every restaurant (Tech_4.6.4).
+    ...systemPolicies("table_sessions"),
+    ...platformReadPolicies("table_sessions"),
+  ],
+);
+
+/**
+ * One row per phone in a session (Tech_4.5.2). The phone is encrypted at rest and matched through a keyed hash. It is
+ * stored as unverified contact detail and is never used to recognise people across visits (HLD_4.5.3).
+ */
+export const sessionParticipants = pgTable(
+  "session_participants",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    tableSessionId: uuid("table_session_id").notNull(),
+    displayName: text("display_name").notNull(),
+    phoneEncrypted: text("phone_encrypted").notNull(),
+    phoneHash: text("phone_hash").notNull(),
+    phoneVerified: boolean("phone_verified").notNull().default(false),
+    verificationMethod: text("verification_method"),
+    /** SHA-256 of the 256-bit participant token held in the customer's cookie (Tech_4.5.4). */
+    deviceTokenHash: text("device_token_hash").notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique("session_participants_id_org_uq").on(t.id, t.organizationId),
+    foreignKey({
+      name: "session_participants_session_org_fk",
+      columns: [t.tableSessionId, t.organizationId],
+      foreignColumns: [tableSessions.id, tableSessions.organizationId],
+    }).onDelete("cascade"),
+    uniqueIndex("session_participants_token_uq").on(t.deviceTokenHash),
+    index("session_participants_session_idx").on(t.tableSessionId),
+    index("session_participants_phone_idx").on(t.organizationId, t.phoneHash),
+    check(
+      "session_participants_name_chk",
+      sql`char_length(btrim(${t.displayName})) between 2 and 40`,
+    ),
+    ...branchPolicies("session_participants"),
+    ...platformReadPolicies("session_participants"),
+  ],
+);
+
+/** The last order number given out for an outlet on a business day (Tech_4.7.3). */
+export const branchCounters = pgTable(
+  "branch_counters",
+  {
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    lastNumber: integer("last_number").notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ name: "branch_counters_pk", columns: [t.branchId, t.businessDate] }),
+    foreignKey({
+      name: "branch_counters_branch_org_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branches.id, branches.organizationId],
+    }).onDelete("cascade"),
+    ...branchPolicies("branch_counters"),
+  ],
+);
+
+export const ORDER_STATUSES = [
+  "pending_confirmation",
+  "confirmed",
+  "in_preparation",
+  "ready",
+  "served",
+  "settled",
+  "rejected",
+  "cancelled",
+] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+export const orders = pgTable(
+  "orders",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    tableSessionId: uuid("table_session_id").notNull(),
+    tableId: uuid("table_id").notNull(),
+    participantId: uuid("participant_id").notNull(),
+    /** Short number said out loud: per outlet and business day (HLD_4.7.3). */
+    orderNumber: integer("order_number").notNull(),
+    businessDate: date("business_date", { mode: "string" }).notNull(),
+    status: text("status").notNull(),
+    statusChangedAt: timestamp("status_changed_at", { withTimezone: true }).notNull().defaultNow(),
+    rejectedReason: text("rejected_reason"),
+    /** What was in force when the order was created. Changing a setting later never reroutes an order (Tech_5.1.3). */
+    confirmationRequired: boolean("confirmation_required").notNull(),
+    confirmationTimeoutMinutes: integer("confirmation_timeout_minutes").notNull(),
+    pricesIncludeTax: boolean("prices_include_tax").notNull(),
+    serviceChargeBps: integer("service_charge_bps").notNull().default(0),
+    serviceChargeTaxable: boolean("service_charge_taxable").notNull().default(false),
+    subtotalPaise: paise("subtotal_paise").notNull(),
+    serviceChargePaise: paise("service_charge_paise").notNull(),
+    taxPaise: paise("tax_paise").notNull(),
+    roundOffPaise: paise("round_off_paise").notNull(),
+    totalPaise: paise("total_paise").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    isTest: isTestColumn(),
+    placedAt: timestamp("placed_at", { withTimezone: true }).notNull().defaultNow(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique("orders_id_org_uq").on(t.id, t.organizationId),
+    foreignKey({
+      name: "orders_branch_org_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branches.id, branches.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "orders_session_org_fk",
+      columns: [t.tableSessionId, t.organizationId],
+      foreignColumns: [tableSessions.id, tableSessions.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "orders_participant_org_fk",
+      columns: [t.participantId, t.organizationId],
+      foreignColumns: [sessionParticipants.id, sessionParticipants.organizationId],
+    }),
+    uniqueIndex("orders_number_uq").on(t.branchId, t.businessDate, t.orderNumber),
+    // A retried submission finds the order it already made (Tech_4.7.4).
+    uniqueIndex("orders_idempotency_uq").on(t.organizationId, t.idempotencyKey),
+    index("orders_session_idx").on(t.tableSessionId, t.placedAt),
+    index("orders_branch_status_idx").on(t.branchId, t.status, t.placedAt),
+    check(
+      "orders_status_chk",
+      sql`${t.status} in ('pending_confirmation', 'confirmed', 'in_preparation', 'ready', 'served', 'settled', 'rejected', 'cancelled')`,
+    ),
+    check(
+      "orders_money_chk",
+      sql`${t.subtotalPaise} >= 0 and ${t.serviceChargePaise} >= 0 and ${t.taxPaise} >= 0 and ${t.totalPaise} >= 0`,
+    ),
+    ...branchPolicies("orders"),
+    ...platformReadPolicies("orders"),
+  ],
+);
+
+/**
+ * What was ordered, as it was ordered (HLD_3.6.2). Item and variant ids are kept for reporting but carry no foreign
+ * key: deleting a dish later must never touch an order.
+ */
+export const orderLines = pgTable(
+  "order_lines",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    orderId: uuid("order_id").notNull(),
+    lineNo: integer("line_no").notNull(),
+    itemId: uuid("item_id"),
+    itemName: text("item_name").notNull(),
+    variantId: uuid("variant_id"),
+    variantName: text("variant_name").notNull(),
+    dietaryMark: text("dietary_mark").notNull(),
+    stationKey: text("station_key").notNull(),
+    unitPricePaise: paise("unit_price_paise").notNull(),
+    modifiers: jsonb("modifiers")
+      .$type<{ id: string; name: string; pricePaise: number }[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    unitTotalPaise: paise("unit_total_paise").notNull(),
+    quantity: integer("quantity").notNull(),
+    note: text("note"),
+    lineAmountPaise: paise("line_amount_paise").notNull(),
+    taxRateBps: integer("tax_rate_bps").notNull(),
+    taxPaise: paise("tax_paise").notNull(),
+    taxIncluded: boolean("tax_included").notNull(),
+    serviceChargeSharePaise: paise("service_charge_share_paise").notNull().default(0),
+  },
+  (t) => [
+    foreignKey({
+      name: "order_lines_order_org_fk",
+      columns: [t.orderId, t.organizationId],
+      foreignColumns: [orders.id, orders.organizationId],
+    }).onDelete("cascade"),
+    uniqueIndex("order_lines_order_line_uq").on(t.orderId, t.lineNo),
+    check("order_lines_qty_chk", sql`${t.quantity} between 1 and 100`),
+    ...branchPolicies("order_lines"),
+    ...platformReadPolicies("order_lines"),
+  ],
+);
+
+/** Append-only history of every status change, with who did it (Tech_5.1.1). */
+export const orderStatusHistory = pgTable(
+  "order_status_history",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    orderId: uuid("order_id").notNull(),
+    fromStatus: text("from_status"),
+    toStatus: text("to_status").notNull(),
+    /** `customer`, `staff` or `system`. */
+    actorType: text("actor_type").notNull(),
+    /** A person id, or a name such as `auto_accept` for the system. */
+    actorId: text("actor_id"),
+    reason: text("reason"),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "order_status_history_order_org_fk",
+      columns: [t.orderId, t.organizationId],
+      foreignColumns: [orders.id, orders.organizationId],
+    }).onDelete("cascade"),
+    index("order_status_history_order_idx").on(t.orderId, t.occurredAt),
+    // Append-only for the runtime role: read and add, never edit or remove.
+    pgPolicy("order_status_history_read", {
+      for: "select",
+      to: kalevaApp,
+      using: sql`organization_id = ${currentOrg}`,
+    }),
+    pgPolicy("order_status_history_insert", {
+      for: "insert",
+      to: kalevaApp,
+      withCheck: sql`organization_id = ${currentOrg}`,
+    }),
+    ...platformReadPolicies("order_status_history"),
+  ],
+);

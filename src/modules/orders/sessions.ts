@@ -1,0 +1,112 @@
+import { and, eq, ne, sql } from "drizzle-orm";
+import type { Tx } from "@/lib/db";
+import { AppError } from "@/lib/errors";
+import { participantTokenHash } from "./participants";
+import { sessionParticipants, tableSessions, type SessionStatus } from "./schema";
+
+/**
+ * Table sessions (Tech_4.6). A table has no session until its first order. The database allows at most one session that is
+ * not closed per table, so two phones ordering at the same moment end up in the same session.
+ */
+export type LiveSession = { id: string; status: SessionStatus; created: boolean; isTest: boolean };
+
+export async function getOrCreateOpenSession(
+  tx: Tx,
+  at: { organizationId: string; branchId: string; tableId: string; isTest: boolean },
+): Promise<LiveSession> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const inserted = await tx
+      .insert(tableSessions)
+      .values({
+        organizationId: at.organizationId,
+        branchId: at.branchId,
+        tableId: at.tableId,
+        isTest: at.isTest,
+      })
+      // The partial unique index "one live session per table": a second creator joins instead of failing.
+      .onConflictDoNothing({
+        target: tableSessions.tableId,
+        where: sql`${tableSessions.status} <> 'closed'`,
+      })
+      .returning({
+        id: tableSessions.id,
+        status: tableSessions.status,
+        isTest: tableSessions.isTest,
+      });
+    const created = inserted[0];
+    if (created)
+      return {
+        id: created.id,
+        status: created.status as SessionStatus,
+        created: true,
+        isTest: created.isTest,
+      };
+
+    const [live] = await tx
+      .select({ id: tableSessions.id, status: tableSessions.status, isTest: tableSessions.isTest })
+      .from(tableSessions)
+      .where(and(eq(tableSessions.tableId, at.tableId), ne(tableSessions.status, "closed")))
+      .limit(1);
+    if (live)
+      return {
+        id: live.id,
+        status: live.status as SessionStatus,
+        created: false,
+        isTest: live.isTest,
+      };
+    // The session we collided with closed in between. Try again from the top.
+  }
+  throw AppError.conflict("This table is busy right now. Try again in a moment.");
+}
+
+/** Join rules (Tech_4.6.3): a session where the bill was requested takes no new orders. */
+export function assertAcceptsOrders(status: SessionStatus): void {
+  if (status === "bill_requested") {
+    throw new AppError(
+      "rule_violation",
+      "The bill has been requested. Ordering is paused. Ask your server if you want to add something.",
+      { details: { reason: "bill_requested" } },
+    );
+  }
+  if (status === "closed") {
+    throw AppError.conflict(
+      "This table has just been settled. Scan the code again to start a new order.",
+    );
+  }
+}
+
+export type ParticipantInSession = {
+  participantId: string;
+  displayName: string;
+  sessionId: string;
+  sessionStatus: SessionStatus;
+};
+
+/**
+ * The person behind a participant token, for this table's live session only. A token from another table, or from a session
+ * that has closed, finds nothing (Tech_4.5.4).
+ */
+export async function findParticipant(
+  tx: Tx,
+  tableId: string,
+  token: string,
+): Promise<ParticipantInSession | null> {
+  const [row] = await tx
+    .select({
+      participantId: sessionParticipants.id,
+      displayName: sessionParticipants.displayName,
+      sessionId: tableSessions.id,
+      sessionStatus: tableSessions.status,
+    })
+    .from(sessionParticipants)
+    .innerJoin(tableSessions, eq(tableSessions.id, sessionParticipants.tableSessionId))
+    .where(
+      and(
+        eq(sessionParticipants.deviceTokenHash, participantTokenHash(token)),
+        eq(tableSessions.tableId, tableId),
+        ne(tableSessions.status, "closed"),
+      ),
+    )
+    .limit(1);
+  return row ? { ...row, sessionStatus: row.sessionStatus as SessionStatus } : null;
+}
