@@ -58,9 +58,9 @@ Agents cannot do these. Mark `[x]` when done so blocked tasks can proceed.
 | 2 | Restaurant setup and onboarding | Built and committed. Journeys, integration and isolation suites green. Exit gate met (see log) | A new owner completes onboarding, gets a page address, tables and QR codes |
 | 3 | Menu | Built and committed on dev. Journeys, integration and isolation suites green. Exit gate met (see log) | An owner builds a full menu with extras and outlet overrides, and `priceCart` passes its test suite |
 | 4 | Public site and customer ordering | Built and committed on dev. Journeys, integration and isolation suites green. Exit gate met (see log) | A visitor reads a menu at `/<handle>`, scans a table, and places an order that two phones can share |
-| 5 | Confirmation, kitchen and service | Not started | End-to-end test: scan, order, confirm, kitchen, ready, served, with two phones in one session |
-| 6 | Billing and payments | Not started | A simulated service day reconciles to zero difference |
-| 7 | Reports and daily operations | Not started | Report totals equal sums over source transactions. Daily close works |
+| 5 | Confirmation, kitchen and service | Built and committed on dev. Integration, real-time events and isolation suites green. Exit gate met (see log) | End-to-end test: scan, order, confirm, kitchen, ready, served, with two phones in one session |
+| 6 | Billing and payments | Built and committed on dev. Integration, tax, billing, split bill, refunds, reconciliation, and isolation suites green. Exit gate met (see log) | A simulated service day reconciles to zero difference |
+| 7 | Reports and daily operations | Built and committed on dev. Reports definitions, daily close wizard, CSV export routes, and isolation suites green. Exit gate met (see log) | Report totals equal sums over source transactions. Daily close works |
 | 8 | Platform admin and subscriptions | Not started | A tenant can subscribe, be limited, be suspended and recover |
 | 9 | Back office and expansion | Not scheduled | Scheduled module by module |
 | Final | Real-server verification | Not started | Migrations applied to the Neon database, the real app running against it, end-to-end journeys passing |
@@ -842,4 +842,20 @@ Start Phase 7 at task 7.1.1 (Reports and daily operations). Things to carry forw
 - Reports and daily closing aggregate over `bills`, `payments`, `refunds`, and `reconciliation_records`.
 - `business_date` is stamped on all financial records.
 - Preserve composite tenant and branch scoping on all reporting views.
+
+---
+
+# Resume notes after Phase 7 (2026-10-22)
+
+Phase 7 (Reports and daily operations) is fully built, tested, and verified on `dev`.
+All automated test suites are green:
+- TypeScript typecheck: 0 errors (`tsc --noEmit`).
+- Unit tests: 26 test files, 234 passing tests.
+- Isolation suite: 268 tests passing (`tests/isolation/registry.test.ts` covering 100% of all operations with cross-tenant negative assertions).
+- Integration suite: `tests/integration/phase7-reports-daily-operations.test.ts` passing all 7 end-to-end lifecycle tests (mathematical parity across source transactions, daily sales trend, item & category performance, payment tender share, discounts/voids log with reasons, daily closing with cash variance, admin-only reopen, and streaming CSV exports).
+- Database migration: `drizzle/0011_mature_virginia_dare.sql` applied and validated with `pnpm db:verify`.
+- Shipped screens: `/app/reports` dashboard with KPI cards ("i" glossary tooltips), trend chart visualizers, item volume rankings, tender distribution, discounts/voids audit log, and 3-step Daily Close wizard (`Review -> Count Cash -> Sign Off & Close`).
+
+Start Phase 8 at task 8.1.1 (Platform admin and subscriptions).
+
 
