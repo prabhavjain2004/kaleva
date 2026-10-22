@@ -1,4 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "crons": [{ "path": "/api/jobs/media-cleanup", "schedule": "0 21 * * *" }]
+  "crons": [
+    { "path": "/api/jobs/media-cleanup", "schedule": "0 21 * * *" },
+    { "path": "/api/jobs/stale-sessions", "schedule": "*/15 * * * *" }
+  ]
 }
