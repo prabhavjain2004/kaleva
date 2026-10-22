@@ -4,6 +4,13 @@ import { revalidatePath } from "next/cache";
 import { formNumber, formNumberOr, formText } from "@/lib/http/form";
 import { staffFormAction } from "@/modules/access";
 import { bulkCreateTables, createArea, createTable, deleteArea, revokeQr, rotateQr, updateTable } from "@/modules/tables";
+import {
+  acknowledgeServiceRequest,
+  manualCloseTableSession,
+  resolveServiceRequest,
+  transferTableSession,
+  unlockTableOrdering,
+} from "@/modules/orders";
 
 export const createAreaAction = staffFormAction("tables.createAreaAction", async (ctx, fd) => {
   await createArea(ctx, formText(fd, "branchId"), formText(fd, "name"));
@@ -69,3 +76,82 @@ export const revokeQrAction = staffFormAction(
   },
   { sensitive: true },
 );
+
+export const transferTableAction = staffFormAction(
+  "tables.transferTableAction",
+  async (ctx, fd) => {
+    const sessionId = formText(fd, "sessionId");
+    const targetTableId = formText(fd, "targetTableId");
+
+    await transferTableSession(ctx, sessionId, targetTableId);
+    revalidatePath("/app/tables");
+    revalidatePath("/app/dashboard");
+    revalidatePath("/app/orders");
+
+    return { status: "ok", message: "Table session transferred successfully." };
+  },
+  { sensitive: true },
+);
+
+export const manualCloseTableAction = staffFormAction(
+  "tables.manualCloseTableAction",
+  async (ctx, fd) => {
+    const sessionId = formText(fd, "sessionId");
+    const reason = formText(fd, "reason");
+    const note = formText(fd, "note") || undefined;
+
+    const result = await manualCloseTableSession(ctx, sessionId, reason, note);
+    revalidatePath("/app/tables");
+    revalidatePath("/app/dashboard");
+    revalidatePath("/app/orders");
+
+    return {
+      status: "ok",
+      message: `Table closed. Recorded unpaid amount of ₹${(result.unpaidPaise / 100).toFixed(2)}.`,
+    };
+  },
+  { sensitive: true },
+);
+
+export const unlockTableOrderingAction = staffFormAction(
+  "tables.unlockTableOrderingAction",
+  async (ctx, fd) => {
+    const sessionId = formText(fd, "sessionId");
+
+    await unlockTableOrdering(ctx, sessionId);
+    revalidatePath("/app/tables");
+    revalidatePath("/app/dashboard");
+    revalidatePath("/app/orders");
+
+    return { status: "ok", message: "Table ordering unlocked." };
+  },
+);
+
+export const acknowledgeServiceRequestAction = staffFormAction(
+  "tables.acknowledgeServiceRequestAction",
+  async (ctx, fd) => {
+    const requestId = formText(fd, "requestId");
+
+    await acknowledgeServiceRequest(ctx, requestId);
+    revalidatePath("/app/tables");
+    revalidatePath("/app/dashboard");
+    revalidatePath("/app/orders");
+
+    return { status: "ok", message: "Marked on the way." };
+  },
+);
+
+export const resolveServiceRequestAction = staffFormAction(
+  "tables.resolveServiceRequestAction",
+  async (ctx, fd) => {
+    const requestId = formText(fd, "requestId");
+
+    await resolveServiceRequest(ctx, requestId);
+    revalidatePath("/app/tables");
+    revalidatePath("/app/dashboard");
+    revalidatePath("/app/orders");
+
+    return { status: "ok", message: "Service request completed." };
+  },
+);
+

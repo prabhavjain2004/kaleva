@@ -11,7 +11,14 @@ import { createStation } from "@/modules/stations";
 import { createArea, createTable, getTableQr } from "@/modules/tables";
 import { addTaxRate, saveTaxDetails } from "@/modules/taxes";
 import { attachGroup, createCategory, createGroup, createItem, setCategoryStatus, setItemStatus } from "@/modules/menu";
-import { participantTokenFor, placeOrder } from "@/modules/orders";
+import {
+  callWaiter,
+  confirmOrder,
+  getTableBoard,
+  listTickets,
+  participantTokenFor,
+  placeOrder,
+} from "@/modules/orders";
 import { getPublicPageSettings, savePublicPageSettings, setHandle } from "@/modules/publicpage";
 import { operationRegistry } from "@/lib/http/pipeline";
 import { MemoryFileStore, overrideFileStore } from "@/lib/storage";
@@ -95,10 +102,24 @@ beforeAll(async () => {
   const aOrderTable = await toTable(A, "Iso order A");
   const bOrderTable = await toTable(B, "Iso order B");
   const guestKey = `isolation-guest-${Date.now()}`;
-  await placeOrder(aOrderTable, null, guestKey, {
+  const placed = await placeOrder(aOrderTable, null, guestKey, {
     cart: { lines: [{ itemId: aItem.id, variantId: aItem.variants[0]!.id, quantity: 1 }] },
     customer: { name: "Isolation guest", phone: "9876543210" },
   });
+  const aGuestToken = participantTokenFor(guestKey, aOrderTable.tableId);
+  const waiterCall = await callWaiter(aOrderTable, aGuestToken);
+  await confirmOrder(A.ownerCtx, placed.order.id);
+  const aTickets = await listTickets(A.ownerCtx, A.branchId);
+  const aTicketId = aTickets[0]!.id;
+
+  const placed2 = await placeOrder(aOrderTable, null, `isolation-guest-2-${Date.now()}`, {
+    cart: { lines: [{ itemId: aItem.id, variantId: aItem.variants[0]!.id, quantity: 1 }] },
+    customer: { name: "Isolation guest 2", phone: "9876543210" },
+  });
+
+  const aBoard = await getTableBoard(A.ownerCtx, A.branchId);
+  const aSessionId = aBoard.find((t) => t.tableId === aOrderTable.tableId)?.sessionId ?? "";
+
   fixture = {
     aCategoryId: aCategory.id,
     aItemId: aItem.id,
@@ -106,7 +127,7 @@ beforeAll(async () => {
     aVariantId: aItem.variants[0]!.id,
     aTable: aOrderTable,
     bTable: bOrderTable,
-    aGuestToken: participantTokenFor(guestKey, aOrderTable.tableId),
+    aGuestToken,
     aTikkaId: aItem.id,
     aTikkaVariantId: aItem.variants[0]!.id,
     aStationId: aStation.id,
@@ -121,6 +142,11 @@ beforeAll(async () => {
     aSetId: A.sets["cashier"] as string,
     aAssignmentId,
     aInvitation: { id: invite.invitationId, token: invite.token },
+    aOrderId: placed.order.id,
+    aPendingOrderId: placed2.order.id,
+    aSessionId,
+    aTicketId,
+    aServiceRequestId: waiterCall.requestId,
   };
 }, 180_000);
 

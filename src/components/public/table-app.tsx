@@ -4,7 +4,7 @@ import * as React from "react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, ShoppingBag } from "lucide-react";
+import { Bell, Check, Receipt, ShoppingBag } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -88,8 +88,44 @@ export function TableApp({
   const [customerErrors, setCustomerErrors] = useState<{ name?: string; phone?: string }>({});
   const [lastOrder, setLastOrder] = useState<OrderView | null>(null);
   const [pausedByServer, setPausedByServer] = useState(false);
+  const [callWaiterStatus, setCallWaiterStatus] = useState<string | null>(null);
+  const [requestBillStatus, setRequestBillStatus] = useState<string | null>(null);
   const attemptKey = useRef<string | null>(null);
   const entered = useRef<Promise<boolean> | null>(null);
+
+  const handleCallWaiter = async () => {
+    setCallWaiterStatus("Calling...");
+    try {
+      const res = await fetch("/api/session/call-waiter", { method: "POST" });
+      if (res.ok) {
+        setCallWaiterStatus("Waiter called");
+        setTimeout(() => setCallWaiterStatus(null), 4000);
+      } else {
+        setCallWaiterStatus("Could not call");
+        setTimeout(() => setCallWaiterStatus(null), 3000);
+      }
+    } catch {
+      setCallWaiterStatus("Error");
+      setTimeout(() => setCallWaiterStatus(null), 3000);
+    }
+  };
+
+  const handleRequestBill = async () => {
+    setRequestBillStatus("Requesting...");
+    try {
+      const res = await fetch("/api/session/request-bill", { method: "POST" });
+      if (res.ok) {
+        setRequestBillStatus("Bill requested");
+        await refreshTracking();
+      } else {
+        setRequestBillStatus("Could not request");
+        setTimeout(() => setRequestBillStatus(null), 3000);
+      }
+    } catch {
+      setRequestBillStatus("Error");
+      setTimeout(() => setRequestBillStatus(null), 3000);
+    }
+  };
 
   /* ---------- Entering the table, the cart backup, and tracking ---------- */
 
@@ -378,6 +414,28 @@ export function TableApp({
               tableLabel={table.label}
               canOrder={canOrder}
               onAddMore={() => setView("menu")}
+              actions={
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleCallWaiter}
+                    disabled={Boolean(callWaiterStatus)}
+                  >
+                    <Bell className="size-4" aria-hidden="true" />
+                    {callWaiterStatus ?? "Call waiter"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleRequestBill}
+                    disabled={paused || Boolean(requestBillStatus)}
+                  >
+                    <Receipt className="size-4" aria-hidden="true" />
+                    {paused ? "Bill requested" : (requestBillStatus ?? "Request bill")}
+                  </Button>
+                </div>
+              }
             />
           ) : null}
           {view === "sent" && lastOrder ? (

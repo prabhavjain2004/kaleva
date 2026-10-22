@@ -58,6 +58,11 @@ export const AUDIT_ACTIONS = {
   "menu.price_changed": "A dish price was changed",
   "menu.imported": "Menu was imported from a file",
 
+  // Service and tables (Phase 5)
+  "session.transferred": "A table in use was moved to another table",
+  "session.manual_closed": "A table session was closed manually",
+  "order.cancelled": "An order was cancelled or voided",
+
   // Platform
   "platform.sign_in": "Platform administrator signed in",
   "platform.sign_in_failed": "Platform sign-in failed",

@@ -16,7 +16,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { id, organizationId, paise, timestamps } from "../../lib/db/columns";
+import { id, organizationId, paise, timestamps, createdAtOnly } from "../../lib/db/columns";
 import { isTestColumn } from "../../lib/db/test-flag";
 import {
   branchPolicies,
@@ -25,6 +25,7 @@ import {
   platformReadPolicies,
   systemPolicies,
 } from "../../lib/db/rls";
+import { stations } from "../stations/schema";
 import { tables } from "../tables/schema";
 import { branches, organizations } from "../tenancy/schema";
 
@@ -53,6 +54,8 @@ export const tableSessions = pgTable(
     closedAt: timestamp("closed_at", { withTimezone: true }),
     /** Set once the manager has been told this session has been open for a long time (Tech_4.6.4). */
     staleAlertedAt: timestamp("stale_alerted_at", { withTimezone: true }),
+    /** Recorded when a session is closed manually with unpaid amount (Tech_5.8.3). */
+    unpaidPaise: paise("unpaid_paise").notNull().default(0),
     isTest: isTestColumn(),
     ...timestamps(),
   },
@@ -308,3 +311,261 @@ export const orderStatusHistory = pgTable(
     ...platformReadPolicies("order_status_history"),
   ],
 );
+
+/**
+ * Order revisions (Tech_5.2.2). Kept whenever staff edit an order before confirming it.
+ */
+export const orderRevisions = pgTable(
+  "order_revisions",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    orderId: uuid("order_id").notNull(),
+    revisionNumber: integer("revision_number").notNull(),
+    previousLines: jsonb("previous_lines").$type<unknown[]>().notNull(),
+    previousTotals: jsonb("previous_totals").$type<Record<string, unknown>>().notNull(),
+    reason: text("reason").notNull(),
+    noteToCustomer: text("note_to_customer"),
+    revisedBy: uuid("revised_by"),
+    ...createdAtOnly(),
+  },
+  (t) => [
+    unique("order_revisions_id_org_uq").on(t.id, t.organizationId),
+    foreignKey({
+      name: "order_revisions_order_org_fk",
+      columns: [t.orderId, t.organizationId],
+      foreignColumns: [orders.id, orders.organizationId],
+    }).onDelete("cascade"),
+    uniqueIndex("order_revisions_order_num_uq").on(t.orderId, t.revisionNumber),
+    index("order_revisions_order_idx").on(t.orderId),
+    ...branchPolicies("order_revisions"),
+    ...platformReadPolicies("order_revisions"),
+  ],
+);
+
+export const TICKET_STATUSES = ["queued", "accepted", "preparing", "ready", "cancelled"] as const;
+export type TicketStatus = (typeof TICKET_STATUSES)[number];
+
+/**
+ * Preparation tickets (Tech_5.3.1). One ticket per station for an order.
+ */
+export const preparationTickets = pgTable(
+  "preparation_tickets",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    orderId: uuid("order_id").notNull(),
+    /** Nullable if unrouted (Tech_5.3.2 exception queue). */
+    stationId: uuid("station_id"),
+    stationKey: text("station_key").notNull(),
+    status: text("status").notNull().default("queued"),
+    orderNumber: integer("order_number").notNull(),
+    tableId: uuid("table_id").notNull(),
+    isTest: isTestColumn(),
+    isWaste: boolean("is_waste").notNull().default(false),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    preparingAt: timestamp("preparing_at", { withTimezone: true }),
+    readyAt: timestamp("ready_at", { withTimezone: true }),
+    servedAt: timestamp("served_at", { withTimezone: true }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelledReason: text("cancelled_reason"),
+    ...timestamps(),
+  },
+  (t) => [
+    unique("preparation_tickets_id_org_uq").on(t.id, t.organizationId),
+    foreignKey({
+      name: "prep_tickets_branch_org_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branches.id, branches.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "prep_tickets_order_org_fk",
+      columns: [t.orderId, t.organizationId],
+      foreignColumns: [orders.id, orders.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "prep_tickets_table_org_fk",
+      columns: [t.tableId, t.organizationId],
+      foreignColumns: [tables.id, tables.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "prep_tickets_station_org_fk",
+      columns: [t.stationId, t.organizationId],
+      foreignColumns: [stations.id, stations.organizationId],
+    }).onDelete("set null"),
+    uniqueIndex("prep_tickets_order_station_uq")
+      .on(t.orderId, t.stationId)
+      .where(sql`${t.stationId} is not null`),
+    index("prep_tickets_branch_status_idx").on(t.branchId, t.status, t.createdAt),
+    index("prep_tickets_station_status_idx").on(t.stationId, t.status, t.createdAt),
+    check(
+      "prep_tickets_status_chk",
+      sql`${t.status} in ('queued', 'accepted', 'preparing', 'ready', 'cancelled')`,
+    ),
+    ...branchPolicies("preparation_tickets"),
+    ...platformReadPolicies("preparation_tickets"),
+  ],
+);
+
+/**
+ * Line items on a preparation ticket (Tech_5.3.1).
+ */
+export const ticketItems = pgTable(
+  "ticket_items",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    ticketId: uuid("ticket_id").notNull(),
+    orderLineId: uuid("order_line_id").notNull(),
+    itemName: text("item_name").notNull(),
+    variantName: text("variant_name").notNull(),
+    dietaryMark: text("dietary_mark").notNull(),
+    stationKey: text("station_key").notNull(),
+    quantity: integer("quantity").notNull(),
+    modifiers: jsonb("modifiers")
+      .$type<{ id: string; name: string; pricePaise: number }[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    note: text("note"),
+    ...createdAtOnly(),
+  },
+  (t) => [
+    unique("ticket_items_id_org_uq").on(t.id, t.organizationId),
+    foreignKey({
+      name: "ticket_items_ticket_org_fk",
+      columns: [t.ticketId, t.organizationId],
+      foreignColumns: [preparationTickets.id, preparationTickets.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "ticket_items_line_fk",
+      columns: [t.orderLineId],
+      foreignColumns: [orderLines.id],
+    }).onDelete("cascade"),
+    index("ticket_items_ticket_idx").on(t.ticketId),
+    ...branchPolicies("ticket_items"),
+    ...platformReadPolicies("ticket_items"),
+  ],
+);
+
+/**
+ * Append-only history of every ticket status change (Tech_5.3.1).
+ */
+export const ticketStatusHistory = pgTable(
+  "ticket_status_history",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    ticketId: uuid("ticket_id").notNull(),
+    fromStatus: text("from_status"),
+    toStatus: text("to_status").notNull(),
+    actorType: text("actor_type").notNull(),
+    actorId: text("actor_id"),
+    reason: text("reason"),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "ticket_history_ticket_org_fk",
+      columns: [t.ticketId, t.organizationId],
+      foreignColumns: [preparationTickets.id, preparationTickets.organizationId],
+    }).onDelete("cascade"),
+    index("ticket_history_ticket_idx").on(t.ticketId, t.occurredAt),
+    pgPolicy("ticket_status_history_read", {
+      for: "select",
+      to: kalevaApp,
+      using: sql`organization_id = ${currentOrg}`,
+    }),
+    pgPolicy("ticket_status_history_insert", {
+      for: "insert",
+      to: kalevaApp,
+      withCheck: sql`organization_id = ${currentOrg}`,
+    }),
+    ...platformReadPolicies("ticket_status_history"),
+  ],
+);
+
+export const SERVICE_REQUEST_TYPES = ["call_waiter", "request_bill"] as const;
+export type ServiceRequestType = (typeof SERVICE_REQUEST_TYPES)[number];
+export const SERVICE_REQUEST_STATUSES = ["open", "acknowledged", "done"] as const;
+export type ServiceRequestStatus = (typeof SERVICE_REQUEST_STATUSES)[number];
+
+/**
+ * Service requests (Tech_5.6.1): waiter calls and bill requests with duplicate folding.
+ */
+export const serviceRequests = pgTable(
+  "service_requests",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    tableSessionId: uuid("table_session_id").notNull(),
+    tableId: uuid("table_id").notNull(),
+    type: text("type").notNull(),
+    status: text("status").notNull().default("open"),
+    acknowledgedBy: uuid("acknowledged_by"),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+    doneBy: uuid("done_by"),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    unique("service_requests_id_org_uq").on(t.id, t.organizationId),
+    foreignKey({
+      name: "service_requests_branch_org_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branches.id, branches.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "service_requests_session_org_fk",
+      columns: [t.tableSessionId, t.organizationId],
+      foreignColumns: [tableSessions.id, tableSessions.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "service_requests_table_org_fk",
+      columns: [t.tableId, t.organizationId],
+      foreignColumns: [tables.id, tables.organizationId],
+    }).onDelete("cascade"),
+    uniqueIndex("service_requests_active_uq")
+      .on(t.tableSessionId, t.type)
+      .where(sql`${t.status} in ('open', 'acknowledged')`),
+    index("service_requests_branch_status_idx").on(t.branchId, t.status, t.createdAt),
+    check("service_requests_type_chk", sql`${t.type} in ('call_waiter', 'request_bill')`),
+    check("service_requests_status_chk", sql`${t.status} in ('open', 'acknowledged', 'done')`),
+    ...branchPolicies("service_requests"),
+    ...platformReadPolicies("service_requests"),
+  ],
+);
+
+/**
+ * Notifications (Tech_5.6.3): in-app alert history for staff floor screens.
+ */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    type: text("type").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    ...createdAtOnly(),
+  },
+  (t) => [
+    unique("notifications_id_org_uq").on(t.id, t.organizationId),
+    foreignKey({
+      name: "notifications_branch_org_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branches.id, branches.organizationId],
+    }).onDelete("cascade"),
+    index("notifications_branch_idx").on(t.branchId, t.createdAt),
+    ...branchPolicies("notifications"),
+    ...platformReadPolicies("notifications"),
+  ],
+);
+

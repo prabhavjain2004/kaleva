@@ -2,14 +2,23 @@
 import "@/modules/menu";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { AlertCircle, Bell, CookingPot, Hourglass, Utensils } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/shared/page";
+import { ServiceAlertsStrip } from "@/components/staff/service-alerts-strip";
 import { SetupChecklist } from "@/components/staff/setup-checklist";
 import { can, reachableBranchIds, requireTenantContext } from "@/modules/access";
 import { getOnboarding, getSetupChecklist } from "@/modules/onboarding";
+import {
+  getTableBoard,
+  listPendingOrders,
+  listServiceRequests,
+  listTickets,
+} from "@/modules/orders";
 import { listBranchesInScope, readOrganization } from "@/modules/tenancy";
 import { publicPageUrl } from "@/lib/public-url";
+import { resolveActiveOutlet } from "../../active-outlet";
 
 export const metadata: Metadata = { title: "Overview" };
 export const dynamic = "force-dynamic";
@@ -18,17 +27,41 @@ export default async function DashboardPage() {
   const ctx = await requireTenantContext();
   const scope = { orgId: ctx.orgId, userId: ctx.userId, branchIds: reachableBranchIds(ctx) };
   const sees = ctx.kind === "admin" || can(ctx, "settings.view");
+  const { active } = await resolveActiveOutlet(ctx);
+
   const [org, outlets, checklist, onboarding] = await Promise.all([
     readOrganization(scope),
     listBranchesInScope(scope),
     sees ? getSetupChecklist(ctx) : Promise.resolve(null),
     ctx.kind === "admin" ? getOnboarding(ctx) : Promise.resolve(null),
   ]);
+
+  const canViewRequests = active ? can(ctx, "service.requests.view", { branchId: active.id }) : false;
+  const canRespondRequests = active ? can(ctx, "service.requests.respond", { branchId: active.id }) : false;
+  const canViewOrders = active ? can(ctx, "orders.view", { branchId: active.id }) : false;
+  const canViewTickets = active ? can(ctx, "tickets.view", { branchId: active.id }) : false;
+  const canViewSessions = active ? can(ctx, "sessions.view", { branchId: active.id }) : false;
+
+  const [serviceRequests, pendingOrders, tickets, tableBoard] = await Promise.all([
+    active && canViewRequests ? listServiceRequests(ctx, active.id) : Promise.resolve([]),
+    active && canViewOrders ? listPendingOrders(ctx, active.id) : Promise.resolve([]),
+    active && canViewTickets ? listTickets(ctx, active.id) : Promise.resolve([]),
+    active && canViewSessions ? getTableBoard(ctx, active.id) : Promise.resolve([]),
+  ]);
+
+  const inKitchenCount = tickets.filter((t) => t.status === "preparing").length;
+  const readyCount = tickets.filter((t) => t.status === "ready").length;
+  const tablesInUse = tableBoard.filter((t) => t.status !== "free").length;
+  const unroutedTickets = tickets.filter((t) => !t.stationId);
+  const lateOrders = pendingOrders.filter((o) => o.isLate);
+
+  const hasOperations = active && (canViewOrders || canViewTickets || canViewSessions || canViewRequests);
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title={org?.name ?? "Overview"}
-        description="Today at a glance. More arrives here as you set up tables and the menu."
+        description={active ? `Today at ${active.name}.` : "Today at a glance."}
         actions={
           onboarding && !onboarding.completed ? (
             <Button asChild>
@@ -37,7 +70,142 @@ export default async function DashboardPage() {
           ) : null
         }
       />
-      {checklist ? <SetupChecklist checklist={checklist} pageUrl={checklist.handle ? publicPageUrl(checklist.handle) : null} /> : null}
+
+      {/* Waiter calls & bill requests top strip (UX_5.4.1) */}
+      {serviceRequests.length > 0 ? (
+        <ServiceAlertsStrip requests={serviceRequests} canRespond={canRespondRequests} />
+      ) : null}
+
+      {/* Operational Overview Counts (UX_5.4.2) */}
+      {hasOperations ? (
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <Card className="flex flex-col justify-between">
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center gap-1.5 text-xs">
+                <Hourglass className="size-3.5 text-state-queued" />
+                <span>Pending inbox</span>
+              </CardDescription>
+              <CardTitle className="text-3xl font-bold">{pendingOrders.length}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Link
+                href="/app/orders"
+                className="text-xs font-semibold text-primary underline underline-offset-2 hover:opacity-80"
+              >
+                Open inbox →
+              </Link>
+            </CardContent>
+          </Card>
+
+          <Card className="flex flex-col justify-between">
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center gap-1.5 text-xs">
+                <CookingPot className="size-3.5 text-state-preparing" />
+                <span>Cooking now</span>
+              </CardDescription>
+              <CardTitle className="text-3xl font-bold">{inKitchenCount}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Link
+                href="/app/kitchen"
+                className="text-xs font-semibold text-primary underline underline-offset-2 hover:opacity-80"
+              >
+                Open kitchen →
+              </Link>
+            </CardContent>
+          </Card>
+
+          <Card className="flex flex-col justify-between">
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center gap-1.5 text-xs">
+                <Utensils className="size-3.5 text-state-ready" />
+                <span>Ready to serve</span>
+              </CardDescription>
+              <CardTitle className="text-3xl font-bold">{readyCount}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Link
+                href="/app/kitchen"
+                className="text-xs font-semibold text-primary underline underline-offset-2 hover:opacity-80"
+              >
+                View ready →
+              </Link>
+            </CardContent>
+          </Card>
+
+          <Card className="flex flex-col justify-between">
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center gap-1.5 text-xs">
+                <Bell className="size-3.5 text-primary" />
+                <span>Tables in use</span>
+              </CardDescription>
+              <CardTitle className="text-3xl font-bold">{tablesInUse}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Link
+                href="/app/tables"
+                className="text-xs font-semibold text-primary underline underline-offset-2 hover:opacity-80"
+              >
+                Floor board →
+              </Link>
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
+
+      {/* Exceptions Queue (UX_5.4.2) */}
+      {unroutedTickets.length > 0 || lateOrders.length > 0 ? (
+        <Card className="border-state-late/40 bg-state-late/5">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-base font-bold text-state-late">
+              <AlertCircle className="size-4" />
+              <span>Items needing manager attention</span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            {unroutedTickets.map((t) => (
+              <div
+                key={t.id}
+                className="flex items-center justify-between rounded bg-surface p-2.5 text-sm"
+              >
+                <span>
+                  Ticket #{t.orderNumber} for {t.tableLabel} has no assigned counter.
+                </span>
+                <Link
+                  href="/app/kitchen"
+                  className="font-semibold text-xs text-primary underline underline-offset-2"
+                >
+                  Assign counter
+                </Link>
+              </div>
+            ))}
+            {lateOrders.map((o) => (
+              <div
+                key={o.id}
+                className="flex items-center justify-between rounded bg-surface p-2.5 text-sm"
+              >
+                <span>
+                  Order #{o.orderNumber} at {o.tableLabel} is waiting confirmation ({o.ageMinutes}m).
+                </span>
+                <Link
+                  href="/app/orders"
+                  className="font-semibold text-xs text-primary underline underline-offset-2"
+                >
+                  Review now
+                </Link>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {checklist ? (
+        <SetupChecklist
+          checklist={checklist}
+          pageUrl={checklist.handle ? publicPageUrl(checklist.handle) : null}
+        />
+      ) : null}
+
       <div className="grid gap-4 sm:grid-cols-2">
         <Card>
           <CardHeader>

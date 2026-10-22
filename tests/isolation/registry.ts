@@ -111,7 +111,30 @@ import {
   updateItem,
 } from "@/modules/menu";
 import { uploadImage } from "@/modules/media";
-import { getSessionTracking, placeOrder, type TableContext } from "@/modules/orders";
+import {
+  acknowledgeServiceRequest,
+  callWaiter,
+  cancelOrder,
+  confirmAllOrders,
+  confirmOrder,
+  declineOrder,
+  editAndConfirmOrder,
+  getSessionTracking,
+  getTableBoard,
+  listPendingOrders,
+  listServiceRequests,
+  listTickets,
+  manualCloseTableSession,
+  markOrderServed,
+  placeOrder,
+  reassignTicket,
+  requestBill,
+  resolveServiceRequest,
+  transferTableSession,
+  transitionTicket,
+  unlockTableOrdering,
+  type TableContext,
+} from "@/modules/orders";
 import { resolveQrToken } from "@/modules/tables";
 import { AppError } from "@/lib/errors";
 import sharp from "sharp";
@@ -149,6 +172,12 @@ export type Fixture = {
   aGuestToken: string;
   aTikkaId: string;
   aTikkaVariantId: string;
+  /** Phase 5 */
+  aOrderId: string;
+  aPendingOrderId: string;
+  aSessionId: string;
+  aTicketId: string;
+  aServiceRequestId: string;
 };
 
 async function refused(
@@ -886,4 +915,135 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
     exempt:
       "Reveals only whether a page address is taken, which is public. Needs a signed-in person, is rate limited, and reads no tenant data.",
   },
+
+  // Phase 5: Confirmation, kitchen, tickets, service and floor (Tech_5.*)
+  "orders.listPendingOrders": {
+    negative: async (f) => {
+      await refused(listPendingOrders(f.bCtx, f.A.branchId));
+    },
+  },
+  "orders.confirmOrder": {
+    negative: async (f) => {
+      await refused(confirmOrder(f.bCtx, f.aPendingOrderId));
+    },
+  },
+  "orders.confirmAllOrders": {
+    negative: async (f) => {
+      await refused(confirmAllOrders(f.bCtx, f.A.branchId));
+    },
+  },
+  "orders.declineOrder": {
+    negative: async (f) => {
+      await refused(declineOrder(f.bCtx, f.aPendingOrderId, "Item unavailable"));
+    },
+  },
+  "orders.editAndConfirmOrder": {
+    negative: async (f) => {
+      await refused(
+        editAndConfirmOrder(f.bCtx, {
+          orderId: f.aPendingOrderId,
+          lines: [],
+          reason: "staff edit",
+        }),
+      );
+    },
+  },
+  "orders.markOrderServed": {
+    negative: async (f) => {
+      await refused(markOrderServed(f.bCtx, f.aOrderId));
+    },
+  },
+  "tickets.listTickets": {
+    negative: async (f) => {
+      await refused(listTickets(f.bCtx, f.A.branchId));
+    },
+  },
+  "tickets.transitionTicket": {
+    negative: async (f) => {
+      await refused(transitionTicket(f.bCtx, f.aTicketId, "preparing"));
+    },
+  },
+  "tickets.reassignTicket": {
+    negative: async (f) => {
+      await refused(reassignTicket(f.bCtx, f.aTicketId, f.aStationId));
+    },
+  },
+  "orders.callWaiter": {
+    negative: async (f) => {
+      await refused(callWaiter(f.bTable, f.aGuestToken));
+    },
+  },
+  "orders.requestBill": {
+    negative: async (f) => {
+      await refused(requestBill(f.bTable, f.aGuestToken));
+    },
+  },
+  "orders.listServiceRequests": {
+    negative: async (f) => {
+      await refused(listServiceRequests(f.bCtx, f.A.branchId));
+    },
+  },
+  "orders.acknowledgeServiceRequest": {
+    negative: async (f) => {
+      await refused(acknowledgeServiceRequest(f.bCtx, f.aServiceRequestId));
+    },
+  },
+  "orders.resolveServiceRequest": {
+    negative: async (f) => {
+      await refused(resolveServiceRequest(f.bCtx, f.aServiceRequestId));
+    },
+  },
+  "orders.unlockTableOrdering": {
+    negative: async (f) => {
+      await refused(unlockTableOrdering(f.bCtx, f.aSessionId));
+    },
+  },
+  "orders.cancelOrder": {
+    negative: async (f) => {
+      await refused(cancelOrder(f.bCtx, f.aOrderId, "Cancellation reason"));
+    },
+  },
+  "orders.getTableBoard": {
+    negative: async (f) => {
+      await refused(getTableBoard(f.bCtx, f.A.branchId));
+    },
+  },
+  "orders.transferTableSession": {
+    negative: async (f) => {
+      await refused(transferTableSession(f.bCtx, f.aSessionId, f.aTableId));
+    },
+  },
+  "orders.manualCloseTableSession": {
+    negative: async (f) => {
+      await refused(manualCloseTableSession(f.bCtx, f.aSessionId, "Walked out"));
+    },
+  },
+
+  // Phase 5 Routes
+  "route:orders.callWaiter": { coveredBy: "orders.callWaiter" },
+  "route:orders.requestBill": { coveredBy: "orders.requestBill" },
+  "route:realtime.token": {
+    exempt:
+      "Issues capability-scoped Ably tokens derived strictly from the caller's verified staff session or table participant cookie. Cannot be forged across tenants.",
+  },
+  "route:jobs.outboxSweeper": {
+    exempt:
+      "System job authenticated by the cron secret. Takes no input and processes pending outbox rows.",
+  },
+
+  // Phase 5 Server Actions
+  "orders.confirmOrderAction": { coveredBy: "orders.confirmOrder" },
+  "orders.confirmAllOrdersAction": { coveredBy: "orders.confirmAllOrders" },
+  "orders.declineOrderAction": { coveredBy: "orders.declineOrder" },
+  "orders.editAndConfirmOrderAction": { coveredBy: "orders.editAndConfirmOrder" },
+  "orders.cancelOrderAction": { coveredBy: "orders.cancelOrder" },
+  "orders.markOrderServedAction": { coveredBy: "orders.markOrderServed" },
+  "kitchen.transitionTicketAction": { coveredBy: "tickets.transitionTicket" },
+  "kitchen.reassignTicketAction": { coveredBy: "tickets.reassignTicket" },
+  "kitchen.serveOrderAction": { coveredBy: "orders.markOrderServed" },
+  "tables.transferTableAction": { coveredBy: "orders.transferTableSession" },
+  "tables.manualCloseTableAction": { coveredBy: "orders.manualCloseTableSession" },
+  "tables.unlockTableOrderingAction": { coveredBy: "orders.unlockTableOrdering" },
+  "tables.acknowledgeServiceRequestAction": { coveredBy: "orders.acknowledgeServiceRequest" },
+  "tables.resolveServiceRequestAction": { coveredBy: "orders.resolveServiceRequest" },
 };

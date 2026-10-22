@@ -1,3 +1,5 @@
+import "./waiting-counter";
+
 export { PARTICIPANT_COOKIE, PARTICIPANT_TTL_SECONDS, participantTokenFor } from "./participants";
 export {
   CUSTOMER_PHONE_VERIFICATION_SETTING,
@@ -23,3 +25,64 @@ export {
 } from "./table-context";
 export { getSessionTracking, type SessionTracking } from "./tracking";
 export type { OrderLineView, OrderView } from "./views";
+
+// Phase 5 exports
+export {
+  ALLOWED_TRANSITIONS,
+  transitionOrder,
+  type TransitionActor,
+} from "./transition";
+export {
+  ALLOWED_TICKET_TRANSITIONS,
+  createTicketsForOrder,
+  listTickets,
+  reassignTicket,
+  transitionTicket,
+  type OrderLineInput,
+  type PreparationTicketView,
+} from "./tickets";
+export {
+  confirmAllOrders,
+  confirmOrder,
+  declineOrder,
+  editAndConfirmOrder,
+  editOrderInputSchema,
+  editOrderLineSchema,
+  listPendingOrders,
+  markOrderServed,
+  type EditOrderInput,
+  type PendingOrderItemView,
+  type PendingOrderView,
+} from "./inbox";
+export {
+  acknowledgeServiceRequest,
+  callWaiter,
+  listServiceRequests,
+  requestBill,
+  resolveServiceRequest,
+  unlockTableOrdering,
+  type ServiceRequestView,
+} from "./service-requests";
+export {
+  cancelOrder,
+  CANCELLATION_REASONS,
+} from "./cancellation";
+export {
+  getTableBoard,
+  manualCloseTableSession,
+  transferTableSession,
+  type TableBoardItemView,
+} from "./table-board";
+export { countWaitingOrders } from "./waiting-counter";
+export {
+  ORDER_STATUSES,
+  SESSION_STATUSES,
+  TICKET_STATUSES,
+  SERVICE_REQUEST_TYPES,
+  SERVICE_REQUEST_STATUSES,
+  type OrderStatus,
+  type SessionStatus,
+  type TicketStatus,
+  type ServiceRequestType,
+  type ServiceRequestStatus,
+} from "./schema";

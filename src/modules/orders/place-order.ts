@@ -35,6 +35,7 @@ import {
   type LiveSession,
 } from "./sessions";
 import type { TableContext } from "./table-context";
+import { createTicketsForOrder } from "./tickets";
 import { toOrderView, type OrderView } from "./views";
 
 /**
@@ -283,34 +284,61 @@ export const placeOrder = defineService(
             .returning({ id: orders.id });
           if (!order) throw new Error("Order insert returned no row");
 
-          await tx.insert(orderLines).values(
-            priced.lines.map((l, index) => ({
-              organizationId: table.organizationId,
-              branchId: table.branchId,
-              orderId: order.id,
-              lineNo: index + 1,
-              itemId: l.itemId,
-              itemName: l.itemName,
-              variantId: l.variantId,
-              variantName: l.variantName,
-              dietaryMark: l.dietaryMark,
-              stationKey: l.stationKey,
-              unitPricePaise: l.unitPricePaise,
-              modifiers: l.modifiers.map((m) => ({
-                id: m.id,
-                name: m.name,
-                pricePaise: m.pricePaise,
+          const insertedLines = await tx
+            .insert(orderLines)
+            .values(
+              priced.lines.map((l, index) => ({
+                organizationId: table.organizationId,
+                branchId: table.branchId,
+                orderId: order.id,
+                lineNo: index + 1,
+                itemId: l.itemId,
+                itemName: l.itemName,
+                variantId: l.variantId,
+                variantName: l.variantName,
+                dietaryMark: l.dietaryMark,
+                stationKey: l.stationKey,
+                unitPricePaise: l.unitPricePaise,
+                modifiers: l.modifiers.map((m) => ({
+                  id: m.id,
+                  name: m.name,
+                  pricePaise: m.pricePaise,
+                })),
+                unitTotalPaise: l.unitTotalPaise,
+                quantity: l.quantity,
+                note: l.note,
+                lineAmountPaise: l.lineAmountPaise,
+                taxRateBps: l.taxRateBps,
+                taxPaise: l.taxPaise,
+                taxIncluded: l.taxIncluded,
+                serviceChargeSharePaise: l.serviceChargeSharePaise,
               })),
-              unitTotalPaise: l.unitTotalPaise,
-              quantity: l.quantity,
-              note: l.note,
-              lineAmountPaise: l.lineAmountPaise,
-              taxRateBps: l.taxRateBps,
-              taxPaise: l.taxPaise,
-              taxIncluded: l.taxIncluded,
-              serviceChargeSharePaise: l.serviceChargeSharePaise,
-            })),
-          );
+            )
+            .returning();
+
+          if (initialStatus === "confirmed") {
+            await createTicketsForOrder(
+              tx,
+              {
+                id: order.id,
+                organizationId: table.organizationId,
+                branchId: table.branchId,
+                orderNumber: number,
+                tableId: table.tableId,
+                isTest: table.test,
+              },
+              insertedLines.map((l) => ({
+                id: l.id,
+                stationKey: l.stationKey,
+                itemName: l.itemName,
+                variantName: l.variantName,
+                dietaryMark: l.dietaryMark,
+                quantity: l.quantity,
+                modifiers: l.modifiers,
+                note: l.note,
+              })),
+            );
+          }
 
           const history = [
             {

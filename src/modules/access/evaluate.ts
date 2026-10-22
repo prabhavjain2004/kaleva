@@ -131,7 +131,17 @@ export function holdsAll(
  * Screens that exist. Navigation and the home screen only point at these, so nobody is sent to a page
  * that has not been built. Each phase adds its routes here when they ship.
  */
-export const SHIPPED_ROUTES: ReadonlySet<string> = new Set(["/app/dashboard", "/app/team", "/app/access", "/app/activity", "/app/settings", "/app/tables", "/app/menu"]);
+export const SHIPPED_ROUTES: ReadonlySet<string> = new Set([
+  "/app/dashboard",
+  "/app/orders",
+  "/app/kitchen",
+  "/app/team",
+  "/app/access",
+  "/app/activity",
+  "/app/settings",
+  "/app/tables",
+  "/app/menu",
+]);
 
 /** The first screen after sign-in comes from the permissions the person holds (Tech_1.4.6, UX_1.2.2). */
 export function homeRouteFor(ctx: TenantContext, shipped: ReadonlySet<string> = SHIPPED_ROUTES): string {
