@@ -20,25 +20,39 @@ const outletB = uuidv7();
 
 beforeAll(async () => {
   const owner = harness.db().owner.db;
-  await owner.execute(sql.raw(`create table branch_probe (id uuid primary key, organization_id uuid not null, branch_id uuid not null, note text)`));
+  await owner.execute(
+    sql.raw(
+      `create table branch_probe (id uuid primary key, organization_id uuid not null, branch_id uuid not null, note text)`,
+    ),
+  );
   await owner.execute(sql.raw(`alter table branch_probe enable row level security`));
   await owner.execute(
     sql.raw(
       `create policy branch_probe_branch on branch_probe for all to kaleva_app using (${BRANCH_POLICY_EXPRESSION}) with check (${BRANCH_POLICY_EXPRESSION})`,
     ),
   );
-  await owner.execute(sql.raw(`grant select, insert, update, delete on branch_probe to kaleva_app`));
+  await owner.execute(
+    sql.raw(`grant select, insert, update, delete on branch_probe to kaleva_app`),
+  );
   for (const [org, branch, note] of [
     [orgA, outlet1, "a1"],
     [orgA, outlet2, "a2"],
     [orgB, outletB, "b1"],
   ] as const) {
-    await owner.execute(sql`insert into branch_probe (id, organization_id, branch_id, note) values (${uuidv7()}, ${org}, ${branch}, ${note})`);
+    await owner.execute(
+      sql`insert into branch_probe (id, organization_id, branch_id, note) values (${uuidv7()}, ${org}, ${branch}, ${note})`,
+    );
   }
 }, 60_000);
 
 const notes = (scope: Scope) =>
-  withScope(scope, async (tx) => ((await tx.execute(sql`select note from branch_probe order by note`)).rows as { note: string }[]).map((r) => r.note));
+  withScope(scope, async (tx) =>
+    (
+      (await tx.execute(sql`select note from branch_probe order by note`)).rows as {
+        note: string;
+      }[]
+    ).map((r) => r.note),
+  );
 
 describe("outlet scope", () => {
   it("shows every outlet of the organisation to someone with all outlets", async () => {
@@ -61,11 +75,15 @@ describe("outlet scope", () => {
   it("refuses a write outside the outlet scope", async () => {
     await expectRejection(
       withScope({ orgId: orgA, branchIds: [outlet1] }, (tx) =>
-        tx.execute(sql`insert into branch_probe (id, organization_id, branch_id, note) values (${uuidv7()}, ${orgA}, ${outlet2}, 'x')`),
+        tx.execute(
+          sql`insert into branch_probe (id, organization_id, branch_id, note) values (${uuidv7()}, ${orgA}, ${outlet2}, 'x')`,
+        ),
       ),
       /row-level security/i,
     );
-    const changed = await withScope({ orgId: orgA, branchIds: [outlet1] }, (tx) => tx.execute(sql`update branch_probe set note = 'hacked' where branch_id = ${outlet2}`));
+    const changed = await withScope({ orgId: orgA, branchIds: [outlet1] }, (tx) =>
+      tx.execute(sql`update branch_probe set note = 'hacked' where branch_id = ${outlet2}`),
+    );
     expect(changed.rowCount).toBe(0);
   });
 });

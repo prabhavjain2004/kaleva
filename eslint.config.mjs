@@ -8,9 +8,12 @@ const rawDbClients = {
 };
 
 const deepModuleImport = {
-  group: ["@/modules/*/*", "!@/modules/*/catalog", "!@/modules/*/client"],
+  // `schema` files are side-effect-free table definitions. Joins across modules need the tables, and
+  // going through an index pulls in services that register things when they load, which creates
+  // import cycles (braindump A57).
+  group: ["@/modules/*/*", "!@/modules/*/catalog", "!@/modules/*/client", "!@/modules/*/schema"],
   message:
-    "Import a module only through its index: @/modules/<name>. Never from its internal files.",
+    "Import a module only through its index: @/modules/<name>. Never from its internal files (tables may be imported from @/modules/<name>/schema).",
 };
 
 // Inside a module, reaching into another module by a relative path would bypass its index.

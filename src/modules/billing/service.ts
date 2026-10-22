@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, not } from "drizzle-orm";
+import { and, eq, inArray, not } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";

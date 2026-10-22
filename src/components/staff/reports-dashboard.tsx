@@ -4,22 +4,15 @@ import * as React from "react";
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  ArrowDownRight,
-  ArrowUpRight,
   BarChart3,
   BookOpen,
-  Calendar,
   CheckCircle,
   CreditCard,
   Download,
   FileSpreadsheet,
-  HelpCircle,
   Info,
   Layers,
   Percent,
-  Receipt,
-  RotateCcw,
-  ShoppingBag,
   TrendingUp,
   UtensilsCrossed,
 } from "lucide-react";
@@ -65,12 +58,14 @@ export type ReportsDashboardProps = {
 };
 
 function formatRupees(paise: number): string {
-  return "₹" + (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (
+    "₹" +
+    (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  );
 }
 
 export function ReportsDashboard({
   branchId,
-  branchName,
   isAdmin,
   canExport,
   initialOverview,
@@ -152,30 +147,22 @@ export function ReportsDashboard({
         <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
-            variant={fromDate === toDate && fromDate === new Date().toISOString().split("T")[0] ? "primary" : "secondary"}
+            variant={
+              fromDate === toDate && fromDate === new Date().toISOString().split("T")[0]
+                ? "primary"
+                : "secondary"
+            }
             onClick={() => setPreset("today")}
           >
             Today
           </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => setPreset("yesterday")}
-          >
+          <Button size="sm" variant="secondary" onClick={() => setPreset("yesterday")}>
             Yesterday
           </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => setPreset("week")}
-          >
+          <Button size="sm" variant="secondary" onClick={() => setPreset("week")}>
             Last 7 Days
           </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => setPreset("month")}
-          >
+          <Button size="sm" variant="secondary" onClick={() => setPreset("month")}>
             This Month
           </Button>
 
@@ -244,7 +231,11 @@ export function ReportsDashboard({
           {canExport && (
             <Dialog open={isExportOpen} onOpenChange={setIsExportOpen}>
               <DialogTrigger asChild>
-                <Button size="sm" variant="outline" className="gap-1.5 text-xs text-primary border-primary/30 hover:bg-primary/5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5 text-xs text-primary border-primary/30 hover:bg-primary/5"
+                >
                   <Download className="size-3.5" />
                   Export CSV
                 </Button>
@@ -256,7 +247,8 @@ export function ReportsDashboard({
                     Export Reporting Data
                   </DialogTitle>
                   <DialogDescription>
-                    Download comma-separated spreadsheet data for the period <strong>{fromDate}</strong> to <strong>{toDate}</strong>.
+                    Download comma-separated spreadsheet data for the period{" "}
+                    <strong>{fromDate}</strong> to <strong>{toDate}</strong>.
                   </DialogDescription>
                 </DialogHeader>
 
@@ -264,10 +256,22 @@ export function ReportsDashboard({
                   <label className="text-sm font-medium text-text block">Select Report Type</label>
                   <div className="grid grid-cols-2 gap-2">
                     {[
-                      { id: "sales", label: "Sales & Billing", desc: "Daily revenue, taxes, collected" },
+                      {
+                        id: "sales",
+                        label: "Sales & Billing",
+                        desc: "Daily revenue, taxes, collected",
+                      },
                       { id: "items", label: "Item Ranking", desc: "Sold items & category volume" },
-                      { id: "payments", label: "Payment Tenders", desc: "Cash, UPI, Card transactions" },
-                      { id: "discounts", label: "Discounts & Voids", desc: "Comps, reductions & reasons" },
+                      {
+                        id: "payments",
+                        label: "Payment Tenders",
+                        desc: "Cash, UPI, Card transactions",
+                      },
+                      {
+                        id: "discounts",
+                        label: "Discounts & Voids",
+                        desc: "Comps, reductions & reasons",
+                      },
                     ].map((item) => (
                       <button
                         key={item.id}
@@ -337,12 +341,19 @@ export function ReportsDashboard({
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-text-muted">Total Billed</span>
-                  <span title={REPORT_GLOSSARY.totalBilled?.fullDefinition} className="text-text-muted hover:text-text cursor-help">
+                  <span
+                    title={REPORT_GLOSSARY.totalBilled?.fullDefinition}
+                    className="text-text-muted hover:text-text cursor-help"
+                  >
                     <Info className="size-3.5" />
                   </span>
                 </div>
-                <p className="text-xl font-bold text-text mt-1">{formatRupees(initialOverview.totalBilledPaise)}</p>
-                <span className="text-[11px] text-text-muted">{initialOverview.totalBillsCount} total bills</span>
+                <p className="text-xl font-bold text-text mt-1">
+                  {formatRupees(initialOverview.totalBilledPaise)}
+                </p>
+                <span className="text-[11px] text-text-muted">
+                  {initialOverview.totalBillsCount} total bills
+                </span>
               </CardContent>
             </Card>
 
@@ -350,11 +361,16 @@ export function ReportsDashboard({
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-text-muted">Net Sales</span>
-                  <span title={REPORT_GLOSSARY.netSales?.fullDefinition} className="text-text-muted hover:text-text cursor-help">
+                  <span
+                    title={REPORT_GLOSSARY.netSales?.fullDefinition}
+                    className="text-text-muted hover:text-text cursor-help"
+                  >
                     <Info className="size-3.5" />
                   </span>
                 </div>
-                <p className="text-xl font-bold text-text mt-1">{formatRupees(initialOverview.netSalesPaise)}</p>
+                <p className="text-xl font-bold text-text mt-1">
+                  {formatRupees(initialOverview.netSalesPaise)}
+                </p>
                 <span className="text-[11px] text-text-muted">Gross less discounts</span>
               </CardContent>
             </Card>
@@ -363,12 +379,19 @@ export function ReportsDashboard({
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-text-muted">Collected</span>
-                  <span title={REPORT_GLOSSARY.collected?.fullDefinition} className="text-text-muted hover:text-text cursor-help">
+                  <span
+                    title={REPORT_GLOSSARY.collected?.fullDefinition}
+                    className="text-text-muted hover:text-text cursor-help"
+                  >
                     <Info className="size-3.5" />
                   </span>
                 </div>
-                <p className="text-xl font-bold text-text mt-1">{formatRupees(initialOverview.collectedPaise)}</p>
-                <span className="text-[11px] text-emerald-600 font-medium">All tender received</span>
+                <p className="text-xl font-bold text-text mt-1">
+                  {formatRupees(initialOverview.collectedPaise)}
+                </p>
+                <span className="text-[11px] text-emerald-600 font-medium">
+                  All tender received
+                </span>
               </CardContent>
             </Card>
 
@@ -376,11 +399,16 @@ export function ReportsDashboard({
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-text-muted">Discounts</span>
-                  <span title={REPORT_GLOSSARY.discounts?.fullDefinition} className="text-text-muted hover:text-text cursor-help">
+                  <span
+                    title={REPORT_GLOSSARY.discounts?.fullDefinition}
+                    className="text-text-muted hover:text-text cursor-help"
+                  >
                     <Info className="size-3.5" />
                   </span>
                 </div>
-                <p className="text-xl font-bold text-text mt-1">{formatRupees(initialOverview.discountsPaise)}</p>
+                <p className="text-xl font-bold text-text mt-1">
+                  {formatRupees(initialOverview.discountsPaise)}
+                </p>
                 <span className="text-[11px] text-text-muted">Reductions & comps</span>
               </CardContent>
             </Card>
@@ -389,7 +417,10 @@ export function ReportsDashboard({
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-text-muted">Taxes & Service</span>
-                  <span title={REPORT_GLOSSARY.taxes?.fullDefinition} className="text-text-muted hover:text-text cursor-help">
+                  <span
+                    title={REPORT_GLOSSARY.taxes?.fullDefinition}
+                    className="text-text-muted hover:text-text cursor-help"
+                  >
                     <Info className="size-3.5" />
                   </span>
                 </div>
@@ -404,11 +435,16 @@ export function ReportsDashboard({
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-text-muted">Average Spend</span>
-                  <span title={REPORT_GLOSSARY.aov?.fullDefinition} className="text-text-muted hover:text-text cursor-help">
+                  <span
+                    title={REPORT_GLOSSARY.aov?.fullDefinition}
+                    className="text-text-muted hover:text-text cursor-help"
+                  >
                     <Info className="size-3.5" />
                   </span>
                 </div>
-                <p className="text-xl font-bold text-text mt-1">{formatRupees(initialOverview.aovPaise)}</p>
+                <p className="text-xl font-bold text-text mt-1">
+                  {formatRupees(initialOverview.aovPaise)}
+                </p>
                 <span className="text-[11px] text-text-muted">AOV per bill</span>
               </CardContent>
             </Card>
@@ -434,8 +470,14 @@ export function ReportsDashboard({
                   {/* Visual Bar representation */}
                   <div className="space-y-3">
                     {initialOverview.dailyTrend.map((day) => {
-                      const maxBilled = Math.max(...initialOverview.dailyTrend.map((d) => d.totalBilledPaise), 1);
-                      const percent = Math.min(100, Math.round((day.totalBilledPaise / maxBilled) * 100));
+                      const maxBilled = Math.max(
+                        ...initialOverview.dailyTrend.map((d) => d.totalBilledPaise),
+                        1,
+                      );
+                      const percent = Math.min(
+                        100,
+                        Math.round((day.totalBilledPaise / maxBilled) * 100),
+                      );
 
                       return (
                         <div key={day.date} className="space-y-1">
@@ -443,7 +485,9 @@ export function ReportsDashboard({
                             <span className="font-medium text-text">{day.date}</span>
                             <div className="flex gap-4">
                               <span className="text-text-muted">{day.billsCount} bills</span>
-                              <span className="font-semibold text-text">{formatRupees(day.totalBilledPaise)}</span>
+                              <span className="font-semibold text-text">
+                                {formatRupees(day.totalBilledPaise)}
+                              </span>
                             </div>
                           </div>
                           <div className="h-3 w-full bg-surface-sunken rounded-full overflow-hidden flex">
@@ -474,9 +518,15 @@ export function ReportsDashboard({
                           <tr key={d.date} className="hover:bg-surface-sunken/50">
                             <td className="py-2 font-medium text-text">{d.date}</td>
                             <td className="py-2 text-right text-text-muted">{d.billsCount}</td>
-                            <td className="py-2 text-right font-medium text-text">{formatRupees(d.netSalesPaise)}</td>
-                            <td className="py-2 text-right font-semibold text-text">{formatRupees(d.totalBilledPaise)}</td>
-                            <td className="py-2 text-right text-emerald-600 font-medium">{formatRupees(d.collectedPaise)}</td>
+                            <td className="py-2 text-right font-medium text-text">
+                              {formatRupees(d.netSalesPaise)}
+                            </td>
+                            <td className="py-2 text-right font-semibold text-text">
+                              {formatRupees(d.totalBilledPaise)}
+                            </td>
+                            <td className="py-2 text-right text-emerald-600 font-medium">
+                              {formatRupees(d.collectedPaise)}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -501,7 +551,9 @@ export function ReportsDashboard({
               </CardHeader>
               <CardContent className="space-y-4">
                 {initialItems.categories.length === 0 ? (
-                  <p className="text-xs text-text-muted py-6 text-center">No category sales recorded.</p>
+                  <p className="text-xs text-text-muted py-6 text-center">
+                    No category sales recorded.
+                  </p>
                 ) : (
                   initialItems.categories.map((cat) => (
                     <div key={cat.categoryName} className="space-y-1.5">
@@ -536,7 +588,9 @@ export function ReportsDashboard({
               </CardHeader>
               <CardContent>
                 {initialItems.items.length === 0 ? (
-                  <p className="text-xs text-text-muted py-8 text-center">No item sales recorded.</p>
+                  <p className="text-xs text-text-muted py-8 text-center">
+                    No item sales recorded.
+                  </p>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs text-left">
@@ -553,14 +607,27 @@ export function ReportsDashboard({
                       </thead>
                       <tbody className="divide-y divide-border">
                         {initialItems.items.map((item, idx) => (
-                          <tr key={`${item.itemName}-${item.variantName}-${idx}`} className="hover:bg-surface-sunken/50">
+                          <tr
+                            key={`${item.itemName}-${item.variantName}-${idx}`}
+                            className="hover:bg-surface-sunken/50"
+                          >
                             <td className="py-2 text-text-muted font-bold">{idx + 1}</td>
                             <td className="py-2 font-medium text-text">{item.itemName}</td>
-                            <td className="py-2 text-text-muted">{item.variantName || "Standard"}</td>
-                            <td className="py-2 text-right font-medium text-text">{item.quantitySold}</td>
-                            <td className="py-2 text-right text-text-muted">{formatRupees(item.grossPaise)}</td>
-                            <td className="py-2 text-right text-text-muted">{formatRupees(item.discountPaise)}</td>
-                            <td className="py-2 text-right font-bold text-text">{formatRupees(item.netPaise)}</td>
+                            <td className="py-2 text-text-muted">
+                              {item.variantName || "Standard"}
+                            </td>
+                            <td className="py-2 text-right font-medium text-text">
+                              {item.quantitySold}
+                            </td>
+                            <td className="py-2 text-right text-text-muted">
+                              {formatRupees(item.grossPaise)}
+                            </td>
+                            <td className="py-2 text-right text-text-muted">
+                              {formatRupees(item.discountPaise)}
+                            </td>
+                            <td className="py-2 text-right font-bold text-text">
+                              {formatRupees(item.netPaise)}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -581,7 +648,9 @@ export function ReportsDashboard({
                   <CardDescription className="uppercase tracking-wider font-semibold text-[11px]">
                     {method.method}
                   </CardDescription>
-                  <CardTitle className="text-2xl font-bold">{formatRupees(method.amountPaise)}</CardTitle>
+                  <CardTitle className="text-2xl font-bold">
+                    {formatRupees(method.amountPaise)}
+                  </CardTitle>
                 </CardHeader>
                 <CardContent className="text-xs space-y-1 text-text-muted">
                   <div className="flex justify-between">
@@ -608,7 +677,12 @@ export function ReportsDashboard({
               <div className="space-y-4">
                 <div className="h-4 w-full bg-surface-sunken rounded-full overflow-hidden flex">
                   {initialPayments.methods.map((m, idx) => {
-                    const colors = ["bg-emerald-500", "bg-blue-500", "bg-amber-500", "bg-purple-500"];
+                    const colors = [
+                      "bg-emerald-500",
+                      "bg-blue-500",
+                      "bg-amber-500",
+                      "bg-purple-500",
+                    ];
                     return (
                       <div
                         key={m.method}
@@ -622,12 +696,21 @@ export function ReportsDashboard({
 
                 <div className="flex flex-wrap gap-4 pt-2 text-xs">
                   {initialPayments.methods.map((m, idx) => {
-                    const bgColors = ["bg-emerald-500", "bg-blue-500", "bg-amber-500", "bg-purple-500"];
+                    const bgColors = [
+                      "bg-emerald-500",
+                      "bg-blue-500",
+                      "bg-amber-500",
+                      "bg-purple-500",
+                    ];
                     return (
                       <div key={m.method} className="flex items-center gap-2">
-                        <span className={cn("size-2.5 rounded-full", bgColors[idx % bgColors.length])} />
+                        <span
+                          className={cn("size-2.5 rounded-full", bgColors[idx % bgColors.length])}
+                        />
                         <span className="font-medium uppercase text-text">{m.method}:</span>
-                        <span className="text-text-muted">{formatRupees(m.amountPaise)} ({m.sharePercent}%)</span>
+                        <span className="text-text-muted">
+                          {formatRupees(m.amountPaise)} ({m.sharePercent}%)
+                        </span>
                       </div>
                     );
                   })}
@@ -695,12 +778,15 @@ export function ReportsDashboard({
                 <Percent className="size-5 text-primary" /> Adjustments & Voids Audit Log
               </CardTitle>
               <CardDescription>
-                Detailed list of all price modifications, comps, and void actions with mandatory reasons.
+                Detailed list of all price modifications, comps, and void actions with mandatory
+                reasons.
               </CardDescription>
             </CardHeader>
             <CardContent>
               {initialDiscounts.adjustments.length === 0 ? (
-                <p className="text-xs text-text-muted py-8 text-center">No discounts or voids recorded.</p>
+                <p className="text-xs text-text-muted py-8 text-center">
+                  No discounts or voids recorded.
+                </p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs text-left">
@@ -730,7 +816,9 @@ export function ReportsDashboard({
                               {adj.type.replace(/_/g, " ")}
                             </Badge>
                           </td>
-                          <td className="py-2 text-right font-bold text-text">{formatRupees(adj.amountPaise)}</td>
+                          <td className="py-2 text-right font-bold text-text">
+                            {formatRupees(adj.amountPaise)}
+                          </td>
                           <td className="py-2 font-medium text-text">{adj.reason}</td>
                           <td className="py-2 text-text-muted font-mono text-[11px]">
                             {adj.billId.slice(0, 8)}...

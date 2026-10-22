@@ -1,12 +1,12 @@
-import { and, eq, gte, inArray, isNull, lte, not, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, not } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { emitEvent } from "@/lib/outbox";
-import { can, canAdminOnly, forTenant, type TenantContext } from "@/modules/access";
+import { can, forTenant, type TenantContext } from "@/modules/access";
 import { assertBranchVisible } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
-import { bills, billLines, billAdjustments, payments, refunds } from "@/modules/billing/schema";
+import { bills, billLines, billAdjustments, payments, refunds } from "@/modules/billing";
 import { orders, orderLines, tableSessions } from "@/modules/orders/schema";
 import { menuCategories, menuItems } from "@/modules/menu/schema";
 import { dailyCloses, type TenderSummaryItem } from "./schema";
@@ -150,7 +150,7 @@ export const getOverviewReport = defineService(
         .from(bills)
         .where(and(...conditions));
 
-      let totalBillsCount = matchBills.length;
+      const totalBillsCount = matchBills.length;
       let totalBilledPaise = 0;
       let grossSalesPaise = 0;
       let discountsPaise = 0;
@@ -589,7 +589,7 @@ export const getDailyCloseStatus = defineService(
           ),
         );
 
-      let totalBillsCount = dateBills.length;
+      const totalBillsCount = dateBills.length;
       let totalBilledPaise = 0;
       let netSalesPaise = 0;
       let taxesPaise = 0;

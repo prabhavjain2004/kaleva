@@ -1,8 +1,6 @@
 import { createHmac } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
-import { withPlatformRole } from "@/lib/db/scope";
-import { AppError } from "@/lib/errors";
 import { webhookEvents } from "./schema";
 
 export interface CreateSubscriptionInput {

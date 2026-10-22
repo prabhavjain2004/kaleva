@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,9 +20,15 @@ export default async function PlatformConsoleLayout({ children }: { children: Re
             <span className="text-lg">Kaleva Platform</span>
           </div>
           <nav className="hidden items-center gap-4 text-sm md:flex">
-            <a href="/platform" className="hover:text-primary transition-colors">Restaurants</a>
-            <a href="/platform/plans" className="hover:text-primary transition-colors">Plans</a>
-            <a href="/platform/flags" className="hover:text-primary transition-colors">Feature Flags</a>
+            <Link href="/platform" className="hover:text-primary transition-colors">
+              Restaurants
+            </Link>
+            <Link href="/platform/plans" className="hover:text-primary transition-colors">
+              Plans
+            </Link>
+            <Link href="/platform/flags" className="hover:text-primary transition-colors">
+              Feature Flags
+            </Link>
           </nav>
         </div>
         <div className="flex items-center gap-3">
@@ -33,7 +40,9 @@ export default async function PlatformConsoleLayout({ children }: { children: Re
           </form>
         </div>
       </header>
-      <main id="content" className="mx-auto w-full max-w-6xl px-4 py-6 md:px-8">{children}</main>
+      <main id="content" className="mx-auto w-full max-w-6xl px-4 py-6 md:px-8">
+        {children}
+      </main>
     </PlatformFrame>
   );
 }

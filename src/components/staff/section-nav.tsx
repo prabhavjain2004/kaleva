@@ -10,10 +10,16 @@ export type SectionLink = { href: string; label: string };
 export function SectionNav({ items, label }: { items: SectionLink[]; label: string }) {
   const pathname = usePathname();
   return (
-    <nav aria-label={label} className="-mx-4 overflow-x-auto px-4 md:mx-0 md:w-56 md:shrink-0 md:overflow-visible md:px-0">
+    <nav
+      aria-label={label}
+      className="-mx-4 overflow-x-auto px-4 md:mx-0 md:w-56 md:shrink-0 md:overflow-visible md:px-0"
+    >
       <ul className="flex gap-1 md:flex-col">
         {items.map((item) => {
-          const active = item.href === items[0]?.href ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
+          const active =
+            item.href === items[0]?.href
+              ? pathname === item.href
+              : pathname === item.href || pathname.startsWith(`${item.href}/`);
           return (
             <li key={item.href} className="shrink-0">
               <Link

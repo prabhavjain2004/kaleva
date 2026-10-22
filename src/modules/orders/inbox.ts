@@ -1,6 +1,5 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { emitEvent } from "@/lib/outbox";

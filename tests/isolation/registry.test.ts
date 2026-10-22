@@ -10,7 +10,14 @@ import {
 import { createStation } from "@/modules/stations";
 import { createArea, createTable, getTableQr } from "@/modules/tables";
 import { addTaxRate, saveTaxDetails } from "@/modules/taxes";
-import { attachGroup, createCategory, createGroup, createItem, setCategoryStatus, setItemStatus } from "@/modules/menu";
+import {
+  attachGroup,
+  createCategory,
+  createGroup,
+  createItem,
+  setCategoryStatus,
+  setItemStatus,
+} from "@/modules/menu";
 import {
   callWaiter,
   confirmOrder,
@@ -101,7 +108,13 @@ beforeAll(async () => {
   const toTable = async (t: typeof A, label: string) => {
     const table = await createTable(t.ownerCtx, t.branchId, { label, seats: 2 });
     const qr = await getTableQr(t.ownerCtx, table.id);
-    return { organizationId: t.orgId, branchId: t.branchId, tableId: table.id, test: false, token: qr.url.split("/t/")[1] as string };
+    return {
+      organizationId: t.orgId,
+      branchId: t.branchId,
+      tableId: table.id,
+      test: false,
+      token: qr.url.split("/t/")[1] as string,
+    };
   };
   const aOrderTable = await toTable(A, "Iso order A");
   const bOrderTable = await toTable(B, "Iso order B");

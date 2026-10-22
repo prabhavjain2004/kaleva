@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { AlertCircle, AlertTriangle, Clock, Info } from "lucide-react";
-import type { SubscriptionView } from "@/modules/subscriptions/types";
+import { AlertCircle, AlertTriangle, Clock } from "lucide-react";
+import type { SubscriptionView } from "@/modules/subscriptions/client";
 import { formatInZone } from "@/lib/time";
 
 export function SubscriptionBanner({ sub }: { sub: SubscriptionView | null }) {
@@ -60,9 +60,7 @@ export function SubscriptionBanner({ sub }: { sub: SubscriptionView | null }) {
       >
         <div className="flex items-center gap-2">
           <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-          <span>
-            Your last payment did not go through. Please update your payment method.
-          </span>
+          <span>Your last payment did not go through. Please update your payment method.</span>
         </div>
         <Link
           href="/app/settings/subscription"

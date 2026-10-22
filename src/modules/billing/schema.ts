@@ -1,22 +1,6 @@
 import { sql } from "drizzle-orm";
-import {
-  boolean,
-  check,
-  date,
-  foreignKey,
-  index,
-  integer,
-  jsonb,
-  pgPolicy,
-  pgTable,
-  primaryKey,
-  text,
-  timestamp,
-  unique,
-  uniqueIndex,
-  uuid,
-} from "drizzle-orm/pg-core";
-import { id, organizationId, paise, timestamps, createdAtOnly } from "../../lib/db/columns";
+import { check, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { id, organizationId, paise, timestamps } from "../../lib/db/columns";
 import { isTestColumn } from "../../lib/db/test-flag";
 import { branchPolicies, platformReadPolicies } from "../../lib/db/rls";
 import { branches, organizations } from "../tenancy/schema";

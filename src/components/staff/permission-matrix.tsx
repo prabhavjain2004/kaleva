@@ -44,7 +44,8 @@ export function PermissionMatrix({
 
   const toggle = (id: PermissionId, on: boolean) => {
     onChange(on ? withRequirements([...value, id]) : withoutDependents(value, id));
-    if (!on && id === "discounts.apply") onLimitsChange({ ...limits, "discounts.apply": undefined as never });
+    if (!on && id === "discounts.apply")
+      onLimitsChange({ ...limits, "discounts.apply": undefined as never });
   };
 
   const normal = groups
@@ -59,7 +60,12 @@ export function PermissionMatrix({
     return (
       <li key={id} className={dependent ? "pl-6" : undefined}>
         <div className="flex items-start gap-1">
-          <Checkbox id={inputId} checked={selected.has(id)} onCheckedChange={(v) => toggle(id, v === true)} aria-describedby={`${inputId}-d`} />
+          <Checkbox
+            id={inputId}
+            checked={selected.has(id)}
+            onCheckedChange={(v) => toggle(id, v === true)}
+            aria-describedby={`${inputId}-d`}
+          />
           <div className="flex min-w-0 flex-1 flex-col py-2.5">
             <Label htmlFor={inputId} className="text-base">
               {d.label}
@@ -81,7 +87,11 @@ export function PermissionMatrix({
                   value={limits["discounts.apply"]?.maxPercent ?? ""}
                   onChange={(e) => {
                     const n = Math.floor(Number(e.target.value));
-                    onLimitsChange(Number.isFinite(n) && n > 0 ? { ...limits, "discounts.apply": { maxPercent: Math.min(100, n) } } : { ...limits, "discounts.apply": undefined as never });
+                    onLimitsChange(
+                      Number.isFinite(n) && n > 0
+                        ? { ...limits, "discounts.apply": { maxPercent: Math.min(100, n) } }
+                        : { ...limits, "discounts.apply": undefined as never },
+                    );
                   }}
                   className="w-24"
                 />
@@ -98,7 +108,10 @@ export function PermissionMatrix({
     <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
       <div className="flex flex-col gap-6">
         {normal.map((g) => (
-          <fieldset key={g.area} className="rounded-(--card-radius) border border-border bg-surface p-4">
+          <fieldset
+            key={g.area}
+            className="rounded-(--card-radius) border border-border bg-surface p-4"
+          >
             <legend className="px-1 text-lg font-semibold">{g.label}</legend>
             <ul className="flex flex-col">{g.permissions.map(row)}</ul>
           </fieldset>
@@ -108,13 +121,19 @@ export function PermissionMatrix({
             <legend className="flex items-center gap-2 px-1 text-lg font-semibold">
               <ShieldAlert className="size-5 text-warning" aria-hidden="true" /> Sensitive actions
             </legend>
-            <p className="pb-2 text-sm text-text-muted">These can move money, close tables or show private details. Grant them carefully.</p>
+            <p className="pb-2 text-sm text-text-muted">
+              These can move money, close tables or show private details. Grant them carefully.
+            </p>
             <ul className="flex flex-col">{sensitive.map(row)}</ul>
           </fieldset>
         ) : null}
       </div>
 
-      <aside aria-labelledby="summary-title" aria-live="polite" className="h-fit rounded-(--card-radius) border border-border bg-surface p-4 lg:sticky lg:top-6">
+      <aside
+        aria-labelledby="summary-title"
+        aria-live="polite"
+        className="h-fit rounded-(--card-radius) border border-border bg-surface p-4 lg:sticky lg:top-6"
+      >
         <h2 id="summary-title" className="text-lg font-semibold">
           What this person can do
         </h2>

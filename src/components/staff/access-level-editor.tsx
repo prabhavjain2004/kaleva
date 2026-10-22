@@ -4,7 +4,16 @@ import { useActionState, useEffect, useState } from "react";
 import Link from "next/link";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
 import { FormMessage, SubmitButton, fieldError } from "@/components/shared/form";
@@ -22,7 +31,13 @@ export function AccessLevelEditor({
 }: {
   save: Action;
   remove?: Action;
-  initial: { id?: string; name: string; description: string; permissions: PermissionId[]; limits: PermissionLimits };
+  initial: {
+    id?: string;
+    name: string;
+    description: string;
+    permissions: PermissionId[];
+    limits: PermissionLimits;
+  };
   memberCount: number;
 }) {
   const [state, formAction] = useActionState(save, IDLE);
@@ -43,7 +58,13 @@ export function AccessLevelEditor({
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
   const cleanLimits = Object.fromEntries(Object.entries(limits).filter(([, v]) => v !== undefined));
-  const payload = JSON.stringify({ ...(initial.id ? { id: initial.id } : {}), name, description, permissions, limits: cleanLimits });
+  const payload = JSON.stringify({
+    ...(initial.id ? { id: initial.id } : {}),
+    name,
+    description,
+    permissions,
+    limits: cleanLimits,
+  });
 
   return (
     <div className="flex flex-col gap-6">
@@ -52,13 +73,38 @@ export function AccessLevelEditor({
         <FormMessage state={state} />
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name" htmlFor="level-name" error={fieldError(state, "name")}>
-            <Input id="level-name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} aria-invalid={fieldError(state, "name") ? true : undefined} aria-describedby={fieldError(state, "name") ? "level-name-error" : undefined} />
+            <Input
+              id="level-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              maxLength={60}
+              aria-invalid={fieldError(state, "name") ? true : undefined}
+              aria-describedby={fieldError(state, "name") ? "level-name-error" : undefined}
+            />
           </Field>
-          <Field label="Short description" htmlFor="level-description" hint="Shown to Admins when choosing an access level.">
-            <Textarea id="level-description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={200} rows={2} className="min-h-0" aria-describedby="level-description-hint" />
+          <Field
+            label="Short description"
+            htmlFor="level-description"
+            hint="Shown to Admins when choosing an access level."
+          >
+            <Textarea
+              id="level-description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              maxLength={200}
+              rows={2}
+              className="min-h-0"
+              aria-describedby="level-description-hint"
+            />
           </Field>
         </div>
-        <PermissionMatrix value={permissions} onChange={setPermissions} limits={limits} onLimitsChange={setLimits} />
+        <PermissionMatrix
+          value={permissions}
+          onChange={setPermissions}
+          limits={limits}
+          onLimitsChange={setLimits}
+        />
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
           <Button asChild variant="ghost">
             <Link href="/app/access">Cancel</Link>
@@ -68,21 +114,42 @@ export function AccessLevelEditor({
           </SubmitButton>
         </div>
       </form>
-      {initial.id && remove ? <DeleteLevel remove={remove} id={initial.id} name={initial.name} memberCount={memberCount} /> : null}
+      {initial.id && remove ? (
+        <DeleteLevel
+          remove={remove}
+          id={initial.id}
+          name={initial.name}
+          memberCount={memberCount}
+        />
+      ) : null}
     </div>
   );
 }
 
-function DeleteLevel({ remove, id, name, memberCount }: { remove: Action; id: string; name: string; memberCount: number }) {
+function DeleteLevel({
+  remove,
+  id,
+  name,
+  memberCount,
+}: {
+  remove: Action;
+  id: string;
+  name: string;
+  memberCount: number;
+}) {
   const [state, formAction] = useActionState(remove, IDLE);
   return (
-    <section aria-labelledby="delete-title" className="rounded-(--card-radius) border border-border p-4">
+    <section
+      aria-labelledby="delete-title"
+      className="rounded-(--card-radius) border border-border p-4"
+    >
       <h2 id="delete-title" className="text-lg font-semibold">
         Delete this access level
       </h2>
       {memberCount > 0 ? (
         <p className="pt-1 text-text-muted">
-          {memberCount} {memberCount === 1 ? "person uses" : "people use"} this access level. Move them to another level first.
+          {memberCount} {memberCount === 1 ? "person uses" : "people use"} this access level. Move
+          them to another level first.
         </p>
       ) : (
         <p className="pt-1 text-text-muted">No one uses this level, so it can be removed.</p>
@@ -97,7 +164,9 @@ function DeleteLevel({ remove, id, name, memberCount }: { remove: Action; id: st
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Delete {name}?</DialogTitle>
-            <DialogDescription>This cannot be undone. Nobody uses this level right now.</DialogDescription>
+            <DialogDescription>
+              This cannot be undone. Nobody uses this level right now.
+            </DialogDescription>
           </DialogHeader>
           <form action={formAction}>
             <input type="hidden" name="id" value={id} />

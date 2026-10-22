@@ -3,7 +3,7 @@ import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { participantTokenHash } from "./participants";
 import { sessionParticipants, tableSessions, type SessionStatus } from "./schema";
-import { organizations } from "../tenancy/schema";
+import { organizations } from "@/modules/tenancy/schema";
 
 /**
  * Table sessions (Tech_4.6). A table has no session until its first order. The database allows at most one session that is

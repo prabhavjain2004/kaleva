@@ -1,22 +1,9 @@
 import { sql } from "drizzle-orm";
-import {
-  boolean,
-  date,
-  foreignKey,
-  index,
-  integer,
-  jsonb,
-  pgPolicy,
-  pgTable,
-  text,
-  timestamp,
-  uniqueIndex,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { id, organizationId, paise, timestamps } from "@/lib/db/columns";
 import { isTestColumn } from "@/lib/db/test-flag";
 import { branchPolicies, platformReadPolicies } from "@/lib/db/rls";
-import { branches, organizations } from "@/modules/tenancy/schema";
+import { branches, organizations } from "../tenancy/schema";
 
 export const DAILY_CLOSE_STATUSES = ["closed", "reopened"] as const;
 export type DailyCloseStatus = (typeof DAILY_CLOSE_STATUSES)[number];

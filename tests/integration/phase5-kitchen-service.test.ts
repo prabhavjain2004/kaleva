@@ -1,8 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { withScope } from "@/lib/db/scope";
-import { AppError } from "@/lib/errors";
 import {
   createCategory,
   createItem,
@@ -14,10 +11,7 @@ import {
   acknowledgeServiceRequest,
   callWaiter,
   cancelOrder,
-  confirmAllOrders,
   confirmOrder,
-  declineOrder,
-  editAndConfirmOrder,
   getTableBoard,
   listPendingOrders,
   listServiceRequests,
@@ -26,7 +20,6 @@ import {
   markOrderServed,
   participantTokenFor,
   placeOrder,
-  reassignTicket,
   requestBill,
   resolveServiceRequest,
   transferTableSession,
@@ -34,7 +27,6 @@ import {
   unlockTableOrdering,
   type TableContext,
 } from "@/modules/orders";
-import { preparationTickets } from "@/modules/orders/schema";
 import { saveOrderingSettings } from "@/modules/outlets";
 import { createStation } from "@/modules/stations";
 import { createTable, getTableQr } from "@/modules/tables";
@@ -44,7 +36,6 @@ import { withTestDatabase } from "../support/harness";
 const harness = withTestDatabase();
 let A: Tenant;
 let barStationId: string;
-let kitchenStationId: string;
 let tikkaItem: ItemView;
 let mocktailItem: ItemView;
 let table1: TableContext & { token: string };
@@ -110,7 +101,6 @@ describe("Phase 5 — Kitchen, Confirmation and Service Integration", () => {
     });
 
     const guestKey = key();
-    const guestToken = participantTokenFor(guestKey, table1.tableId);
 
     // Place an order with 1 kitchen item and 1 bar item
     const placed = await placeOrder(table1, null, guestKey, {
@@ -144,7 +134,9 @@ describe("Phase 5 — Kitchen, Confirmation and Service Integration", () => {
     expect(orderTickets.length).toBe(2);
 
     const kitchenTicket = orderTickets.find((t) => t.stationKey === "kitchen")!;
-    const barTicket = orderTickets.find((t) => t.stationKey === barStationId || t.stationId === barStationId)!;
+    const barTicket = orderTickets.find(
+      (t) => t.stationKey === barStationId || t.stationId === barStationId,
+    )!;
     expect(kitchenTicket).toBeDefined();
     expect(barTicket).toBeDefined();
     expect(kitchenTicket.items[0]?.itemName).toBe("Paneer Tikka");
@@ -307,7 +299,7 @@ describe("Phase 5 — Kitchen, Confirmation and Service Integration", () => {
     const table4 = await setupTable(A, "T4");
 
     const guestKey = key();
-    const placed = await placeOrder(table3, null, guestKey, {
+    await placeOrder(table3, null, guestKey, {
       cart: {
         lines: [{ itemId: tikkaItem.id, variantId: tikkaItem.variants[0]!.id, quantity: 2 }],
       },
@@ -330,7 +322,12 @@ describe("Phase 5 — Kitchen, Confirmation and Service Integration", () => {
     expect(t4After.sessionId).toBe(sessionId);
 
     // 2. Manual close table with unpaid amount
-    const closed = await manualCloseTableSession(A.ownerCtx, sessionId, "Walked out", "No payment received");
+    const closed = await manualCloseTableSession(
+      A.ownerCtx,
+      sessionId,
+      "Walked out",
+      "No payment received",
+    );
     expect(closed.status).toBe("closed");
     expect(closed.unpaidPaise).toBeGreaterThan(0);
 

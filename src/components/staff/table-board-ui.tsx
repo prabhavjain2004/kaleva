@@ -3,15 +3,7 @@
 import * as React from "react";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  ArrowRightLeft,
-  Bell,
-  ClockAlert,
-  LockOpen,
-  Receipt,
-  Users,
-  XCircle,
-} from "lucide-react";
+import { ArrowRightLeft, Bell, LockOpen, Receipt, Users, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -31,12 +23,7 @@ import {
   unlockTableOrderingAction,
 } from "@/app/(staff)/app/(shell)/tables/actions";
 
-const CLOSE_REASONS = [
-  "Walked out",
-  "Complimentary",
-  "Entered by mistake",
-  "Other",
-] as const;
+const CLOSE_REASONS = ["Walked out", "Complimentary", "Entered by mistake", "Other"] as const;
 
 export function TableBoardView({
   tables,
@@ -179,7 +166,11 @@ export function TableBoardView({
 
                           <div className="flex items-center justify-between text-text-muted">
                             <span>Total</span>
-                            <MoneyText paise={t.totalPaise} trimZeroDecimals className="font-semibold text-text" />
+                            <MoneyText
+                              paise={t.totalPaise}
+                              trimZeroDecimals
+                              className="font-semibold text-text"
+                            />
                           </div>
 
                           {t.oldestOrderMinutes !== null && t.oldestOrderMinutes > 0 ? (
@@ -268,12 +259,16 @@ export function TableBoardView({
       })}
 
       {/* Transfer Dialog (UX_5.8.2) */}
-      <Dialog open={Boolean(transferSource)} onOpenChange={(open) => !open && setTransferSource(null)}>
+      <Dialog
+        open={Boolean(transferSource)}
+        onOpenChange={(open) => !open && setTransferSource(null)}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Move table {transferSource?.tableLabel}</DialogTitle>
             <DialogDescription>
-              Transfer everything from {transferSource?.tableLabel} to an unoccupied table. The QR code on the new table will connect guests automatically.
+              Transfer everything from {transferSource?.tableLabel} to an unoccupied table. The QR
+              code on the new table will connect guests automatically.
             </DialogDescription>
           </DialogHeader>
 

@@ -65,7 +65,7 @@ export const applyDiscount = defineService(
         }
       }
 
-      let approvedById = input.approvedById ?? null;
+      const approvedById = input.approvedById ?? null;
       if (requestedPercent > userMaxPercent) {
         if (!approvedById && ctx.kind !== "admin") {
           throw AppError.rule(

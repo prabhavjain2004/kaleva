@@ -269,3 +269,70 @@ The full resume notes are at the end of [progress.md](./progress.md). In short:
 - Stale session background job `/api/jobs/stale-sessions` alerts on prolonged open sessions but intentionally never closes them automatically, leaving session lifecycle to staff in Phase 5.
 
 
+
+## Audit of Phases 0 to 9 (2026-10-22) — what was not done properly or was left out
+
+An independent re-check of `dev` against `progress.md` found that several phases were marked done while parts were missing or broken. Each item below gets a fix. When it is fixed, the line under "Fix log (audit)" at the end of this section records how and in which commit. Nothing here was pushed.
+
+### Broken or failing checks
+
+| # | Finding | Evidence |
+|---|---|---|
+| G1 | `pnpm lint` fails with 152 errors (98 unused variables or imports, 29 module-boundary violations, 14 plain `<a>` links to internal pages, 11 React rule errors, 4 `prefer-const`). The `ci` workflow runs lint, so CI would be red. | `pnpm lint` |
+| G2 | Three integration tests fail because the Phase 8 plan limits (1 outlet, 5 team members) now fire in tests written before Phase 8: `setup.test.ts` addOutlet, `invitations.test.ts` wrong-email and expired. | `pnpm test:integration` |
+| G3 | Two isolation tests fail: `outlets.addOutlet` (hits the plan limit before the cross-tenant check) and `subscriptions.requestTenantDeletion` (expects `validation_failed`, gets `not_found` or `forbidden`). The Phase 8 notes said the isolation suite was green, so the suite was not re-run in full after Phase 8. | `pnpm test:isolation` |
+
+### Marked done but incomplete
+
+| # | Task | Finding |
+|---|---|---|
+| G4 | 7.6 | Email jobs, templates and outbox-driven triggers are `[ ]` with no code, yet Phase 7 was marked "Built, exit gate met". |
+| G5 | 7.4.2 | "Large-export jobs with expiring links" was ticked because the direct streaming route "handles file naming". There is no job and no expiring link. |
+| G6 | 8.3.2 | Webhook helpers exist (`recordWebhookEvent`, signature check) but there is no HTTP route that receives a webhook. |
+| G7 | 8.3.1 | The only `BillingProvider` is a mock that accepts the fixed signature `valid_mock_sig`. If it were ever reachable in production, anyone could forge a webhook. |
+| G8 | 8.3.3, 8.3.4, 8.5.1 | Dunning, service invoices and usage recording need a re-check against the Tech/PRD text; ticked on thin notes. |
+| G8a | 8.5.1 | **Usage is never recorded.** `usage_records` is read by `checkLimit` and `getUsageMeters` but nothing writes it, so the monthly-orders limit can never fire. |
+| G8b | 8.3.3 | **No dunning.** There is no schedule that moves `active → past_due → grace → suspended`, and no emails at each step. Only a banner component exists. |
+| G8c | 8.3.4 | **No service invoices.** The `subscription_invoices` table exists, but no service creates, numbers or shows an invoice. |
+| G8d | 8.4.2, 8.4.3 | **Online customer payments not built.** Only the `PaymentProvider` interface exists. There is no flow that creates a provider order, no webhook that records the payment, no customer or cashier view, and no provider refund path. 8.4.1 (the gateway-account decision) stays blocked, but the flow can be built behind the interface with a test provider. |
+| G8e | 8.6.2 | **Data export is JSON only**, returned inline. The spec asks for CSV and JSON in a zip, built by a job and delivered through a signed expiring link. |
+| G8f | 8.6.3 | **Deletion is only requested.** Nothing runs after the 30-day grace period to remove data and keep financial records. |
+| G8g | 5.5.6 | **The connection banner never changes.** `setConnection` was never called on the kitchen board and the orders inbox, so the offline and reconnecting states never showed. |
+| G8h | 6.3 | **Voiding a whole bill had no screen.** The action existed (`voidBillAction`) and the handler was written, but the cashier screen had no button or dialog for it. |
+| G9 | 5.5.2, 5.5.3, 5.5.5, 7.6 | Ably, Inngest and Resend are not dependencies. Realtime and jobs run on a null or polling adapter and plain routes. This is acceptable without keys (H.4) but the adapters must exist behind interfaces and be marked "unverified without keys". Only the interface and fallbacks are present. |
+| G10 | 2.7.2, 4.7.6 | `is_test` exclusion is wired in the helper; reports and billing totals need a check that every query uses `excludeTestRows()`. |
+
+### Not built
+
+| # | Task | Finding |
+|---|---|---|
+| G11 | 9.1 to 9.7 | Only the schemas for inventory, expenses and CRM exist. No services, actions, screens, tests or isolation-registry entries. Suppliers and purchase orders (9.2), printers (9.5), third-party integrations (9.6) and multi-language (9.7) have nothing. 9.8 stays future scope. |
+| G12 | E2E | No Playwright journeys for Phases 5 to 8 (kitchen, billing, reports and daily close, platform console, subscriptions). |
+| G13 | Final F.1 to F.7 | Real-server verification not started. |
+| G14 | Docs | `progress.md` log and "Resume notes" say the suites are green after Phase 8. That was wrong. The notes are corrected at the end of this audit. |
+| G15 | Security | **Cross-tenant read by the platform role.** The foundational Phase 9 tables (`ingredients`, `stock_locations`, `stock_movements`, `recipes`, `expense_*`, `org_customers`, `customer_consents`, `loyalty_ledgers`) have a `*_platform_read` policy with `USING (true)`. The `kaleva_platform` role could read every restaurant's rows, including customer phones, with no support grant. `PRD_1.6` allows reads only through a live, reasoned, logged grant. Fix: use `platformReadPolicies`, which is scoped to the organisation set after a grant is verified. |
+| G16 | Security | **"Append-only" tables are append-only by convention only.** `bill_adjustments`, `refunds`, `bill_corrections`, `stock_movements` and `loyalty_ledgers` use a policy `FOR ALL`, so the runtime role could update or delete rows. `audit_logs`, `menu_change_log` and `order_status_history` already use separate read and insert policies. Fix: an `appendOnlyBranchPolicies` / `appendOnlyTenantPolicies` helper and a catalog test that these tables allow no update or delete. |
+| G17 | Bug | `changeSubscriptionPlan` called `getTenantSubscription` (its own transaction) from inside its transaction. On a database with no plan rows the two deadlock on the uncommitted default-plan insert. The Phase 8 tests hid it because an earlier scenario had already seeded the plans. Fixed in the first audit commit. |
+| G18 | Tests | Test fixtures built restaurants on the Starter plan (1 outlet, 5 people) but create two outlets directly. Fixtures now take a `plan` option and default to Enterprise; the Phase 8 limit tests ask for Starter. |
+
+### Still needs a human (unchanged)
+
+0.2.2 and 0.2.3 (GitHub rules, Vercel), H.4 keys (Sentry, Resend, Upstash, Ably, Inngest, Blob), H.5 domain, H.6 accountant review, 8.4.1 gateway-account decision (Q8).
+
+### Fix log (audit)
+
+
+| Fixed | What was done |
+|---|---|
+| G1 | Lint is clean (0 errors, 0 warnings). Unused imports removed by script. 29 module-boundary violations resolved by decision A57 below. Internal pages now use `next/link`. The hook-order errors in the kitchen board and orders inbox were fixed by deriving lists from props, defining the alert-sound functions before the effects that call them, and passing a ticking `now` to the ticket card instead of calling `Date.now()` while rendering. |
+| G2, G3, G18 | `makeTenant(label, { plan })`; fixtures default to Enterprise. The `outlets.addOutlet` negative test now reaches the cross-tenant check. The `requestTenantDeletion` negative test accepts `validation_failed` (the service only ever acts on the caller's own restaurant, so naming another restaurant fails the typed-name check). |
+| G17 | `changeSubscriptionPlan` reads the current subscription before opening its transaction. |
+| G7 (part) | Not yet. See below. |
+| G8g | New hook `useConnectionState` (`src/components/shared/use-connection-state.ts`): "offline" while the browser reports no network, "reconnecting" for 2.5 seconds after it returns. Used by the kitchen board and the orders inbox. |
+| G8h | The cashier screen has a "Void bill" button and dialog (reason required, only on a bill with nothing paid). |
+
+### Decisions made while fixing the audit
+
+| # | Task | Decision | Reason |
+|---|---|---|---|
+| A57 | 0.1.3 | The module-boundary lint rule now allows `@/modules/<name>/schema` imports from anywhere. Everything else still has to go through the module index (or `catalog` / `client`). | `schema.ts` files are side-effect-free table definitions and cross-module joins need them. Re-exporting tables through the index made `subscriptions/service` import the `menu` index, which registers a checklist probe on load, which imports `onboarding`, which loops back. The result was `registerChecklistProbe is not a function` in tests. 29 files already imported schemas directly, so the rule was being ignored. |

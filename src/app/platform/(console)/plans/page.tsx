@@ -1,17 +1,19 @@
 import type { Metadata } from "next";
-import { CreditCard, CheckCircle2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/shared/page";
 import { withPlatformRole } from "@/lib/db/scope";
-import { plans, planPrices } from "@/modules/subscriptions/schema";
-import { ensureDefaultPlans } from "@/modules/subscriptions/service";
+import { plans, planPrices } from "@/modules/subscriptions";
+import { ensureDefaultPlans } from "@/modules/subscriptions";
 import { currentPlatformAdmin } from "@/modules/platform";
 import { redirect } from "next/navigation";
 import { formatPaise } from "@/lib/money";
-import { eq } from "drizzle-orm";
 
-export const metadata: Metadata = { title: "Plans & Pricing | Platform", robots: { index: false, follow: false } };
+export const metadata: Metadata = {
+  title: "Plans & Pricing | Platform",
+  robots: { index: false, follow: false },
+};
 export const dynamic = "force-dynamic";
 
 export default async function PlatformPlansPage() {
@@ -75,7 +77,9 @@ export default async function PlatformPlansPage() {
                   </div>
                   <div className="flex justify-between py-1 border-b border-border/50">
                     <span className="text-text-muted">Monthly Orders</span>
-                    <span className="font-medium font-mono">{plan.maxMonthlyOrders.toLocaleString()}</span>
+                    <span className="font-medium font-mono">
+                      {plan.maxMonthlyOrders.toLocaleString()}
+                    </span>
                   </div>
                 </div>
 

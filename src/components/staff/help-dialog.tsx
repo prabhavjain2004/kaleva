@@ -2,7 +2,14 @@
 
 import { LifeBuoy } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 
 /**
  * "Need help?" on every step (UX_2.1.1). Assisted setup by NexGen FC is a later option (onboarding-ux.md section 5), so for
@@ -21,7 +28,9 @@ export function HelpDialog({ step }: { step: string }) {
         <DialogHeader>
           <DialogTitle>Need help with this step?</DialogTitle>
           <DialogDescription>
-            Nothing here is permanent. You can leave and come back, and every answer can be changed later in Settings. If you are stuck, ask another Admin of your restaurant, or reply to the email from NexGen FC and mention the step &ldquo;{step}&rdquo;.
+            Nothing here is permanent. You can leave and come back, and every answer can be changed
+            later in Settings. If you are stuck, ask another Admin of your restaurant, or reply to
+            the email from NexGen FC and mention the step &ldquo;{step}&rdquo;.
           </DialogDescription>
         </DialogHeader>
       </DialogContent>

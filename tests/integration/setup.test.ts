@@ -31,7 +31,13 @@ import {
   setHandle,
   setOutletHandle,
 } from "@/modules/publicpage";
-import { createStation, deleteStation, listStations, renameStation, stationScreensVisible } from "@/modules/stations";
+import {
+  createStation,
+  deleteStation,
+  listStations,
+  renameStation,
+  stationScreensVisible,
+} from "@/modules/stations";
 import {
   bulkCreateTables,
   countTablesWithLiveQr,
@@ -46,7 +52,14 @@ import {
   rotateQr,
   updateTable,
 } from "@/modules/tables";
-import { addTaxRate, getServiceCharge, getTaxDetails, listTaxRates, saveServiceCharge, saveTaxDetails } from "@/modules/taxes";
+import {
+  addTaxRate,
+  getServiceCharge,
+  getTaxDetails,
+  listTaxRates,
+  saveServiceCharge,
+  saveTaxDetails,
+} from "@/modules/taxes";
 import { gstinCheckChar } from "@/modules/taxes";
 import { withScope } from "@/lib/db/scope";
 import { AppError } from "@/lib/errors";
@@ -94,13 +107,20 @@ async function expectApp(promise: Promise<unknown>, code: string, message?: RegE
 describe("a new restaurant starts with working defaults (Tech_2.1.4)", () => {
   it("creates outlet settings, a default counter, a service charge row and an empty public page", async () => {
     const settings = await getOutletSettings(A.ownerCtx, A.branchId);
-    expect(settings.settings).toMatchObject({ orderConfirmationRequired: true, pricesIncludeTax: false, orderingEnabled: true });
+    expect(settings.settings).toMatchObject({
+      orderConfirmationRequired: true,
+      pricesIncludeTax: false,
+      orderingEnabled: true,
+    });
     expect(settings.hours).toEqual([]);
     const counters = await listStations(A.ownerCtx, A.branchId);
     expect(counters).toHaveLength(1);
     expect(counters[0]).toMatchObject({ key: "kitchen", isDefault: true });
     expect(stationScreensVisible(counters)).toBe(false);
-    expect(await getServiceCharge(A.ownerCtx, A.branchId)).toMatchObject({ enabled: false, rateBp: 0 });
+    expect(await getServiceCharge(A.ownerCtx, A.branchId)).toMatchObject({
+      enabled: false,
+      rateBp: 0,
+    });
     expect((await getPublicPageSettings(A.ownerCtx)).published).toBe(false);
   });
 });
@@ -118,7 +138,11 @@ describe("onboarding wizard state (Tech_2.1)", () => {
   });
 
   it("does not let a step that is needed to go live be skipped", async () => {
-    await expectApp(completeStep(A.ownerCtx, "tables", "skipped"), "validation_failed", /needed before you can take orders/);
+    await expectApp(
+      completeStep(A.ownerCtx, "tables", "skipped"),
+      "validation_failed",
+      /needed before you can take orders/,
+    );
     await expectApp(completeStep(A.ownerCtx, "menu", "done"), "not_found");
   });
 
@@ -134,7 +158,9 @@ describe("onboarding wizard state (Tech_2.1)", () => {
     await recordStepViewed(A.ownerCtx, "outlet");
     await recordStepViewed(A.ownerCtx, "outlet");
     await completeStep(A.ownerCtx, "outlet", "skipped");
-    const rows = await forTenant(A.ownerCtx, (tx) => tx.select().from(onboardingEvents).where(eq(onboardingEvents.step, "outlet")));
+    const rows = await forTenant(A.ownerCtx, (tx) =>
+      tx.select().from(onboardingEvents).where(eq(onboardingEvents.step, "outlet")),
+    );
     expect(rows.filter((r) => r.event === "viewed")).toHaveLength(1);
     expect(rows.some((r) => r.event === "skipped")).toBe(true);
     const counts = await forTenant(A.ownerCtx, (tx) => funnelCounts(tx));
@@ -155,8 +181,12 @@ describe("outlet settings (Tech_2.2)", () => {
       staleSessionAlertHours: 4,
     });
     expect(r.changed).toBe(true);
-    const page = await forTenant(A.ownerCtx, (tx) => listAuditLogs(tx, { limit: 20, action: "branch_settings.updated" }));
-    const row = page.items.find((i) => (i.after as Record<string, unknown> | null)?.["orderConfirmationRequired"] === false);
+    const page = await forTenant(A.ownerCtx, (tx) =>
+      listAuditLogs(tx, { limit: 20, action: "branch_settings.updated" }),
+    );
+    const row = page.items.find(
+      (i) => (i.after as Record<string, unknown> | null)?.["orderConfirmationRequired"] === false,
+    );
     expect(row?.before).toMatchObject({ orderConfirmationRequired: true });
     // Saving the same values again changes nothing and writes nothing.
     const again = await saveOrderingSettings(A.ownerCtx, A.branchId, {
@@ -171,8 +201,18 @@ describe("outlet settings (Tech_2.2)", () => {
   it("reports how many orders are waiting when confirmation is turned off", async () => {
     registerWaitingOrdersCounter(async () => 3);
     try {
-      await saveOrderingSettings(A.ownerCtx, A.branchId, { orderConfirmationRequired: true, confirmationTimeoutMinutes: 5, orderingEnabled: true, staleSessionAlertHours: 4 });
-      const off = await saveOrderingSettings(A.ownerCtx, A.branchId, { orderConfirmationRequired: false, confirmationTimeoutMinutes: 5, orderingEnabled: true, staleSessionAlertHours: 4 });
+      await saveOrderingSettings(A.ownerCtx, A.branchId, {
+        orderConfirmationRequired: true,
+        confirmationTimeoutMinutes: 5,
+        orderingEnabled: true,
+        staleSessionAlertHours: 4,
+      });
+      const off = await saveOrderingSettings(A.ownerCtx, A.branchId, {
+        orderConfirmationRequired: false,
+        confirmationTimeoutMinutes: 5,
+        orderingEnabled: true,
+        staleSessionAlertHours: 4,
+      });
       expect(off.waitingOrders).toBe(3);
     } finally {
       registerWaitingOrdersCounter(async () => 0);
@@ -180,7 +220,16 @@ describe("outlet settings (Tech_2.2)", () => {
   });
 
   it("keeps the two money-affecting switches Admin-only, with a plain message", async () => {
-    await expectApp(saveOrderingSettings(cashier, A.branchId, { orderConfirmationRequired: true, confirmationTimeoutMinutes: 5, orderingEnabled: true, staleSessionAlertHours: 4 }), "forbidden", /Only Admins/);
+    await expectApp(
+      saveOrderingSettings(cashier, A.branchId, {
+        orderConfirmationRequired: true,
+        confirmationTimeoutMinutes: 5,
+        orderingEnabled: true,
+        staleSessionAlertHours: 4,
+      }),
+      "forbidden",
+      /Only Admins/,
+    );
     await expectApp(saveTaxMode(cashier, A.branchId, true), "forbidden", /Only Admins/);
     await saveTaxMode(A.ownerCtx, A.branchId, true);
     expect((await getOutletSettings(A.ownerCtx, A.branchId)).settings.pricesIncludeTax).toBe(true);
@@ -192,13 +241,27 @@ describe("outlet settings (Tech_2.2)", () => {
     await saveTaxMode(A.ownerCtx, A.branchId, !before.pricesIncludeTax);
     const after = await forTenant(A.ownerCtx, (tx) => snapshotOrderSettings(tx, A.branchId));
     expect(after.pricesIncludeTax).toBe(!before.pricesIncludeTax);
-    expect(before).toMatchObject({ orderConfirmationRequired: expect.any(Boolean), confirmationTimeoutMinutes: 5 });
+    expect(before).toMatchObject({
+      orderConfirmationRequired: expect.any(Boolean),
+      confirmationTimeoutMinutes: 5,
+    });
     await saveTaxMode(A.ownerCtx, A.branchId, before.pricesIncludeTax);
-    await expectApp(forTenant(B.ownerCtx, (tx) => snapshotOrderSettings(tx, A.branchId)), "not_found");
+    await expectApp(
+      forTenant(B.ownerCtx, (tx) => snapshotOrderSettings(tx, A.branchId)),
+      "not_found",
+    );
   });
 
   it("validates ranges and opening hours", async () => {
-    await expectApp(saveOrderingSettings(A.ownerCtx, A.branchId, { orderConfirmationRequired: true, confirmationTimeoutMinutes: 0, orderingEnabled: true, staleSessionAlertHours: 4 }), "validation_failed");
+    await expectApp(
+      saveOrderingSettings(A.ownerCtx, A.branchId, {
+        orderConfirmationRequired: true,
+        confirmationTimeoutMinutes: 0,
+        orderingEnabled: true,
+        staleSessionAlertHours: 4,
+      }),
+      "validation_failed",
+    );
     await saveHours(A.ownerCtx, A.branchId, [
       { weekday: 1, opensAt: "09:00", closesAt: "15:00" },
       { weekday: 1, opensAt: "18:00", closesAt: "01:00" },
@@ -215,21 +278,46 @@ describe("outlet settings (Tech_2.2)", () => {
   });
 
   it("saves outlet details and refuses a bad time zone", async () => {
-    await saveOutletDetails(A.ownerCtx, A.branchId, { name: "Main outlet", timezone: "Asia/Kolkata", businessDayCutoff: "05:00", city: "Pune" });
+    await saveOutletDetails(A.ownerCtx, A.branchId, {
+      name: "Main outlet",
+      timezone: "Asia/Kolkata",
+      businessDayCutoff: "05:00",
+      city: "Pune",
+    });
     const d = (await getOutletSettings(A.ownerCtx, A.branchId)).details;
     expect(d).toMatchObject({ name: "Main outlet", city: "Pune", businessDayCutoff: "05:00" });
-    await expectApp(saveOutletDetails(A.ownerCtx, A.branchId, { name: "Main outlet", timezone: "Mars/Olympus", businessDayCutoff: "05:00" }), "validation_failed");
+    await expectApp(
+      saveOutletDetails(A.ownerCtx, A.branchId, {
+        name: "Main outlet",
+        timezone: "Mars/Olympus",
+        businessDayCutoff: "05:00",
+      }),
+      "validation_failed",
+    );
   });
 
   it("adds another outlet by copying settings, hours and counters, and switches to multi-outlet", async () => {
     await createStation(A.ownerCtx, A.branchId, { name: "Bar" });
-    await saveServiceCharge(A.ownerCtx, A.branchId, { enabled: true, ratePercent: 5, taxable: false });
-    const { branchId } = await addOutlet(A.ownerCtx, { name: "Second branch", copyFromBranchId: A.branchId });
+    await saveServiceCharge(A.ownerCtx, A.branchId, {
+      enabled: true,
+      ratePercent: 5,
+      taxable: false,
+    });
+    const { branchId } = await addOutlet(A.ownerCtx, {
+      name: "Second branch",
+      copyFromBranchId: A.branchId,
+    });
     const copy = await getOutletSettings(A.ownerCtx, branchId);
     expect(copy.hours).toHaveLength(2);
     expect(copy.details.timezone).toBe("Asia/Kolkata");
-    expect((await listStations(A.ownerCtx, branchId)).map((s) => s.key).sort()).toEqual(["bar", "kitchen"]);
-    expect(await getServiceCharge(A.ownerCtx, branchId)).toMatchObject({ enabled: true, rateBp: 500 });
+    expect((await listStations(A.ownerCtx, branchId)).map((s) => s.key).sort()).toEqual([
+      "bar",
+      "kitchen",
+    ]);
+    expect(await getServiceCharge(A.ownerCtx, branchId)).toMatchObject({
+      enabled: true,
+      rateBp: 500,
+    });
     expect((await listOutlets(A.ownerCtx)).some((o) => o.id === branchId)).toBe(true);
     const profile = (await getOnboarding(A.ownerCtx)).profile;
     expect(profile.outletMode).toBe("multi");
@@ -251,18 +339,34 @@ describe("page address (Tech_2.3)", () => {
   });
 
   it("answers availability with suggestions", async () => {
-    expect(await checkHandleAvailability({ handle: "brand-new-place" }, "k1")).toMatchObject({ status: "available" });
+    expect(await checkHandleAvailability({ handle: "brand-new-place" }, "k1")).toMatchObject({
+      status: "available",
+    });
     const taken = await checkHandleAvailability({ handle: "spice-route", city: "Pune" }, "k2");
     expect(taken.status).toBe("taken");
     expect(taken.status === "taken" && taken.suggestions.length).toBeGreaterThan(0);
-    expect(await checkHandleAvailability({ handle: "spice-route", currentOrganizationId: A.orgId }, "k3")).toMatchObject({ status: "yours" });
-    expect(await checkHandleAvailability({ handle: "x" }, "k4")).toMatchObject({ status: "invalid" });
+    expect(
+      await checkHandleAvailability(
+        { handle: "spice-route", currentOrganizationId: A.orgId },
+        "k3",
+      ),
+    ).toMatchObject({ status: "yours" });
+    expect(await checkHandleAvailability({ handle: "x" }, "k4")).toMatchObject({
+      status: "invalid",
+    });
   });
 
   it("keeps the old address working after a change (it redirects)", async () => {
     await setHandle(A.ownerCtx, "spice-route-pune");
-    expect(await resolveHandle("spice-route-pune")).toMatchObject({ organizationId: A.orgId, redirect: false });
-    expect(await resolveHandle("SPICE-ROUTE")).toMatchObject({ organizationId: A.orgId, currentHandle: "spice-route-pune", redirect: true });
+    expect(await resolveHandle("spice-route-pune")).toMatchObject({
+      organizationId: A.orgId,
+      redirect: false,
+    });
+    expect(await resolveHandle("SPICE-ROUTE")).toMatchObject({
+      organizationId: A.orgId,
+      currentHandle: "spice-route-pune",
+      redirect: true,
+    });
     // Another restaurant cannot take a retired address.
     await expectApp(setHandle(B.ownerCtx, "spice-route"), "conflict");
     // The owner can take it back.
@@ -272,17 +376,40 @@ describe("page address (Tech_2.3)", () => {
   });
 
   it("gives each outlet its own address inside the restaurant", async () => {
-    expect((await setOutletHandle(A.ownerCtx, A.branchId, "main-street")).handle).toBe("main-street");
+    expect((await setOutletHandle(A.ownerCtx, A.branchId, "main-street")).handle).toBe(
+      "main-street",
+    );
     await expectApp(setOutletHandle(A.ownerCtx, A.secondBranchId, "main-street"), "conflict");
   });
 
   it("saves public page settings and refuses a bad colour or link", async () => {
     const page = await getPublicPageSettings(A.ownerCtx);
-    const saved = await savePublicPageSettings(A.ownerCtx, { ...page, accentCustom: undefined, published: true, tagline: "Slow food", socialLinks: { instagram: "https://instagram.com/spice" } });
+    const saved = await savePublicPageSettings(A.ownerCtx, {
+      ...page,
+      accentCustom: undefined,
+      published: true,
+      tagline: "Slow food",
+      socialLinks: { instagram: "https://instagram.com/spice" },
+    });
     expect(saved).toMatchObject({ published: true, tagline: "Slow food" });
-    await expectApp(savePublicPageSettings(A.ownerCtx, { ...page, accent: "custom", accentCustom: "red" }), "validation_failed", /six hex digits/);
-    await expectApp(savePublicPageSettings(A.ownerCtx, { ...page, accentCustom: undefined, socialLinks: { instagram: "javascript:alert(1)" } }), "validation_failed");
-    const ok = await savePublicPageSettings(A.ownerCtx, { ...page, accent: "custom", accentCustom: "#8B1A1A" });
+    await expectApp(
+      savePublicPageSettings(A.ownerCtx, { ...page, accent: "custom", accentCustom: "red" }),
+      "validation_failed",
+      /six hex digits/,
+    );
+    await expectApp(
+      savePublicPageSettings(A.ownerCtx, {
+        ...page,
+        accentCustom: undefined,
+        socialLinks: { instagram: "javascript:alert(1)" },
+      }),
+      "validation_failed",
+    );
+    const ok = await savePublicPageSettings(A.ownerCtx, {
+      ...page,
+      accent: "custom",
+      accentCustom: "#8B1A1A",
+    });
     expect(ok.accentCustom).toBe("#8b1a1a");
   });
 });
@@ -290,15 +417,34 @@ describe("page address (Tech_2.3)", () => {
 describe("tables, areas and QR codes (Tech_2.4)", () => {
   it("creates tables in bulk with a live QR for each, all or nothing", async () => {
     const area = await createArea(A.ownerCtx, A.branchId, "Indoor");
-    expect((await bulkCreateTables(A.ownerCtx, A.branchId, { from: 1, to: 20, seats: 4, areaId: area.id })).created).toBe(20);
+    expect(
+      (
+        await bulkCreateTables(A.ownerCtx, A.branchId, {
+          from: 1,
+          to: 20,
+          seats: 4,
+          areaId: area.id,
+        })
+      ).created,
+    ).toBe(20);
     const list = await listTables(A.ownerCtx, A.branchId);
     expect(list).toHaveLength(20);
     expect(list.every((t) => t.hasLiveQr && t.areaName === "Indoor")).toBe(true);
     // A clash anywhere in the range creates nothing.
-    await expectApp(bulkCreateTables(A.ownerCtx, A.branchId, { from: 18, to: 25 }), "conflict", /already exist/);
+    await expectApp(
+      bulkCreateTables(A.ownerCtx, A.branchId, { from: 18, to: 25 }),
+      "conflict",
+      /already exist/,
+    );
     expect(await listTables(A.ownerCtx, A.branchId)).toHaveLength(20);
-    await expectApp(bulkCreateTables(A.ownerCtx, A.branchId, { from: 5, to: 1 }), "validation_failed");
-    await expectApp(bulkCreateTables(A.ownerCtx, A.branchId, { from: 1, to: 500 }), "validation_failed");
+    await expectApp(
+      bulkCreateTables(A.ownerCtx, A.branchId, { from: 5, to: 1 }),
+      "validation_failed",
+    );
+    await expectApp(
+      bulkCreateTables(A.ownerCtx, A.branchId, { from: 1, to: 500 }),
+      "validation_failed",
+    );
     expect(await forTenant(A.ownerCtx, (tx) => countTablesWithLiveQr(tx))).toBe(20);
   });
 
@@ -324,7 +470,9 @@ describe("tables, areas and QR codes (Tech_2.4)", () => {
     await rotateQr(A.ownerCtx, t.id);
     const after = await getTableQr(A.ownerCtx, t.id);
     expect(after.url).not.toBe(before.url);
-    const creds = await forTenant(A.ownerCtx, (tx) => tx.select().from(qrCredentials).where(eq(qrCredentials.tableId, t.id)));
+    const creds = await forTenant(A.ownerCtx, (tx) =>
+      tx.select().from(qrCredentials).where(eq(qrCredentials.tableId, t.id)),
+    );
     expect(creds).toHaveLength(2);
     const old = creds.find((c) => c.revokedAt !== null);
     expect(old?.replacedBy).toBe(creds.find((c) => c.revokedAt === null)?.id);
@@ -335,7 +483,10 @@ describe("tables, areas and QR codes (Tech_2.4)", () => {
     await revokeQr(A.ownerCtx, t.id);
     await expectApp(getTableQr(A.ownerCtx, t.id), "not_found", /no active QR/);
     await updateTable(A.ownerCtx, t.id, { status: "disabled" });
-    expect((await listTables(A.ownerCtx, A.branchId)).find((x) => x.id === t.id)).toMatchObject({ status: "disabled", hasLiveQr: false });
+    expect((await listTables(A.ownerCtx, A.branchId)).find((x) => x.id === t.id)).toMatchObject({
+      status: "disabled",
+      hasLiveQr: false,
+    });
   });
 
   it("builds the print sheet from live codes only", async () => {
@@ -345,9 +496,15 @@ describe("tables, areas and QR codes (Tech_2.4)", () => {
   });
 
   it("rejects duplicate table names and an area from another outlet", async () => {
-    await expectApp(createTable(A.ownerCtx, A.branchId, { label: "table 1", seats: 2 }), "conflict");
+    await expectApp(
+      createTable(A.ownerCtx, A.branchId, { label: "table 1", seats: 2 }),
+      "conflict",
+    );
     const other = await createArea(A.ownerCtx, A.secondBranchId, "Garden");
-    await expectApp(createTable(A.ownerCtx, A.branchId, { label: "Special", seats: 2, areaId: other.id }), "not_found");
+    await expectApp(
+      createTable(A.ownerCtx, A.branchId, { label: "Special", seats: 2, areaId: other.id }),
+      "not_found",
+    );
   });
 
   it("removes an area but keeps its tables", async () => {
@@ -360,7 +517,10 @@ describe("tables, areas and QR codes (Tech_2.4)", () => {
 
   it("limits who can manage tables and QR codes", async () => {
     await expectApp(createTable(cashier, A.branchId, { label: "Nope", seats: 2 }), "forbidden");
-    await expectApp(rotateQr(cashier, (await listTables(A.ownerCtx, A.branchId))[0]!.id), "forbidden");
+    await expectApp(
+      rotateQr(cashier, (await listTables(A.ownerCtx, A.branchId))[0]!.id),
+      "forbidden",
+    );
   });
 });
 
@@ -370,7 +530,10 @@ describe("kitchen counters (Tech_2.5)", () => {
     expect(dosa.key).toBe("dosa_counter");
     const renamed = await renameStation(A.ownerCtx, dosa.id, "Dosa station");
     expect(renamed.name).toBe("Dosa station");
-    await expectApp(createStation(A.ownerCtx, A.secondBranchId, { name: "Dosa counter" }), "conflict");
+    await expectApp(
+      createStation(A.ownerCtx, A.secondBranchId, { name: "Dosa counter" }),
+      "conflict",
+    );
     await deleteStation(A.ownerCtx, dosa.id);
     const def = (await listStations(A.ownerCtx, A.secondBranchId)).find((s) => s.isDefault)!;
     await expectApp(deleteStation(A.ownerCtx, def.id), "rule_violation", /cannot be removed/);
@@ -382,9 +545,25 @@ describe("taxes and service charge (Tech_2.6)", () => {
   it("validates GSTIN with its check character and offers standard slabs to a registered restaurant", async () => {
     const body = "27AAPFU0939F1Z";
     const gstin = body + gstinCheckChar(body);
-    await expectField(saveTaxDetails(A.ownerCtx, { gstRegistered: true, legalName: "Spice Route LLP", gstin: gstin.slice(0, 14) + "X" }), "gstin", /does not match|check/i);
-    await expectField(saveTaxDetails(A.ownerCtx, { gstRegistered: true, gstin }), "legalName", /legal name/i);
-    const saved = await saveTaxDetails(A.ownerCtx, { gstRegistered: true, legalName: "Spice Route LLP", gstin: gstin.toLowerCase() });
+    await expectField(
+      saveTaxDetails(A.ownerCtx, {
+        gstRegistered: true,
+        legalName: "Spice Route LLP",
+        gstin: gstin.slice(0, 14) + "X",
+      }),
+      "gstin",
+      /does not match|check/i,
+    );
+    await expectField(
+      saveTaxDetails(A.ownerCtx, { gstRegistered: true, gstin }),
+      "legalName",
+      /legal name/i,
+    );
+    const saved = await saveTaxDetails(A.ownerCtx, {
+      gstRegistered: true,
+      legalName: "Spice Route LLP",
+      gstin: gstin.toLowerCase(),
+    });
     expect(saved).toMatchObject({ gstRegistered: true, gstin, decided: true });
     const { current } = await listTaxRates(A.ownerCtx);
     expect(current.map((r) => r.rateBp).sort((a, b) => a - b)).toEqual([500, 1200, 1800]);
@@ -396,20 +575,42 @@ describe("taxes and service charge (Tech_2.6)", () => {
   it("never edits a rate: a change is a new dated row and the past keeps the old rate", async () => {
     await addTaxRate(A.ownerCtx, { name: "GST 5%", ratePercent: 6, validFrom: "2099-04-01" });
     const { history, current } = await listTaxRates(A.ownerCtx);
-    expect(history.filter((r) => r.name === "GST 5%").map((r) => r.rateBp).sort()).toEqual([500, 600]);
+    expect(
+      history
+        .filter((r) => r.name === "GST 5%")
+        .map((r) => r.rateBp)
+        .sort(),
+    ).toEqual([500, 600]);
     expect(current.find((r) => r.name === "GST 5%")?.rateBp).toBe(500);
   });
 
   it("counts a 'not registered' answer as the tax decision", async () => {
     expect((await getTaxDetails(B.ownerCtx)).decided).toBe(false);
     await saveTaxDetails(B.ownerCtx, { gstRegistered: false });
-    expect(await getTaxDetails(B.ownerCtx)).toMatchObject({ gstRegistered: false, gstin: null, decided: true });
+    expect(await getTaxDetails(B.ownerCtx)).toMatchObject({
+      gstRegistered: false,
+      gstin: null,
+      decided: true,
+    });
     expect((await listTaxRates(B.ownerCtx)).history).toHaveLength(0);
   });
 
   it("saves the service charge per outlet and keeps taxes Admin-only", async () => {
-    expect(await saveServiceCharge(A.ownerCtx, A.secondBranchId, { enabled: true, ratePercent: 10, taxable: true })).toMatchObject({ rateBp: 1000, taxable: true });
-    await expectApp(saveServiceCharge(A.ownerCtx, A.secondBranchId, { enabled: true, ratePercent: 45, taxable: true }), "validation_failed");
+    expect(
+      await saveServiceCharge(A.ownerCtx, A.secondBranchId, {
+        enabled: true,
+        ratePercent: 10,
+        taxable: true,
+      }),
+    ).toMatchObject({ rateBp: 1000, taxable: true });
+    await expectApp(
+      saveServiceCharge(A.ownerCtx, A.secondBranchId, {
+        enabled: true,
+        ratePercent: 45,
+        taxable: true,
+      }),
+      "validation_failed",
+    );
     await expectApp(saveTaxDetails(cashier, { gstRegistered: false }), "forbidden");
     await expectApp(addTaxRate(cashier, { name: "X", ratePercent: 1 }), "forbidden");
   });
@@ -453,13 +654,17 @@ describe("a row can never point at another restaurant (defence in depth)", () =>
   it("refuses, in the database, a station or table whose outlet belongs to someone else", async () => {
     await expectRejection(
       withScope({ orgId: A.orgId, userId: A.owner.id, branchIds: "*" }, (tx) =>
-        tx.insert(stations).values({ organizationId: A.orgId, branchId: B.branchId, key: "sneaky", name: "Sneaky" }),
+        tx
+          .insert(stations)
+          .values({ organizationId: A.orgId, branchId: B.branchId, key: "sneaky", name: "Sneaky" }),
       ),
       /foreign key|violates/i,
     );
     await expectRejection(
       withScope({ orgId: A.orgId, userId: A.owner.id, branchIds: "*" }, (tx) =>
-        tx.insert(tables).values({ organizationId: A.orgId, branchId: B.branchId, label: "Sneaky", seats: 2 }),
+        tx
+          .insert(tables)
+          .values({ organizationId: A.orgId, branchId: B.branchId, label: "Sneaky", seats: 2 }),
       ),
       /foreign key|violates/i,
     );

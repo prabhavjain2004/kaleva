@@ -155,7 +155,7 @@ export const recordPayment = defineService(
       const newPaidPaise = bill.paidPaise + input.amountPaise;
       const newDuePaise = Math.max(0, bill.totalPaise - newPaidPaise + bill.refundedPaise);
 
-      let newStatus = newDuePaise === 0 ? "paid" : "partially_paid";
+      const newStatus = newDuePaise === 0 ? "paid" : "partially_paid";
       let invoiceNumber = bill.invoiceNumber;
       let invoiceDate = bill.invoiceDate;
       let sessionClosed = false;

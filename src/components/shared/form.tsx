@@ -16,7 +16,12 @@ export function SubmitButton({
 }: Omit<ButtonProps, "type"> & { pendingLabel?: string }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" disabled={pending || props.disabled} aria-disabled={pending || props.disabled} {...props}>
+    <Button
+      type="submit"
+      disabled={pending || props.disabled}
+      aria-disabled={pending || props.disabled}
+      {...props}
+    >
       {pending ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
       {pending && pendingLabel ? pendingLabel : children}
     </Button>
@@ -24,7 +29,13 @@ export function SubmitButton({
 }
 
 /** The form-level message: what went wrong and what to do. Field errors are shown next to fields instead. */
-export function FormMessage({ state, className }: { state: ActionState<unknown>; className?: string }) {
+export function FormMessage({
+  state,
+  className,
+}: {
+  state: ActionState<unknown>;
+  className?: string;
+}) {
   const marker = useRef<HTMLSpanElement>(null);
   // After a failed submit, focus the first field with an error (web interface guidelines).
   useEffect(() => {

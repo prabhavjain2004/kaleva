@@ -26,13 +26,28 @@ export function ChoiceCards({
   return (
     <fieldset className={cn("flex flex-col gap-2", className)}>
       <legend className="mb-1 text-sm font-medium">{legend}</legend>
-      <div className={cn("grid gap-2", columns === 2 && "sm:grid-cols-2", columns === 3 && "sm:grid-cols-3")}>
+      <div
+        className={cn(
+          "grid gap-2",
+          columns === 2 && "sm:grid-cols-2",
+          columns === 3 && "sm:grid-cols-3",
+        )}
+      >
         {options.map((o) => (
           <label key={o.value} className="relative block cursor-pointer">
-            <input type="radio" name={name} value={o.value} defaultChecked={o.value === defaultValue} onChange={onValueChange ? () => onValueChange(o.value) : undefined} className="peer sr-only" />
+            <input
+              type="radio"
+              name={name}
+              value={o.value}
+              defaultChecked={o.value === defaultValue}
+              onChange={onValueChange ? () => onValueChange(o.value) : undefined}
+              className="peer sr-only"
+            />
             <span className="flex min-h-14 flex-col justify-center gap-0.5 rounded-(--card-radius) border border-border-strong bg-surface px-4 py-3 transition-colors peer-checked:border-primary peer-checked:bg-primary-soft peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus">
               <span className="text-base font-medium">{o.label}</span>
-              {o.description ? <span className="text-sm text-text-muted">{o.description}</span> : null}
+              {o.description ? (
+                <span className="text-sm text-text-muted">{o.description}</span>
+              ) : null}
             </span>
           </label>
         ))}

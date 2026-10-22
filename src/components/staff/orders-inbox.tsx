@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import * as React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -22,14 +23,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ConnectionBanner, type ConnectionState } from "@/components/shared/connection-banner";
+import { ConnectionBanner } from "@/components/shared/connection-banner";
+import { useConnectionState } from "@/components/shared/use-connection-state";
 import { DietaryMark, type DietaryKind } from "@/components/shared/dietary-mark";
 import { MoneyText } from "@/components/shared/money-text";
 import { QtyStepper } from "@/components/shared/qty-stepper";
 import { TicketSlip } from "@/components/shared/ticket-slip";
 import { IDLE } from "@/lib/http/action";
 import { cn } from "@/lib/cn";
-import type { PendingOrderItemView, PendingOrderView } from "@/modules/orders/client";
+import type { PendingOrderView } from "@/modules/orders/client";
 import {
   confirmAllOrdersAction,
   confirmOrderAction,
@@ -37,12 +39,7 @@ import {
   editAndConfirmOrderAction,
 } from "@/app/(staff)/app/(shell)/orders/actions";
 
-const DECLINE_REASONS = [
-  "Item unavailable",
-  "Kitchen closed",
-  "Table problem",
-  "Other",
-] as const;
+const DECLINE_REASONS = ["Item unavailable", "Kitchen closed", "Table problem", "Other"] as const;
 
 export function OrdersInbox({
   initialOrders,
@@ -56,10 +53,10 @@ export function OrdersInbox({
   orderConfirmationRequired: boolean;
 }) {
   const router = useRouter();
-  const [orders, setOrders] = useState<PendingOrderView[]>(initialOrders);
+  const orders = initialOrders;
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [audioUnlocked, setAudioUnlocked] = useState(false);
-  const [connection, setConnection] = useState<ConnectionState>("online");
+  const connection = useConnectionState();
   const [declineTarget, setDeclineTarget] = useState<PendingOrderView | null>(null);
   const [declineReason, setDeclineReason] = useState<string>(DECLINE_REASONS[0]);
   const [declineNote, setDeclineNote] = useState("");
@@ -72,20 +69,12 @@ export function OrdersInbox({
   const prevOrderIds = useRef(new Set(initialOrders.map((o) => o.id)));
   const audioCtxRef = useRef<AudioContext | null>(null);
 
-  useEffect(() => {
-    setOrders(initialOrders);
-    // Play sound if new order arrived and audio is unlocked
-    const currentIds = new Set(initialOrders.map((o) => o.id));
-    const hasNew = initialOrders.some((o) => !prevOrderIds.current.has(o.id));
-    if (hasNew && audioUnlocked) {
-      playAlertTone();
-    }
-    prevOrderIds.current = currentIds;
-  }, [initialOrders, audioUnlocked]);
-
   const unlockAudio = () => {
     try {
-      const ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+      const ctx = new (
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+      )();
       audioCtxRef.current = ctx;
       if (ctx.state === "suspended") {
         void ctx.resume();
@@ -116,6 +105,16 @@ export function OrdersInbox({
     }
   };
 
+  useEffect(() => {
+    // Play sound if new order arrived and audio is unlocked
+    const currentIds = new Set(initialOrders.map((o) => o.id));
+    const hasNew = initialOrders.some((o) => !prevOrderIds.current.has(o.id));
+    if (hasNew && audioUnlocked) {
+      playAlertTone();
+    }
+    prevOrderIds.current = currentIds;
+  }, [initialOrders, audioUnlocked]);
+
   // Polling for live inbox freshness
   useEffect(() => {
     const interval = setInterval(() => {
@@ -126,11 +125,31 @@ export function OrdersInbox({
     return () => clearInterval(interval);
   }, [router]);
 
+  const handleConfirm = useCallback(
+    async (orderId: string) => {
+      if (submitting) return;
+      setSubmitting(true);
+      const fd = new FormData();
+      fd.set("orderId", orderId);
+      try {
+        await confirmOrderAction(IDLE, fd);
+        router.refresh();
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [submitting, router],
+  );
+
   // Keyboard navigation (UX_5.4.3): C=confirm, D=decline, Arrows=move, ?=help
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT") {
+      if (
+        target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT"
+      ) {
         return;
       }
 
@@ -151,26 +170,13 @@ export function OrdersInbox({
         setDeclineTarget(orders[focusedIndex]);
       }
     },
-    [orders, focusedIndex, canConfirm],
+    [orders, focusedIndex, canConfirm, handleConfirm],
   );
 
   useEffect(() => {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [handleKeyDown]);
-
-  const handleConfirm = async (orderId: string) => {
-    if (submitting) return;
-    setSubmitting(true);
-    const fd = new FormData();
-    fd.set("orderId", orderId);
-    try {
-      await confirmOrderAction(IDLE, fd);
-      router.refresh();
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const handleConfirmAll = async () => {
     if (submitting || orders.length === 0) return;
@@ -235,10 +241,11 @@ export function OrdersInbox({
       <div className="rounded-(--card-radius) border border-border bg-surface p-6 text-center">
         <h2 className="text-xl font-semibold">Automatic confirmation is active</h2>
         <p className="mt-2 text-text-muted">
-          Staff confirmation is turned off for this outlet. Guest orders go directly to the kitchen boards.
+          Staff confirmation is turned off for this outlet. Guest orders go directly to the kitchen
+          boards.
         </p>
         <Button asChild className="mt-4">
-          <a href="/app/kitchen">Open kitchen board</a>
+          <Link href="/app/kitchen">Open kitchen board</Link>
         </Button>
       </div>
     );
@@ -346,9 +353,15 @@ export function OrdersInbox({
                   <TicketSlip.Body>
                     <ul className="flex flex-col gap-2">
                       {order.items.map((item) => (
-                        <li key={item.id} className="flex items-start justify-between gap-2 text-sm">
+                        <li
+                          key={item.id}
+                          className="flex items-start justify-between gap-2 text-sm"
+                        >
                           <div className="flex items-start gap-1.5">
-                            <DietaryMark kind={(item.dietaryMark as DietaryKind) || "veg"} className="mt-0.5" />
+                            <DietaryMark
+                              kind={(item.dietaryMark as DietaryKind) || "veg"}
+                              className="mt-0.5"
+                            />
                             <div>
                               <span className="font-medium">
                                 {item.quantity} × {item.itemName}
@@ -368,7 +381,11 @@ export function OrdersInbox({
                               ) : null}
                             </div>
                           </div>
-                          <MoneyText paise={item.lineAmountPaise} trimZeroDecimals className="shrink-0" />
+                          <MoneyText
+                            paise={item.lineAmountPaise}
+                            trimZeroDecimals
+                            className="shrink-0"
+                          />
                         </li>
                       ))}
                     </ul>
@@ -376,7 +393,11 @@ export function OrdersInbox({
 
                   <TicketSlip.Footer>
                     <span className="text-sm text-text-muted">Total</span>
-                    <MoneyText paise={order.totalPaise} trimZeroDecimals className="text-lg font-semibold" />
+                    <MoneyText
+                      paise={order.totalPaise}
+                      trimZeroDecimals
+                      className="text-lg font-semibold"
+                    />
                   </TicketSlip.Footer>
 
                   {/* Actions */}
@@ -427,7 +448,10 @@ export function OrdersInbox({
       )}
 
       {/* Decline modal (UX_5.2.5) */}
-      <Dialog open={Boolean(declineTarget)} onOpenChange={(open) => !open && setDeclineTarget(null)}>
+      <Dialog
+        open={Boolean(declineTarget)}
+        onOpenChange={(open) => !open && setDeclineTarget(null)}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Decline order #{declineTarget?.orderNumber}</DialogTitle>
@@ -491,7 +515,8 @@ export function OrdersInbox({
           <DialogHeader>
             <DialogTitle>Edit before confirming #{editTarget?.orderNumber}</DialogTitle>
             <DialogDescription>
-              Adjust quantities or remove items. Saving will price the cart, update the order, and send it to the kitchen.
+              Adjust quantities or remove items. Saving will price the cart, update the order, and
+              send it to the kitchen.
             </DialogDescription>
           </DialogHeader>
 
@@ -508,12 +533,20 @@ export function OrdersInbox({
                     className="flex items-center justify-between gap-3 rounded-(--card-radius) border border-border p-3"
                   >
                     <div className="flex items-start gap-2">
-                      <DietaryMark kind={(item.dietaryMark as DietaryKind) || "veg"} className="mt-1" />
+                      <DietaryMark
+                        kind={(item.dietaryMark as DietaryKind) || "veg"}
+                        className="mt-1"
+                      />
                       <div>
                         <p className="font-medium text-sm">
-                          {item.itemName} {item.variantName !== "Regular" ? `(${item.variantName})` : ""}
+                          {item.itemName}{" "}
+                          {item.variantName !== "Regular" ? `(${item.variantName})` : ""}
                         </p>
-                        <MoneyText paise={item.unitTotalPaise} trimZeroDecimals className="text-xs text-text-muted" />
+                        <MoneyText
+                          paise={item.unitTotalPaise}
+                          trimZeroDecimals
+                          className="text-xs text-text-muted"
+                        />
                       </div>
                     </div>
 
@@ -577,27 +610,39 @@ export function OrdersInbox({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Keyboard shortcuts</DialogTitle>
-            <DialogDescription>Quickly review and accept orders using your keyboard.</DialogDescription>
+            <DialogDescription>
+              Quickly review and accept orders using your keyboard.
+            </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2.5 text-sm">
             <div className="flex items-center justify-between border-b border-border py-1.5">
               <span className="text-text-muted">Confirm focused order</span>
-              <kbd className="rounded border bg-surface px-2 py-0.5 font-mono text-xs font-semibold">C</kbd>
+              <kbd className="rounded border bg-surface px-2 py-0.5 font-mono text-xs font-semibold">
+                C
+              </kbd>
             </div>
             <div className="flex items-center justify-between border-b border-border py-1.5">
               <span className="text-text-muted">Decline focused order</span>
-              <kbd className="rounded border bg-surface px-2 py-0.5 font-mono text-xs font-semibold">D</kbd>
+              <kbd className="rounded border bg-surface px-2 py-0.5 font-mono text-xs font-semibold">
+                D
+              </kbd>
             </div>
             <div className="flex items-center justify-between border-b border-border py-1.5">
               <span className="text-text-muted">Next / Previous card</span>
               <div className="flex gap-1">
-                <kbd className="rounded border bg-surface px-2 py-0.5 font-mono text-xs font-semibold">↓</kbd>
-                <kbd className="rounded border bg-surface px-2 py-0.5 font-mono text-xs font-semibold">↑</kbd>
+                <kbd className="rounded border bg-surface px-2 py-0.5 font-mono text-xs font-semibold">
+                  ↓
+                </kbd>
+                <kbd className="rounded border bg-surface px-2 py-0.5 font-mono text-xs font-semibold">
+                  ↑
+                </kbd>
               </div>
             </div>
             <div className="flex items-center justify-between py-1.5">
               <span className="text-text-muted">Toggle this help</span>
-              <kbd className="rounded border bg-surface px-2 py-0.5 font-mono text-xs font-semibold">?</kbd>
+              <kbd className="rounded border bg-surface px-2 py-0.5 font-mono text-xs font-semibold">
+                ?
+              </kbd>
             </div>
           </div>
         </DialogContent>

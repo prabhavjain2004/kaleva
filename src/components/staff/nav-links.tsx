@@ -83,7 +83,10 @@ export function BottomNav({ items }: { items: NavEntry[] }) {
   const rest = items.length > 5 ? items.slice(4) : [];
   const moreActive = rest.some((i) => isActive(pathname, i.href));
   return (
-    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface pb-safe md:hidden">
+    <nav
+      aria-label="Main"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface pb-safe md:hidden"
+    >
       <ul className="flex">
         {primary.map((item) => {
           const Icon = ICONS[item.key] ?? LayoutDashboard;
@@ -93,7 +96,10 @@ export function BottomNav({ items }: { items: NavEntry[] }) {
               <Link
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={cn("flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs", active ? "font-medium text-primary" : "text-text-muted")}
+                className={cn(
+                  "flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs",
+                  active ? "font-medium text-primary" : "text-text-muted",
+                )}
               >
                 <Icon className="size-5" aria-hidden="true" />
                 {item.label}
@@ -105,7 +111,10 @@ export function BottomNav({ items }: { items: NavEntry[] }) {
           <li className="flex-1">
             <details className="group relative">
               <summary
-                className={cn("flex min-h-14 cursor-pointer list-none flex-col items-center justify-center gap-0.5 text-xs", moreActive ? "font-medium text-primary" : "text-text-muted")}
+                className={cn(
+                  "flex min-h-14 cursor-pointer list-none flex-col items-center justify-center gap-0.5 text-xs",
+                  moreActive ? "font-medium text-primary" : "text-text-muted",
+                )}
               >
                 <Settings className="size-5" aria-hidden="true" />
                 More
@@ -113,7 +122,10 @@ export function BottomNav({ items }: { items: NavEntry[] }) {
               <ul className="absolute right-2 bottom-full mb-2 w-52 rounded-(--card-radius) border border-border bg-surface p-1 shadow-float">
                 {rest.map((item) => (
                   <li key={item.key}>
-                    <Link href={item.href} className="flex min-h-11 items-center rounded-(--radius-control) px-3 hover:bg-surface-sunken">
+                    <Link
+                      href={item.href}
+                      className="flex min-h-11 items-center rounded-(--radius-control) px-3 hover:bg-surface-sunken"
+                    >
                       {item.label}
                     </Link>
                   </li>

@@ -8,12 +8,23 @@ import { cn } from "@/lib/cn";
 export function Logo({ className, showWord = true }: { className?: string; showWord?: boolean }) {
   return (
     <span className={cn("inline-flex items-center gap-2 font-semibold text-text", className)}>
-      <svg viewBox="0 0 24 24" className="size-7 text-primary" aria-hidden="true" fill="currentColor">
+      <svg
+        viewBox="0 0 24 24"
+        className="size-7 text-primary"
+        aria-hidden="true"
+        fill="currentColor"
+      >
         <path d="M4 3.5 6 5.5 8 3.5 10 5.5 12 3.5 14 5.5 16 3.5 18 5.5 20 3.5V20.5H4z" />
         <rect x="7" y="10" width="10" height="1.8" rx="0.9" fill="var(--color-surface)" />
         <rect x="7" y="14" width="6.5" height="1.8" rx="0.9" fill="var(--color-surface)" />
       </svg>
-      {showWord ? <span translate="no" className="text-xl">Kaleva</span> : <span className="sr-only">Kaleva</span>}
+      {showWord ? (
+        <span translate="no" className="text-xl">
+          Kaleva
+        </span>
+      ) : (
+        <span className="sr-only">Kaleva</span>
+      )}
     </span>
   );
 }

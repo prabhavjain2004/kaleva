@@ -2,17 +2,7 @@
 
 import * as React from "react";
 import { useState } from "react";
-import {
-  AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
-  CheckCircle2,
-  DollarSign,
-  HelpCircle,
-  Lock,
-  RotateCcw,
-  ShieldAlert,
-} from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Lock, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { ActionForm } from "@/components/shared/action-form";
 import { Badge } from "@/components/ui/badge";
@@ -38,7 +28,10 @@ export type DailyCloseWizardProps = {
 };
 
 function formatRupees(paise: number): string {
-  return "₹" + (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (
+    "₹" +
+    (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  );
 }
 
 export function DailyCloseWizard({
@@ -71,15 +64,18 @@ export function DailyCloseWizard({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-xl font-bold tracking-tight text-text">
-                  Business Day Closed
-                </h3>
-                <Badge tone="success" className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                <h3 className="text-xl font-bold tracking-tight text-text">Business Day Closed</h3>
+                <Badge
+                  tone="success"
+                  className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                >
                   Closed
                 </Badge>
               </div>
               <p className="text-sm text-text-muted mt-1">
-                Business date <strong className="font-semibold text-text">{status.businessDate}</strong> was formally signed off and closed.
+                Business date{" "}
+                <strong className="font-semibold text-text">{status.businessDate}</strong> was
+                formally signed off and closed.
               </p>
               {status.closedAt && (
                 <p className="text-xs text-text-muted mt-0.5">
@@ -92,7 +88,10 @@ export function DailyCloseWizard({
           {isAdmin ? (
             <Dialog open={isReopenOpen} onOpenChange={setIsReopenOpen}>
               <DialogTrigger asChild>
-                <Button variant="outline" className="gap-2 border-amber-500/30 text-amber-600 hover:bg-amber-500/10">
+                <Button
+                  variant="outline"
+                  className="gap-2 border-amber-500/30 text-amber-600 hover:bg-amber-500/10"
+                >
                   <RotateCcw className="size-4" />
                   Reopen Day (Admin)
                 </Button>
@@ -101,7 +100,9 @@ export function DailyCloseWizard({
                 <DialogHeader>
                   <DialogTitle>Reopen Business Day</DialogTitle>
                   <DialogDescription>
-                    Reopening will restore this business day to open status, allowing cashiers to modify or create bills for {status.businessDate}. An audit entry will be permanently recorded.
+                    Reopening will restore this business day to open status, allowing cashiers to
+                    modify or create bills for {status.businessDate}. An audit entry will be
+                    permanently recorded.
                   </DialogDescription>
                 </DialogHeader>
 
@@ -141,7 +142,9 @@ export function DailyCloseWizard({
           <Card>
             <CardHeader className="pb-2">
               <CardDescription>Sales & Billing</CardDescription>
-              <CardTitle className="text-2xl font-bold">{formatRupees(status.totalBilledPaise)}</CardTitle>
+              <CardTitle className="text-2xl font-bold">
+                {formatRupees(status.totalBilledPaise)}
+              </CardTitle>
             </CardHeader>
             <CardContent className="text-xs space-y-1 text-text-muted">
               <div className="flex justify-between">
@@ -173,11 +176,15 @@ export function DailyCloseWizard({
             <CardContent className="text-xs space-y-1 text-text-muted">
               <div className="flex justify-between">
                 <span>Expected Cash:</span>
-                <span className="font-medium text-text">{formatRupees(status.expectedCashPaise)}</span>
+                <span className="font-medium text-text">
+                  {formatRupees(status.expectedCashPaise)}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span>Counted Cash:</span>
-                <span className="font-medium text-text">{formatRupees(status.countedCashPaise ?? 0)}</span>
+                <span className="font-medium text-text">
+                  {formatRupees(status.countedCashPaise ?? 0)}
+                </span>
               </div>
               <div className="flex justify-between items-center pt-1 border-t border-border">
                 <span>Variance:</span>
@@ -285,7 +292,8 @@ export function DailyCloseWizard({
           <div>
             <h3 className="text-lg font-semibold text-text">Step 1: Review Business Day Totals</h3>
             <p className="text-sm text-text-muted">
-              Review all sales, bill totals, and active dining sessions for <strong>{businessDate}</strong> before reconciling the drawer.
+              Review all sales, bill totals, and active dining sessions for{" "}
+              <strong>{businessDate}</strong> before reconciling the drawer.
             </p>
           </div>
 
@@ -294,11 +302,13 @@ export function DailyCloseWizard({
               <AlertTriangle className="size-5 text-amber-600 shrink-0 mt-0.5" />
               <div>
                 <h4 className="font-semibold text-amber-900 dark:text-amber-200">
-                  {status.openSessionsCount} Active Table Session{status.openSessionsCount > 1 ? "s" : ""} Still Open
+                  {status.openSessionsCount} Active Table Session
+                  {status.openSessionsCount > 1 ? "s" : ""} Still Open
                 </h4>
                 <p className="text-sm text-amber-800/90 dark:text-amber-300/90 mt-1">
                   There are active sessions with unsettled orders totaling{" "}
-                  <strong>{formatRupees(status.unsettledPaise)}</strong>. It is strongly recommended to settle or void open orders before completing the day close.
+                  <strong>{formatRupees(status.unsettledPaise)}</strong>. It is strongly recommended
+                  to settle or void open orders before completing the day close.
                 </p>
               </div>
             </div>
@@ -315,15 +325,21 @@ export function DailyCloseWizard({
             <Card>
               <CardContent className="p-4">
                 <span className="text-xs text-text-muted">Total Billed</span>
-                <p className="text-xl font-bold text-text mt-1">{formatRupees(status.totalBilledPaise)}</p>
-                <span className="text-xs text-text-muted">{status.totalBillsCount} issued bills</span>
+                <p className="text-xl font-bold text-text mt-1">
+                  {formatRupees(status.totalBilledPaise)}
+                </p>
+                <span className="text-xs text-text-muted">
+                  {status.totalBillsCount} issued bills
+                </span>
               </CardContent>
             </Card>
 
             <Card>
               <CardContent className="p-4">
                 <span className="text-xs text-text-muted">Net Sales</span>
-                <p className="text-xl font-bold text-text mt-1">{formatRupees(status.netSalesPaise)}</p>
+                <p className="text-xl font-bold text-text mt-1">
+                  {formatRupees(status.netSalesPaise)}
+                </p>
                 <span className="text-xs text-text-muted">Food & beverage revenue</span>
               </CardContent>
             </Card>
@@ -331,7 +347,9 @@ export function DailyCloseWizard({
             <Card>
               <CardContent className="p-4">
                 <span className="text-xs text-text-muted">Taxes & Charges</span>
-                <p className="text-xl font-bold text-text mt-1">{formatRupees(status.taxesPaise + status.serviceChargePaise)}</p>
+                <p className="text-xl font-bold text-text mt-1">
+                  {formatRupees(status.taxesPaise + status.serviceChargePaise)}
+                </p>
                 <span className="text-xs text-text-muted">GST & service charge</span>
               </CardContent>
             </Card>
@@ -339,7 +357,9 @@ export function DailyCloseWizard({
             <Card>
               <CardContent className="p-4">
                 <span className="text-xs text-text-muted">Discounts Given</span>
-                <p className="text-xl font-bold text-text mt-1">{formatRupees(status.discountsPaise)}</p>
+                <p className="text-xl font-bold text-text mt-1">
+                  {formatRupees(status.discountsPaise)}
+                </p>
                 <span className="text-xs text-text-muted">Promos, comps & voids</span>
               </CardContent>
             </Card>
@@ -357,9 +377,12 @@ export function DailyCloseWizard({
       {step === 2 && (
         <div className="space-y-6 animate-fade-in">
           <div>
-            <h3 className="text-lg font-semibold text-text">Step 2: Physical Cash Reconciliation</h3>
+            <h3 className="text-lg font-semibold text-text">
+              Step 2: Physical Cash Reconciliation
+            </h3>
             <p className="text-sm text-text-muted">
-              Count all physical cash and notes in the cash register drawer. Kaleva calculates expected cash from settled cash bills minus cash refunds.
+              Count all physical cash and notes in the cash register drawer. Kaleva calculates
+              expected cash from settled cash bills minus cash refunds.
             </p>
           </div>
 
@@ -397,25 +420,30 @@ export function DailyCloseWizard({
               </CardContent>
             </Card>
 
-            <Card className={cn(
-              "border",
-              variancePaise === 0
-                ? "border-emerald-500/40 bg-emerald-500/5"
-                : variancePaise > 0
-                  ? "border-blue-500/40 bg-blue-500/5"
-                  : "border-rose-500/40 bg-rose-500/5"
-            )}>
+            <Card
+              className={cn(
+                "border",
+                variancePaise === 0
+                  ? "border-emerald-500/40 bg-emerald-500/5"
+                  : variancePaise > 0
+                    ? "border-blue-500/40 bg-blue-500/5"
+                    : "border-rose-500/40 bg-rose-500/5",
+              )}
+            >
               <CardHeader className="pb-2">
                 <CardDescription>Calculated Variance</CardDescription>
-                <CardTitle className={cn(
-                  "text-3xl font-extrabold",
-                  variancePaise === 0
-                    ? "text-emerald-600 dark:text-emerald-400"
-                    : variancePaise > 0
-                      ? "text-blue-600 dark:text-blue-400"
-                      : "text-rose-600 dark:text-rose-400"
-                )}>
-                  {variancePaise > 0 ? "+" : ""}{formatRupees(variancePaise)}
+                <CardTitle
+                  className={cn(
+                    "text-3xl font-extrabold",
+                    variancePaise === 0
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : variancePaise > 0
+                        ? "text-blue-600 dark:text-blue-400"
+                        : "text-rose-600 dark:text-rose-400",
+                  )}
+                >
+                  {variancePaise > 0 ? "+" : ""}
+                  {formatRupees(variancePaise)}
                 </CardTitle>
               </CardHeader>
               <CardContent className="text-xs font-medium">
@@ -453,24 +481,33 @@ export function DailyCloseWizard({
       {step === 3 && (
         <div className="space-y-6 animate-fade-in">
           <div>
-            <h3 className="text-lg font-semibold text-text">Step 3: Formal Day Closing & Sign Off</h3>
+            <h3 className="text-lg font-semibold text-text">
+              Step 3: Formal Day Closing & Sign Off
+            </h3>
             <p className="text-sm text-text-muted">
-              Confirm your final totals below. Once closed, the business day is locked for this outlet.
+              Confirm your final totals below. Once closed, the business day is locked for this
+              outlet.
             </p>
           </div>
 
           <Card className="border-border">
             <CardHeader>
-              <CardTitle className="text-base font-semibold">Closing Summary for {businessDate}</CardTitle>
+              <CardTitle className="text-base font-semibold">
+                Closing Summary for {businessDate}
+              </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <div className="flex justify-between border-b border-border pb-2">
                 <span className="text-text-muted">Total Billed:</span>
-                <span className="font-semibold text-text">{formatRupees(status.totalBilledPaise)} ({status.totalBillsCount} bills)</span>
+                <span className="font-semibold text-text">
+                  {formatRupees(status.totalBilledPaise)} ({status.totalBillsCount} bills)
+                </span>
               </div>
               <div className="flex justify-between border-b border-border pb-2">
                 <span className="text-text-muted">Expected Drawer Cash:</span>
-                <span className="font-semibold text-text">{formatRupees(status.expectedCashPaise)}</span>
+                <span className="font-semibold text-text">
+                  {formatRupees(status.expectedCashPaise)}
+                </span>
               </div>
               <div className="flex justify-between border-b border-border pb-2">
                 <span className="text-text-muted">Physical Counted Cash:</span>
@@ -478,16 +515,28 @@ export function DailyCloseWizard({
               </div>
               <div className="flex justify-between border-b border-border pb-2">
                 <span className="text-text-muted">Variance:</span>
-                <span className={cn(
-                  "font-bold",
-                  variancePaise === 0 ? "text-emerald-600" : variancePaise > 0 ? "text-blue-600" : "text-rose-600"
-                )}>
-                  {variancePaise > 0 ? "+" : ""}{formatRupees(variancePaise)}
+                <span
+                  className={cn(
+                    "font-bold",
+                    variancePaise === 0
+                      ? "text-emerald-600"
+                      : variancePaise > 0
+                        ? "text-blue-600"
+                        : "text-rose-600",
+                  )}
+                >
+                  {variancePaise > 0 ? "+" : ""}
+                  {formatRupees(variancePaise)}
                 </span>
               </div>
               <div className="flex justify-between border-b border-border pb-2">
                 <span className="text-text-muted">Open Tables at Close:</span>
-                <span className={cn("font-medium", status.openSessionsCount > 0 ? "text-amber-600" : "text-text")}>
+                <span
+                  className={cn(
+                    "font-medium",
+                    status.openSessionsCount > 0 ? "text-amber-600" : "text-text",
+                  )}
+                >
                   {status.openSessionsCount} ({formatRupees(status.unsettledPaise)} unsettled)
                 </span>
               </div>

@@ -46,7 +46,7 @@ export class MemoryRealtimeProvider implements RealtimeProvider {
 
   async createToken(
     clientId: string,
-    capabilities: Record<string, string[]>,
+    _capabilities: Record<string, string[]>,
   ): Promise<{ token: string }> {
     return {
       token: `memory-token-${clientId}-${Date.now()}`,

@@ -12,7 +12,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { id, organizationId, paise, timestamps } from "../../lib/db/columns";
-import { currentOrg, kalevaApp, kalevaPlatform, tenantPolicies } from "../../lib/db/rls";
+import { kalevaPlatform, tenantPolicies } from "../../lib/db/rls";
 import { organizations } from "../tenancy/schema";
 
 /**

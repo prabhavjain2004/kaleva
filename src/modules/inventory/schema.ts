@@ -1,16 +1,5 @@
 import { sql } from "drizzle-orm";
-import {
-  boolean,
-  check,
-  index,
-  integer,
-  numeric,
-  pgPolicy,
-  pgTable,
-  text,
-  uniqueIndex,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { boolean, index, numeric, pgPolicy, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { branchId, id, organizationId, paise, timestamps } from "../../lib/db/columns";
 import { branchPolicies, kalevaPlatform, tenantPolicies } from "../../lib/db/rls";
 import { organizations, branches } from "../tenancy/schema";

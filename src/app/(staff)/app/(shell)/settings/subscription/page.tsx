@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
-import { Download, AlertTriangle, ShieldAlert, Sparkles, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, ShieldAlert, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ActionForm, TextField, TextAreaField } from "@/components/shared/action-form";
 import { ChoiceCards } from "@/components/shared/choice-cards";
-import { PageHeader } from "@/components/shared/page";
 import { requireTenantContext, canAdminOnly } from "@/modules/access";
 import { readOrganization } from "@/modules/tenancy";
 import {

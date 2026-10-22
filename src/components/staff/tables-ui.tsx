@@ -5,7 +5,14 @@ import { Download, Plus, Printer, QrCode, Settings2 } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { ActionForm, SelectField, TextField } from "@/components/shared/action-form";
 import type { ActionState } from "@/lib/http/action";
 import { cn } from "@/lib/cn";
@@ -23,7 +30,17 @@ export type TableTileData = {
 };
 
 /** "Add tables" with two modes: one table, or many such as Tables 1 to 20 (UX_2.4.1). */
-export function AddTablesDialog({ action, branchId, areas, defaultOpen = false }: { action: Action; branchId: string; areas: Area[]; defaultOpen?: boolean }) {
+export function AddTablesDialog({
+  action,
+  branchId,
+  areas,
+  defaultOpen = false,
+}: {
+  action: Action;
+  branchId: string;
+  areas: Area[];
+  defaultOpen?: boolean;
+}) {
   const [open, setOpen] = useState(defaultOpen);
   const [mode, setMode] = useState<"one" | "many">("many");
   const id = useId();
@@ -38,9 +55,16 @@ export function AddTablesDialog({ action, branchId, areas, defaultOpen = false }
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add tables</DialogTitle>
-          <DialogDescription>Each table gets its own QR code. You can print them next.</DialogDescription>
+          <DialogDescription>
+            Each table gets its own QR code. You can print them next.
+          </DialogDescription>
         </DialogHeader>
-        <ActionForm action={action} submit={mode === "many" ? "Add tables" : "Add table"} pending="Adding" onSuccess={() => setOpen(false)}>
+        <ActionForm
+          action={action}
+          submit={mode === "many" ? "Add tables" : "Add table"}
+          pending="Adding"
+          onSuccess={() => setOpen(false)}
+        >
           <input type="hidden" name="branchId" value={branchId} />
           <input type="hidden" name="mode" value={mode} />
           <div role="radiogroup" aria-label="How many" className="grid grid-cols-2 gap-2">
@@ -58,7 +82,9 @@ export function AddTablesDialog({ action, branchId, areas, defaultOpen = false }
                 onClick={() => setMode(value)}
                 className={cn(
                   "min-h-11 rounded-(--button-radius) border px-3 text-base font-medium",
-                  mode === value ? "border-primary bg-primary-soft text-primary" : "border-border-strong bg-surface text-text",
+                  mode === value
+                    ? "border-primary bg-primary-soft text-primary"
+                    : "border-border-strong bg-surface text-text",
                 )}
               >
                 {label}
@@ -67,21 +93,59 @@ export function AddTablesDialog({ action, branchId, areas, defaultOpen = false }
           </div>
           {mode === "many" ? (
             <>
-              <TextField name="prefix" label="Name before the number" defaultValue="Table " hint="Tables 1 to 20 are named Table 1, Table 2 and so on." />
+              <TextField
+                name="prefix"
+                label="Name before the number"
+                defaultValue="Table "
+                hint="Tables 1 to 20 are named Table 1, Table 2 and so on."
+              />
               <div className="grid grid-cols-2 gap-4">
-                <TextField name="from" label="First number" type="number" inputMode="numeric" min={0} defaultValue={1} required />
-                <TextField name="to" label="Last number" type="number" inputMode="numeric" min={0} defaultValue={10} required />
+                <TextField
+                  name="from"
+                  label="First number"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  defaultValue={1}
+                  required
+                />
+                <TextField
+                  name="to"
+                  label="Last number"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  defaultValue={10}
+                  required
+                />
               </div>
             </>
           ) : (
             <TextField name="label" label="Table name or number" placeholder="Table 1" required />
           )}
-          <TextField name="seats" label="Seats" type="number" inputMode="numeric" min={1} max={100} defaultValue={4} className="max-w-32" />
+          <TextField
+            name="seats"
+            label="Seats"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={100}
+            defaultValue={4}
+            className="max-w-32"
+          />
           {areas.length > 0 ? (
-            <SelectField name="areaId" label="Area" options={[{ value: "", label: "No area" }, ...areas.map((a) => ({ value: a.id, label: a.name }))]} />
+            <SelectField
+              name="areaId"
+              label="Area"
+              options={[
+                { value: "", label: "No area" },
+                ...areas.map((a) => ({ value: a.id, label: a.name })),
+              ]}
+            />
           ) : null}
           <p id={`${id}-note`} className="text-sm text-text-muted">
-            Names that already exist are not repeated. If one clashes, nothing is added and we tell you which.
+            Names that already exist are not repeated. If one clashes, nothing is added and we tell
+            you which.
           </p>
         </ActionForm>
       </DialogContent>
@@ -105,13 +169,26 @@ export function TableTile({
 }) {
   const disabled = table.status === "disabled";
   return (
-    <li className={cn("flex flex-col gap-3 rounded-(--card-radius) border border-border bg-surface p-3", disabled && "bg-surface-sunken text-text-muted")}>
+    <li
+      className={cn(
+        "flex flex-col gap-3 rounded-(--card-radius) border border-border bg-surface p-3",
+        disabled && "bg-surface-sunken text-text-muted",
+      )}
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col">
           <p className="truncate text-lg font-medium">{table.label}</p>
-          <p className="text-sm text-text-muted">{table.seats === 1 ? "1 seat" : `${table.seats} seats`}</p>
+          <p className="text-sm text-text-muted">
+            {table.seats === 1 ? "1 seat" : `${table.seats} seats`}
+          </p>
         </div>
-        {disabled ? <Badge>Not taking orders</Badge> : table.hasLiveQr ? <Badge tone="success">QR ready</Badge> : <Badge tone="warning">QR off</Badge>}
+        {disabled ? (
+          <Badge>Not taking orders</Badge>
+        ) : table.hasLiveQr ? (
+          <Badge tone="success">QR ready</Badge>
+        ) : (
+          <Badge tone="warning">QR off</Badge>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
         <QrDialog table={table} rotateAction={rotateAction} revokeAction={revokeAction} />
@@ -121,7 +198,15 @@ export function TableTile({
   );
 }
 
-function QrDialog({ table, rotateAction, revokeAction }: { table: TableTileData; rotateAction: Action; revokeAction: Action }) {
+function QrDialog({
+  table,
+  rotateAction,
+  revokeAction,
+}: {
+  table: TableTileData;
+  rotateAction: Action;
+  revokeAction: Action;
+}) {
   const [version, setVersion] = useState(0);
   const base = `/app/tables/qr/${table.id}`;
   return (
@@ -141,7 +226,14 @@ function QrDialog({ table, rotateAction, revokeAction }: { table: TableTileData;
           <div className="flex flex-col items-center gap-3">
             {/* The code is a same-origin SVG that only a signed-in person with QR access can fetch. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img key={version} src={`${base}?format=svg&v=${version}`} alt={`QR code for ${table.label}`} width={224} height={224} className="size-56 rounded-(--card-radius) border border-border bg-paper p-2" />
+            <img
+              key={version}
+              src={`${base}?format=svg&v=${version}`}
+              alt={`QR code for ${table.label}`}
+              width={224}
+              height={224}
+              className="size-56 rounded-(--card-radius) border border-border bg-paper p-2"
+            />
             <div className="flex flex-wrap justify-center gap-2">
               <Button asChild variant="outline" size="sm">
                 <a href={`${base}?format=svg&download=1`}>
@@ -164,15 +256,31 @@ function QrDialog({ table, rotateAction, revokeAction }: { table: TableTileData;
             </div>
           </div>
         ) : (
-          <Alert tone="warning">This table has no working QR code. Replace the code to make a new one.</Alert>
+          <Alert tone="warning">
+            This table has no working QR code. Replace the code to make a new one.
+          </Alert>
         )}
         <div className="flex flex-col gap-3 border-t border-border pt-4">
-          <ActionForm action={rotateAction} submit="Replace code" pending="Replacing" submitVariant="outline" onSuccess={() => setVersion((v) => v + 1)}>
+          <ActionForm
+            action={rotateAction}
+            submit="Replace code"
+            pending="Replacing"
+            submitVariant="outline"
+            onSuccess={() => setVersion((v) => v + 1)}
+          >
             <input type="hidden" name="tableId" value={table.id} />
-            <p className="text-sm text-text-muted">The old QR code will stop working for new scans. People already ordering are not affected.</p>
+            <p className="text-sm text-text-muted">
+              The old QR code will stop working for new scans. People already ordering are not
+              affected.
+            </p>
           </ActionForm>
           {table.hasLiveQr ? (
-            <ActionForm action={revokeAction} submit="Switch code off" pending="Switching off" submitVariant="outline">
+            <ActionForm
+              action={revokeAction}
+              submit="Switch code off"
+              pending="Switching off"
+              submitVariant="outline"
+            >
               <input type="hidden" name="tableId" value={table.id} />
             </ActionForm>
           ) : null}
@@ -182,7 +290,15 @@ function QrDialog({ table, rotateAction, revokeAction }: { table: TableTileData;
   );
 }
 
-function EditDialog({ table, areas, action }: { table: TableTileData; areas: Area[]; action: Action }) {
+function EditDialog({
+  table,
+  areas,
+  action,
+}: {
+  table: TableTileData;
+  areas: Area[];
+  action: Action;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -195,14 +311,38 @@ function EditDialog({ table, areas, action }: { table: TableTileData; areas: Are
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Edit {table.label}</DialogTitle>
-          <DialogDescription>A table that is not taking orders is greyed out and cannot start a new order.</DialogDescription>
+          <DialogDescription>
+            A table that is not taking orders is greyed out and cannot start a new order.
+          </DialogDescription>
         </DialogHeader>
         <ActionForm action={action} onSuccess={() => setOpen(false)}>
           <input type="hidden" name="tableId" value={table.id} />
-          <TextField name="label" label="Table name or number" defaultValue={table.label} required />
-          <TextField name="seats" label="Seats" type="number" inputMode="numeric" min={1} max={100} defaultValue={table.seats} className="max-w-32" />
+          <TextField
+            name="label"
+            label="Table name or number"
+            defaultValue={table.label}
+            required
+          />
+          <TextField
+            name="seats"
+            label="Seats"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={100}
+            defaultValue={table.seats}
+            className="max-w-32"
+          />
           {areas.length > 0 ? (
-            <SelectField name="areaId" label="Area" defaultValue={table.areaId ?? ""} options={[{ value: "", label: "No area" }, ...areas.map((a) => ({ value: a.id, label: a.name }))]} />
+            <SelectField
+              name="areaId"
+              label="Area"
+              defaultValue={table.areaId ?? ""}
+              options={[
+                { value: "", label: "No area" },
+                ...areas.map((a) => ({ value: a.id, label: a.name })),
+              ]}
+            />
           ) : null}
           <StatusSwitch enabled={table.status === "enabled"} />
         </ActionForm>
@@ -225,7 +365,12 @@ function StatusSwitch({ enabled }: { enabled: boolean }) {
 function SwitchFieldControlled({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="flex min-h-11 cursor-pointer items-center gap-3">
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} className="size-5 accent-primary" />
+      <input
+        type="checkbox"
+        checked={on}
+        onChange={(e) => onChange(e.target.checked)}
+        className="size-5 accent-primary"
+      />
       <span className="text-base">This table takes orders</span>
     </label>
   );

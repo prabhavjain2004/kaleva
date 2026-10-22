@@ -2,12 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ALLOWED_TRANSITIONS } from "./transition";
 import { ALLOWED_TICKET_TRANSITIONS } from "./tickets";
 import { CANCELLATION_REASONS } from "./cancellation";
-import {
-  ORDER_STATUSES,
-  TICKET_STATUSES,
-  type OrderStatus,
-  type TicketStatus,
-} from "./schema";
+import { ORDER_STATUSES, TICKET_STATUSES, type OrderStatus } from "./schema";
 
 describe("Phase 5 Order State Machine (Tech_5.1.1, HLD_5.1.1)", () => {
   it("defines all expected order statuses", () => {

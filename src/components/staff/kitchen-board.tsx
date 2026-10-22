@@ -1,24 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  AlertTriangle,
-  ArrowRight,
-  Bell,
-  Check,
-  CheckCircle2,
-  ClockAlert,
-  CookingPot,
-  Flame,
-  RotateCcw,
-  Utensils,
-  Volume2,
-  VolumeX,
-  X,
-  Zap,
-} from "lucide-react";
+import { Check, ClockAlert, Flame, RotateCcw, Utensils, Volume2, VolumeX, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,7 +13,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ConnectionBanner, type ConnectionState } from "@/components/shared/connection-banner";
+import { ConnectionBanner } from "@/components/shared/connection-banner";
+import { useConnectionState } from "@/components/shared/use-connection-state";
 import { DietaryMark, type DietaryKind } from "@/components/shared/dietary-mark";
 import { IDLE } from "@/lib/http/action";
 import { cn } from "@/lib/cn";
@@ -41,8 +27,8 @@ import {
 } from "@/app/(staff)/app/(shell)/kitchen/actions";
 import { cancelOrderAction } from "@/app/(staff)/app/(shell)/orders/actions";
 
-function formatElapsed(createdMs: number): string {
-  const diffSec = Math.max(0, Math.floor((Date.now() - createdMs) / 1000));
+function formatElapsed(createdMs: number, now: number): string {
+  const diffSec = Math.max(0, Math.floor((now - createdMs) / 1000));
   const mins = Math.floor(diffSec / 60);
   const secs = diffSec % 60;
   return `${mins}:${secs.toString().padStart(2, "0")}`;
@@ -64,11 +50,11 @@ export function KitchenBoard({
   canCancel: boolean;
 }) {
   const router = useRouter();
-  const [tickets, setTickets] = useState<PreparationTicketView[]>(initialTickets);
+  const tickets = initialTickets;
   const [activeStationId, setActiveStationId] = useState<string | undefined>(selectedStationId);
   const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [wakeLocked, setWakeLocked] = useState(false);
-  const [connection, setConnection] = useState<ConnectionState>("online");
+  const connection = useConnectionState();
   const [submitting, setSubmitting] = useState(false);
 
   // Undo toast state (UX_5.3.2: 5 second undo toast after forward moves)
@@ -92,22 +78,13 @@ export function KitchenBoard({
   const prevTicketIds = useRef(new Set(initialTickets.map((t) => t.id)));
   const audioCtxRef = useRef<AudioContext | null>(null);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
-  const [, setTicker] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
 
   // Re-render timers every 5 seconds
   useEffect(() => {
-    const timer = setInterval(() => setTicker((t) => t + 1), 5000);
+    const timer = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(timer);
   }, []);
-
-  useEffect(() => {
-    setTickets(initialTickets);
-    const hasNew = initialTickets.some((t) => !prevTicketIds.current.has(t.id));
-    if (hasNew && audioUnlocked) {
-      playKitchenChime();
-    }
-    prevTicketIds.current = new Set(initialTickets.map((t) => t.id));
-  }, [initialTickets, audioUnlocked]);
 
   // Polling for live kitchen updates
   useEffect(() => {
@@ -122,7 +99,10 @@ export function KitchenBoard({
   const unlockShift = async () => {
     // 1. Audio unlock
     try {
-      const ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+      const ctx = new (
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+      )();
       audioCtxRef.current = ctx;
       if (ctx.state === "suspended") {
         void ctx.resume();
@@ -165,6 +145,14 @@ export function KitchenBoard({
       // Ignore
     }
   };
+
+  useEffect(() => {
+    const hasNew = initialTickets.some((t) => !prevTicketIds.current.has(t.id));
+    if (hasNew && audioUnlocked) {
+      playKitchenChime();
+    }
+    prevTicketIds.current = new Set(initialTickets.map((t) => t.id));
+  }, [initialTickets, audioUnlocked]);
 
   const handleMove = async (ticket: PreparationTicketView, nextStatus: TicketStatus) => {
     if (submitting) return;
@@ -258,9 +246,7 @@ export function KitchenBoard({
     : tickets;
 
   // Split into 3 columns (UX_5.3.1)
-  const newColumn = filteredTickets.filter(
-    (t) => t.status === "queued" || t.status === "accepted",
-  );
+  const newColumn = filteredTickets.filter((t) => t.status === "queued" || t.status === "accepted");
   const kitchenColumn = filteredTickets.filter((t) => t.status === "preparing");
   const readyColumn = filteredTickets.filter((t) => t.status === "ready");
 
@@ -338,6 +324,7 @@ export function KitchenBoard({
             ) : (
               newColumn.map((ticket) => (
                 <KitchenTicketCard
+                  now={now}
                   key={ticket.id}
                   ticket={ticket}
                   canUpdate={canUpdate}
@@ -374,6 +361,7 @@ export function KitchenBoard({
             ) : (
               kitchenColumn.map((ticket) => (
                 <KitchenTicketCard
+                  now={now}
                   key={ticket.id}
                   ticket={ticket}
                   canUpdate={canUpdate}
@@ -406,10 +394,13 @@ export function KitchenBoard({
 
           <div className="flex flex-col gap-3">
             {readyColumn.length === 0 ? (
-              <p className="py-8 text-center text-sm text-text-muted">No ready items to be served</p>
+              <p className="py-8 text-center text-sm text-text-muted">
+                No ready items to be served
+              </p>
             ) : (
               readyColumn.map((ticket) => (
                 <KitchenTicketCard
+                  now={now}
                   key={ticket.id}
                   ticket={ticket}
                   canUpdate={canUpdate}
@@ -449,7 +440,10 @@ export function KitchenBoard({
       ) : null}
 
       {/* Reassign Dialog (Tech_5.7.2) */}
-      <Dialog open={Boolean(reassignTarget)} onOpenChange={(open) => !open && setReassignTarget(null)}>
+      <Dialog
+        open={Boolean(reassignTarget)}
+        onOpenChange={(open) => !open && setReassignTarget(null)}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Reassign ticket #{reassignTarget?.orderNumber}</DialogTitle>
@@ -542,11 +536,15 @@ export function KitchenBoard({
             <h4 className="font-semibold text-sm">Dishes on this ticket:</h4>
             <ul className="flex flex-col gap-2">
               {detailTarget?.items.map((i) => (
-                <li key={i.id} className="rounded-(--card-radius) border border-border p-2.5 text-sm">
+                <li
+                  key={i.id}
+                  className="rounded-(--card-radius) border border-border p-2.5 text-sm"
+                >
                   <div className="flex items-center gap-2 font-medium">
                     <DietaryMark kind={(i.dietaryMark as DietaryKind) || "veg"} />
                     <span>
-                      {i.quantity} × {i.itemName} {i.variantName !== "Regular" ? `(${i.variantName})` : ""}
+                      {i.quantity} × {i.itemName}{" "}
+                      {i.variantName !== "Regular" ? `(${i.variantName})` : ""}
                     </span>
                   </div>
                   {i.modifiers.length > 0 ? (
@@ -563,7 +561,9 @@ export function KitchenBoard({
 
             {detailTarget && detailTarget.siblingTickets.length > 0 ? (
               <div className="mt-2 border-t border-border pt-2">
-                <h4 className="mb-1.5 font-semibold text-xs text-text-muted">Other stations on this order:</h4>
+                <h4 className="mb-1.5 font-semibold text-xs text-text-muted">
+                  Other stations on this order:
+                </h4>
                 <div className="flex flex-wrap gap-1.5">
                   {detailTarget.siblingTickets.map((s, idx) => (
                     <span
@@ -591,6 +591,7 @@ export function KitchenBoard({
 
 function KitchenTicketCard({
   ticket,
+  now,
   canUpdate,
   canReassign,
   canCancel,
@@ -602,6 +603,7 @@ function KitchenTicketCard({
   onOpenDetail,
 }: {
   ticket: PreparationTicketView;
+  now: number;
   canUpdate: boolean;
   canReassign: boolean;
   canCancel: boolean;
@@ -613,8 +615,8 @@ function KitchenTicketCard({
   onOpenDetail: () => void;
 }) {
   const createdMs = new Date(ticket.createdAt).getTime();
-  const elapsed = formatElapsed(createdMs);
-  const diffMinutes = Math.floor((Date.now() - createdMs) / 60000);
+  const elapsed = formatElapsed(createdMs, now);
+  const diffMinutes = Math.floor((now - createdMs) / 60000);
   const isLate = diffMinutes >= 15;
 
   return (
@@ -658,7 +660,10 @@ function KitchenTicketCard({
               <p className="text-lg font-bold leading-tight">
                 {item.quantity} × {item.itemName}
                 {item.variantName !== "Regular" ? (
-                  <span className="font-normal text-text-muted text-base"> ({item.variantName})</span>
+                  <span className="font-normal text-text-muted text-base">
+                    {" "}
+                    ({item.variantName})
+                  </span>
                 ) : null}
               </p>
               {item.modifiers.length > 0 ? (

@@ -14,7 +14,10 @@ import { formatInZone } from "@/lib/time";
 import { currentPlatformAdmin, readTenantData } from "@/modules/platform";
 import { endAccessAction } from "../../../actions";
 
-export const metadata: Metadata = { title: "Restaurant | Platform", robots: { index: false, follow: false } };
+export const metadata: Metadata = {
+  title: "Restaurant | Platform",
+  robots: { index: false, follow: false },
+};
 export const dynamic = "force-dynamic";
 
 /**
@@ -40,20 +43,50 @@ export default async function PlatformOrgPage({
       </Alert>
     );
   }
-  type Summary = { name: string; outlets: number; members: number; levels: number; openInvites: number; grantEnds: Date };
-  const summary: Summary | null = await readTenantData(admin.id, grant, "organisation summary", async (tx, orgId) => {
-    if (orgId !== id) throw new Error("grant-mismatch");
-    const r = await tx.execute(sql`select
+  type Summary = {
+    name: string;
+    outlets: number;
+    members: number;
+    levels: number;
+    openInvites: number;
+    grantEnds: Date;
+  };
+  const summary: Summary | null = await readTenantData(
+    admin.id,
+    grant,
+    "organisation summary",
+    async (tx, orgId) => {
+      if (orgId !== id) throw new Error("grant-mismatch");
+      const r = await tx.execute(sql`select
       (select name from organizations where id = ${orgId}) as name,
       (select count(*)::int from branches) as outlets,
       (select count(*)::int from organization_memberships where status = 'active') as members,
       (select count(*)::int from permission_sets) as levels,
       (select count(*)::int from invitations where used_at is null and revoked_at is null and expires_at > now()) as open_invites,
       (select expires_at from support_access_grants where id = ${grant}) as grant_ends`);
-    const row = r.rows[0] as { name: string; outlets: number; members: number; levels: number; open_invites: number; grant_ends: string };
-    return { name: row.name, outlets: row.outlets, members: row.members, levels: row.levels, openInvites: row.open_invites, grantEnds: new Date(row.grant_ends) };
-  }).catch((e: unknown) => {
-    if ((e instanceof Error && e.message === "grant-mismatch") || (isAppError(e) && e.code === "forbidden")) return null;
+      const row = r.rows[0] as {
+        name: string;
+        outlets: number;
+        members: number;
+        levels: number;
+        open_invites: number;
+        grant_ends: string;
+      };
+      return {
+        name: row.name,
+        outlets: row.outlets,
+        members: row.members,
+        levels: row.levels,
+        openInvites: row.open_invites,
+        grantEnds: new Date(row.grant_ends),
+      };
+    },
+  ).catch((e: unknown) => {
+    if (
+      (e instanceof Error && e.message === "grant-mismatch") ||
+      (isAppError(e) && e.code === "forbidden")
+    )
+      return null;
     throw e;
   });
   if (!summary) {

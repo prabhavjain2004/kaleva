@@ -1,7 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { createContext, useActionState, useContext, useEffect, useId, useRef, useState } from "react";
+import {
+  createContext,
+  useActionState,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { cn } from "@/lib/cn";
 import { Input, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
@@ -73,7 +81,10 @@ export function ActionForm({
         {children}
         {hideSubmit ? null : (
           <div>
-            <SubmitButton pendingLabel={pending} {...(submitVariant ? { variant: submitVariant } : {})}>
+            <SubmitButton
+              pendingLabel={pending}
+              {...(submitVariant ? { variant: submitVariant } : {})}
+            >
               {submit}
             </SubmitButton>
           </div>
@@ -102,15 +113,29 @@ export function TextField({
   className,
   defaultValue,
   ...props
-}: FieldProps & { defaultValue?: string | number | null | undefined } & Omit<React.ComponentProps<"input">, "name" | "defaultValue">) {
+}: FieldProps & { defaultValue?: string | number | null | undefined } & Omit<
+    React.ComponentProps<"input">,
+    "name" | "defaultValue"
+  >) {
   const state = useFormState();
   const id = useId();
   return (
-    <Field label={label} htmlFor={id} {...(hint ? { hint } : {})} error={fieldError(state, name)} {...(className ? { className } : {})}>
+    <Field
+      label={label}
+      htmlFor={id}
+      {...(hint ? { hint } : {})}
+      error={fieldError(state, name)}
+      {...(className ? { className } : {})}
+    >
       <Input
         id={id}
         name={name}
-        {...(props.value !== undefined ? {} : { defaultValue: fieldValue(state, name) ?? (defaultValue == null ? "" : String(defaultValue)) })}
+        {...(props.value !== undefined
+          ? {}
+          : {
+              defaultValue:
+                fieldValue(state, name) ?? (defaultValue == null ? "" : String(defaultValue)),
+            })}
         aria-invalid={fieldError(state, name) ? true : undefined}
         aria-describedby={describedBy(id, state, name, hint)}
         {...props}
@@ -126,15 +151,29 @@ export function TextAreaField({
   className,
   defaultValue,
   ...props
-}: FieldProps & { defaultValue?: string | null | undefined } & Omit<React.ComponentProps<"textarea">, "name" | "defaultValue">) {
+}: FieldProps & { defaultValue?: string | null | undefined } & Omit<
+    React.ComponentProps<"textarea">,
+    "name" | "defaultValue"
+  >) {
   const state = useFormState();
   const id = useId();
   return (
-    <Field label={label} htmlFor={id} {...(hint ? { hint } : {})} error={fieldError(state, name)} {...(className ? { className } : {})}>
+    <Field
+      label={label}
+      htmlFor={id}
+      {...(hint ? { hint } : {})}
+      error={fieldError(state, name)}
+      {...(className ? { className } : {})}
+    >
       <Textarea
         id={id}
         name={name}
-        {...(props.value !== undefined ? {} : { defaultValue: fieldValue(state, name) ?? (defaultValue == null ? "" : String(defaultValue)) })}
+        {...(props.value !== undefined
+          ? {}
+          : {
+              defaultValue:
+                fieldValue(state, name) ?? (defaultValue == null ? "" : String(defaultValue)),
+            })}
         aria-invalid={fieldError(state, name) ? true : undefined}
         aria-describedby={describedBy(id, state, name, hint)}
         {...props}
@@ -152,11 +191,21 @@ export function SelectField({
   defaultValue,
   options,
   disabled,
-}: FieldProps & { defaultValue?: string; options: ReadonlyArray<{ value: string; label: string }>; disabled?: boolean }) {
+}: FieldProps & {
+  defaultValue?: string;
+  options: ReadonlyArray<{ value: string; label: string }>;
+  disabled?: boolean;
+}) {
   const state = useFormState();
   const id = useId();
   return (
-    <Field label={label} htmlFor={id} {...(hint ? { hint } : {})} error={fieldError(state, name)} {...(className ? { className } : {})}>
+    <Field
+      label={label}
+      htmlFor={id}
+      {...(hint ? { hint } : {})}
+      error={fieldError(state, name)}
+      {...(className ? { className } : {})}
+    >
       <select
         id={id}
         name={name}
@@ -195,7 +244,13 @@ export function SwitchField({
   const id = useId();
   return (
     <div className={cn("flex items-start gap-3", className)}>
-      <Switch id={id} name={name} defaultChecked={defaultChecked} disabled={disabled} aria-describedby={description ? `${id}-desc` : undefined} />
+      <Switch
+        id={id}
+        name={name}
+        defaultChecked={defaultChecked}
+        disabled={disabled}
+        aria-describedby={description ? `${id}-desc` : undefined}
+      />
       <div className="flex flex-col gap-0.5 pt-2.5">
         <Label htmlFor={id}>{label}</Label>
         {description ? (

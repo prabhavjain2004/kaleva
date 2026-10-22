@@ -72,13 +72,16 @@ export function HandleField({
   else if (shown?.status === "taken") {
     const hint = shown.suggestions[0];
     answer = { tone: "bad", text: hint ? `Taken. Try ${hint}` : "Taken. Try another." };
-  } else if (shown?.status === "invalid") answer = { tone: "bad", text: `Not allowed. ${shown.message}` };
+  } else if (shown?.status === "invalid")
+    answer = { tone: "bad", text: `Not allowed. ${shown.message}` };
 
   return (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id}>Your page address</Label>
       <div className="flex items-stretch gap-0">
-        <span className="flex items-center rounded-l-(--input-radius) border border-r-0 border-border-strong bg-surface-sunken px-3 text-text-muted">{prefix}/</span>
+        <span className="flex items-center rounded-l-(--input-radius) border border-r-0 border-border-strong bg-surface-sunken px-3 text-text-muted">
+          {prefix}/
+        </span>
         <Input
           id={id}
           name={name}
@@ -93,10 +96,27 @@ export function HandleField({
         />
       </div>
       <div id={`${id}-help`} className="flex flex-col gap-0.5 text-sm" aria-live="polite">
-        {answer ? <p className={cn(answer.tone === "bad" && "text-danger", answer.tone === "ok" && "text-success", answer.tone === "info" && "text-text-muted")}>{answer.text}</p> : null}
-        {lower ? <p className="text-text-muted">Addresses are not case sensitive. We will save it as {value.toLowerCase()}.</p> : null}
+        {answer ? (
+          <p
+            className={cn(
+              answer.tone === "bad" && "text-danger",
+              answer.tone === "ok" && "text-success",
+              answer.tone === "info" && "text-text-muted",
+            )}
+          >
+            {answer.text}
+          </p>
+        ) : null}
+        {lower ? (
+          <p className="text-text-muted">
+            Addresses are not case sensitive. We will save it as {value.toLowerCase()}.
+          </p>
+        ) : null}
         <p className="text-text-muted">
-          Use letters, numbers and dashes.{changing ? " Your old address will keep working and send people to the new one." : " You can change it later."}
+          Use letters, numbers and dashes.
+          {changing
+            ? " Your old address will keep working and send people to the new one."
+            : " You can change it later."}
         </p>
       </div>
     </div>

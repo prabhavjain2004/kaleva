@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { withScope } from "@/lib/db/scope";
-import { AppError } from "@/lib/errors";
 import {
   createCategory,
   createItem,
@@ -10,12 +9,7 @@ import {
   setItemStatus,
   type ItemView,
 } from "@/modules/menu";
-import {
-  confirmOrder,
-  getTableBoard,
-  placeOrder,
-  type TableContext,
-} from "@/modules/orders";
+import { confirmOrder, getTableBoard, placeOrder, type TableContext } from "@/modules/orders";
 import { tableSessions } from "@/modules/orders/schema";
 import { createTable, getTableQr } from "@/modules/tables";
 import { addTaxRate, saveTaxDetails, saveServiceCharge } from "@/modules/taxes";
@@ -33,10 +27,9 @@ import {
   readReceiptToken,
   recordDailyReconciliation,
   recordPayment,
-  voidBill,
   voidBillLine,
 } from "@/modules/billing";
-import { bills, payments, refunds } from "@/modules/billing/schema";
+import { bills, refunds } from "@/modules/billing/schema";
 import { makeTenant, type Tenant } from "../support/fixtures";
 import { withTestDatabase } from "../support/harness";
 
@@ -291,13 +284,16 @@ describe("Phase 6 — Billing & Payments Integration", () => {
 
   it("generates customer receipt token and serves printable receipt view", async () => {
     // Table 2 bill is settled
-    const [closedBill] = await withScope({ orgId: A.orgId, branchIds: [A.branchId] }, async (tx) => {
-      return tx
-        .select()
-        .from(bills)
-        .where(and(eq(bills.branchId, A.branchId), eq(bills.status, "paid")))
-        .limit(1);
-    });
+    const [closedBill] = await withScope(
+      { orgId: A.orgId, branchIds: [A.branchId] },
+      async (tx) => {
+        return tx
+          .select()
+          .from(bills)
+          .where(and(eq(bills.branchId, A.branchId), eq(bills.status, "paid")))
+          .limit(1);
+      },
+    );
 
     expect(closedBill).toBeDefined();
 
@@ -321,11 +317,7 @@ describe("Phase 6 — Billing & Payments Integration", () => {
   it("issues refunds against paid bills and prevents over-refunds", async () => {
     // Find closed bill for Table 2
     const [bill] = await withScope({ orgId: A.orgId, branchIds: [A.branchId] }, async (tx) => {
-      return tx
-        .select()
-        .from(bills)
-        .where(eq(bills.status, "paid"))
-        .limit(1);
+      return tx.select().from(bills).where(eq(bills.status, "paid")).limit(1);
     });
 
     const refundResult = await issueRefund(A.ownerCtx, bill!.id, {
@@ -339,10 +331,7 @@ describe("Phase 6 — Billing & Payments Integration", () => {
 
     // Verify refund in database
     await withScope({ orgId: A.orgId, branchIds: [A.branchId] }, async (tx) => {
-      const [ref] = await tx
-        .select()
-        .from(refunds)
-        .where(eq(refunds.id, refundResult.refundId));
+      const [ref] = await tx.select().from(refunds).where(eq(refunds.id, refundResult.refundId));
       expect(ref?.amountPaise).toBe(5000);
       expect(ref?.reason).toBe("Customer goodwill gesture");
     });

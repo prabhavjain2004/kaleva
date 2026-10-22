@@ -1,16 +1,9 @@
-import { and, eq, inArray } from "drizzle-orm";
-import type { Tx } from "@/lib/db";
+import { eq } from "drizzle-orm";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { emitEvent } from "@/lib/outbox";
 import { can, forTenant, type TenantContext } from "@/modules/access";
-import {
-  orders,
-  preparationTickets,
-  ticketStatusHistory,
-  type OrderStatus,
-  type TicketStatus,
-} from "./schema";
+import { orders, preparationTickets, ticketStatusHistory, type OrderStatus } from "./schema";
 import { transitionOrder } from "./transition";
 
 /**

@@ -43,7 +43,11 @@ export function PasswordField({
           aria-pressed={visible}
           className="absolute top-0 right-0 inline-flex size-11 items-center justify-center rounded-(--button-radius) text-text-muted hover:text-text"
         >
-          {visible ? <EyeOff className="size-5" aria-hidden="true" /> : <Eye className="size-5" aria-hidden="true" />}
+          {visible ? (
+            <EyeOff className="size-5" aria-hidden="true" />
+          ) : (
+            <Eye className="size-5" aria-hidden="true" />
+          )}
         </button>
       </div>
     </Field>

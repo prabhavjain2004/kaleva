@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   AlertCircle,
+  Ban,
   Banknote,
   Check,
   CheckCircle2,
@@ -14,17 +15,22 @@ import {
   Printer,
   QrCode,
   RotateCcw,
-  Scissors,
   Split,
   Tag,
   Trash2,
   UserCheck,
-  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { MoneyText } from "@/components/shared/money-text";
 import { IDLE } from "@/lib/http/action";
@@ -81,8 +87,12 @@ export function BillScreen({
   const [voidBillOpen, setVoidBillOpen] = React.useState(false);
 
   // Form states
-  const [paymentMethod, setPaymentMethod] = React.useState<"cash" | "upi_manual" | "card_manual" | "other">("cash");
-  const [paymentAmountRupees, setPaymentAmountRupees] = React.useState((bill.duePaise / 100).toFixed(2));
+  const [paymentMethod, setPaymentMethod] = React.useState<
+    "cash" | "upi_manual" | "card_manual" | "other"
+  >("cash");
+  const [paymentAmountRupees, setPaymentAmountRupees] = React.useState(
+    (bill.duePaise / 100).toFixed(2),
+  );
   const [tenderedRupees, setTenderedRupees] = React.useState("");
   const [paymentReference, setPaymentReference] = React.useState("");
 
@@ -91,7 +101,6 @@ export function BillScreen({
   const [discountReason, setDiscountReason] = React.useState(DISCOUNT_REASONS[0]!);
   const [approverId, setApproverId] = React.useState("");
 
-  const [splitMode, setSplitMode] = React.useState<"by_amount" | "by_item" | "by_person">("by_amount");
   const [splitParts, setSplitParts] = React.useState("2");
 
   const [refundAmountRupees, setRefundAmountRupees] = React.useState(
@@ -137,7 +146,10 @@ export function BillScreen({
       if (paymentReference.trim()) {
         fd.set("reference", paymentReference.trim());
       }
-      fd.set("idempotencyKey", `pay-${bill.id}-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`);
+      fd.set(
+        "idempotencyKey",
+        `pay-${bill.id}-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      );
 
       await recordPaymentAction({ status: "idle" }, fd);
       setPaymentOpen(false);
@@ -325,7 +337,8 @@ export function BillScreen({
         <div className="flex items-center gap-3 rounded-(--card-radius) border border-warning/30 bg-warning/10 p-4 text-warning">
           <AlertCircle className="h-5 w-5 shrink-0" />
           <p className="text-sm font-medium">
-            {pendingOrdersCount} order is still waiting for confirmation. Confirm or decline it before closing this table.
+            {pendingOrdersCount} order is still waiting for confirmation. Confirm or decline it
+            before closing this table.
           </p>
         </div>
       ) : null}
@@ -343,7 +356,9 @@ export function BillScreen({
             </CardHeader>
             <CardContent className="divide-y divide-border">
               {bill.lines.length === 0 ? (
-                <p className="py-8 text-center text-sm text-text-muted">No confirmed items on this bill yet.</p>
+                <p className="py-8 text-center text-sm text-text-muted">
+                  No confirmed items on this bill yet.
+                </p>
               ) : (
                 bill.lines.map((line) => {
                   const isVoid = line.status === "voided";
@@ -356,7 +371,9 @@ export function BillScreen({
                           {line.quantity}×
                         </span>
                         <div>
-                          <p className={`text-sm font-medium ${isVoid ? "line-through text-text-muted" : ""}`}>
+                          <p
+                            className={`text-sm font-medium ${isVoid ? "line-through text-text-muted" : ""}`}
+                          >
                             {line.itemName} ({line.variantName})
                           </p>
                           {line.modifiers && line.modifiers.length > 0 ? (
@@ -459,7 +476,10 @@ export function BillScreen({
 
               {bill.taxBreakup && bill.taxBreakup.length > 0 ? (
                 bill.taxBreakup.map((t) => (
-                  <div key={`${t.rateName}-${t.rateBp}`} className="flex justify-between text-text-muted">
+                  <div
+                    key={`${t.rateName}-${t.rateBp}`}
+                    className="flex justify-between text-text-muted"
+                  >
                     <span>
                       {t.rateName} ({(t.rateBp / 100).toFixed(1)}%)
                     </span>
@@ -547,6 +567,14 @@ export function BillScreen({
                       <Split className="mr-1.5 h-4 w-4" />
                       Split Bill
                     </Button>
+                    <Button
+                      variant="outline"
+                      className="col-span-2"
+                      onClick={() => setVoidBillOpen(true)}
+                    >
+                      <Ban className="mr-1.5 h-4 w-4" />
+                      Void bill
+                    </Button>
                   </div>
                 ) : null}
 
@@ -619,7 +647,8 @@ export function BillScreen({
               />
               {parsedPayAmountPaise < bill.duePaise ? (
                 <p className="text-xs text-text-muted">
-                  ₹{paymentAmountRupees} will be recorded. ₹{((bill.duePaise - parsedPayAmountPaise) / 100).toFixed(2)} will still be due.
+                  ₹{paymentAmountRupees} will be recorded. ₹
+                  {((bill.duePaise - parsedPayAmountPaise) / 100).toFixed(2)} will still be due.
                 </p>
               ) : null}
             </div>
@@ -627,7 +656,9 @@ export function BillScreen({
             {/* Cash Received & Change Calculator */}
             {paymentMethod === "cash" ? (
               <div className="flex flex-col gap-1.5 rounded-(--card-radius) border border-border p-3">
-                <label className="text-xs font-semibold text-text-muted">Cash Received from Guest (₹)</label>
+                <label className="text-xs font-semibold text-text-muted">
+                  Cash Received from Guest (₹)
+                </label>
                 <Input
                   type="number"
                   step="0.01"
@@ -645,7 +676,9 @@ export function BillScreen({
               </div>
             ) : (
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold text-text-muted">Reference / Transaction ID (Optional)</label>
+                <label className="text-xs font-semibold text-text-muted">
+                  Reference / Transaction ID (Optional)
+                </label>
                 <Input
                   value={paymentReference}
                   onChange={(e) => setPaymentReference(e.target.value)}
@@ -659,7 +692,10 @@ export function BillScreen({
             <Button variant="outline" onClick={() => setPaymentOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={handleRecordPayment} disabled={isSubmitting || parsedPayAmountPaise <= 0}>
+            <Button
+              onClick={handleRecordPayment}
+              disabled={isSubmitting || parsedPayAmountPaise <= 0}
+            >
               {isSubmitting ? "Saving…" : "Record Payment"}
             </Button>
           </DialogFooter>
@@ -671,9 +707,7 @@ export function BillScreen({
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>
             <DialogTitle>Add Discount</DialogTitle>
-            <DialogDescription>
-              Apply a discount to the entire bill.
-            </DialogDescription>
+            <DialogDescription>Apply a discount to the entire bill.</DialogDescription>
           </DialogHeader>
 
           <div className="flex flex-col gap-4 py-3">
@@ -722,7 +756,8 @@ export function BillScreen({
                   <span className="text-xs font-semibold">Manager approval required</span>
                 </div>
                 <p className="text-xs">
-                  This discount exceeds your {userDiscountLimitPercent}% limit. Enter manager staff ID to approve.
+                  This discount exceeds your {userDiscountLimitPercent}% limit. Enter manager staff
+                  ID to approve.
                 </p>
                 <Input
                   placeholder="Manager Staff ID"
@@ -759,7 +794,9 @@ export function BillScreen({
             </Button>
             <Button
               onClick={handleApplyDiscount}
-              disabled={isSubmitting || numValue <= 0 || (needsManagerApproval && !approverId.trim())}
+              disabled={
+                isSubmitting || numValue <= 0 || (needsManagerApproval && !approverId.trim())
+              }
             >
               {isSubmitting ? "Applying…" : "Apply Discount"}
             </Button>
@@ -788,7 +825,8 @@ export function BillScreen({
                 onChange={(e) => setSplitParts(e.target.value)}
               />
               <p className="text-xs text-text-muted">
-                Each person pays ~<MoneyText paise={Math.round(bill.totalPaise / (parseInt(splitParts, 10) || 2))} />.
+                Each person pays ~
+                <MoneyText paise={Math.round(bill.totalPaise / (parseInt(splitParts, 10) || 2))} />.
               </p>
             </div>
           </div>
@@ -810,7 +848,8 @@ export function BillScreen({
           <DialogHeader>
             <DialogTitle>Issue Refund / Correction</DialogTitle>
             <DialogDescription>
-              Record an adjustment on this settled bill. The original bill totals will remain untouched.
+              Record an adjustment on this settled bill. The original bill totals will remain
+              untouched.
             </DialogDescription>
           </DialogHeader>
 
@@ -868,9 +907,7 @@ export function BillScreen({
         <DialogContent className="sm:max-w-[380px]">
           <DialogHeader>
             <DialogTitle>Comp Dish</DialogTitle>
-            <DialogDescription>
-              Mark this dish as complimentary (100% off).
-            </DialogDescription>
+            <DialogDescription>Mark this dish as complimentary (100% off).</DialogDescription>
           </DialogHeader>
           <div className="py-2">
             <label className="text-xs font-semibold text-text-muted">Reason</label>
@@ -897,9 +934,7 @@ export function BillScreen({
         <DialogContent className="sm:max-w-[380px]">
           <DialogHeader>
             <DialogTitle>Void Dish</DialogTitle>
-            <DialogDescription>
-              Remove this dish from the bill.
-            </DialogDescription>
+            <DialogDescription>Remove this dish from the bill.</DialogDescription>
           </DialogHeader>
           <div className="py-2">
             <label className="text-xs font-semibold text-text-muted">Reason</label>
@@ -921,6 +956,38 @@ export function BillScreen({
         </DialogContent>
       </Dialog>
 
+      {/* 9b. Void Bill Dialog */}
+      <Dialog open={voidBillOpen} onOpenChange={setVoidBillOpen}>
+        <DialogContent className="sm:max-w-[380px]">
+          <DialogHeader>
+            <DialogTitle>Void bill</DialogTitle>
+            <DialogDescription>
+              Cancel this whole bill. Nothing has been paid on it. The reason is recorded.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-2">
+            <label htmlFor="void-bill-reason" className="text-xs font-semibold text-text-muted">
+              Reason
+            </label>
+            <Input
+              id="void-bill-reason"
+              value={lineReason}
+              onChange={(e) => setLineReason(e.target.value)}
+              placeholder="e.g. Table left before ordering"
+              className="mt-1"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setVoidBillOpen(false)}>
+              Keep bill
+            </Button>
+            <Button variant="danger" onClick={handleVoidBill} disabled={isSubmitting}>
+              Void bill
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* 10. Thermal Printable Receipt Modal */}
       <Dialog open={receiptOpen} onOpenChange={setReceiptOpen}>
         <DialogContent className="sm:max-w-[420px]">
@@ -928,8 +995,17 @@ export function BillScreen({
             <DialogTitle className="flex items-center justify-between">
               <span>Customer Receipt</span>
               {receiptToken ? (
-                <Button variant="ghost" size="sm" onClick={copyReceiptLink} className="h-8 gap-1.5 text-xs">
-                  {copiedLink ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={copyReceiptLink}
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  {copiedLink ? (
+                    <Check className="h-3.5 w-3.5 text-success" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
                   <span>{copiedLink ? "Copied!" : "Copy Link"}</span>
                 </Button>
               ) : null}
@@ -942,7 +1018,9 @@ export function BillScreen({
               <p className="text-sm font-bold">KALEVA RESTAURANT</p>
               <p className="text-text-muted">{tableLabel}</p>
               {bill.invoiceNumber ? <p className="mt-1 text-xs">{bill.invoiceNumber}</p> : null}
-              <p className="text-text-muted">{new Date(bill.createdAt).toLocaleDateString("en-IN")}</p>
+              <p className="text-text-muted">
+                {new Date(bill.createdAt).toLocaleDateString("en-IN")}
+              </p>
             </div>
 
             <div className="flex flex-col gap-2 border-b border-dashed border-border py-3">
@@ -951,7 +1029,9 @@ export function BillScreen({
                   <span>
                     {l.quantity}x {l.itemName}
                   </span>
-                  <span><MoneyText paise={l.netPaise} /></span>
+                  <span>
+                    <MoneyText paise={l.netPaise} />
+                  </span>
                 </div>
               ))}
             </div>
@@ -959,33 +1039,45 @@ export function BillScreen({
             <div className="flex flex-col gap-1 border-b border-dashed border-border py-3">
               <div className="flex justify-between text-text-muted">
                 <span>Subtotal:</span>
-                <span><MoneyText paise={bill.subtotalPaise} /></span>
+                <span>
+                  <MoneyText paise={bill.subtotalPaise} />
+                </span>
               </div>
               {bill.discountPaise > 0 ? (
                 <div className="flex justify-between text-success">
                   <span>Discount:</span>
-                  <span>-<MoneyText paise={bill.discountPaise} /></span>
+                  <span>
+                    -<MoneyText paise={bill.discountPaise} />
+                  </span>
                 </div>
               ) : null}
               {bill.serviceChargePaise > 0 ? (
                 <div className="flex justify-between text-text-muted">
                   <span>Service charge:</span>
-                  <span><MoneyText paise={bill.serviceChargePaise} /></span>
+                  <span>
+                    <MoneyText paise={bill.serviceChargePaise} />
+                  </span>
                 </div>
               ) : null}
               <div className="flex justify-between text-text-muted">
                 <span>Taxes:</span>
-                <span><MoneyText paise={bill.taxTotalPaise} /></span>
+                <span>
+                  <MoneyText paise={bill.taxTotalPaise} />
+                </span>
               </div>
               {bill.roundOffPaise !== 0 ? (
                 <div className="flex justify-between text-text-muted">
                   <span>Round off:</span>
-                  <span><MoneyText paise={bill.roundOffPaise} /></span>
+                  <span>
+                    <MoneyText paise={bill.roundOffPaise} />
+                  </span>
                 </div>
               ) : null}
               <div className="mt-1 flex justify-between text-sm font-bold">
                 <span>TOTAL:</span>
-                <span><MoneyText paise={bill.totalPaise} /></span>
+                <span>
+                  <MoneyText paise={bill.totalPaise} />
+                </span>
               </div>
             </div>
 

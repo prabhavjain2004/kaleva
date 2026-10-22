@@ -11,12 +11,30 @@ type Action = (previous: ActionState, formData: FormData) => Promise<ActionState
  * Whether menu prices include tax (UX_2.2.3). Two choices, a live example under them, and a warning on change that says
  * the prices themselves do not change. Admins only; everyone else sees the current choice.
  */
-export function TaxModeForm({ action, branchId, includesTax, canEdit }: { action: Action; branchId: string; includesTax: boolean; canEdit: boolean }) {
+export function TaxModeForm({
+  action,
+  branchId,
+  includesTax,
+  canEdit,
+}: {
+  action: Action;
+  branchId: string;
+  includesTax: boolean;
+  canEdit: boolean;
+}) {
   const [value, setValue] = useState<"include" | "exclude">(includesTax ? "include" : "exclude");
   const changed = (value === "include") !== includesTax;
   const options = [
-    { value: "exclude", label: "Menu prices exclude tax", note: "Tax is added at billing. A Rs 100 item shows as Rs 100 and tax is added at billing." },
-    { value: "include", label: "Menu prices include tax", note: "A Rs 100 item shows as Rs 100 including tax." },
+    {
+      value: "exclude",
+      label: "Menu prices exclude tax",
+      note: "Tax is added at billing. A Rs 100 item shows as Rs 100 and tax is added at billing.",
+    },
+    {
+      value: "include",
+      label: "Menu prices include tax",
+      note: "A Rs 100 item shows as Rs 100 including tax.",
+    },
   ] as const;
   return (
     <ActionForm action={action} hideSubmit={!canEdit} submit="Save tax setting">
@@ -43,7 +61,8 @@ export function TaxModeForm({ action, branchId, includesTax, canEdit }: { action
       {!canEdit ? <p className="text-sm text-text-muted">Only Admins can change this.</p> : null}
       {changed ? (
         <Alert tone="warning">
-          Your menu prices will not change. The same prices will be read as {value === "include" ? "including tax" : "excluding tax"}. This affects new orders only.
+          Your menu prices will not change. The same prices will be read as{" "}
+          {value === "include" ? "including tax" : "excluding tax"}. This affects new orders only.
         </Alert>
       ) : null}
     </ActionForm>

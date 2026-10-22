@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { Receipt } from "lucide-react";
 import { clientIp } from "@/lib/http/request";
 import { enforceRateLimit, RULES } from "@/lib/ratelimit";
-import { readReceiptToken, getReceiptViewData } from "@/modules/billing/receipt";
+import { readReceiptToken, getReceiptViewData } from "@/modules/billing";
 import { CustomerReceiptView } from "@/components/public/customer-receipt";
 
 /** Customer receipts are private expiring links: never indexed and never sent in referrer (Tech_6.6.3). */
@@ -48,14 +48,11 @@ export default async function CustomerReceiptPage({
     return <InvalidReceipt />;
   }
 
+  let receipt: Awaited<ReturnType<typeof getReceiptViewData>>;
   try {
-    const receipt = await getReceiptViewData(
-      payload.billId,
-      payload.organizationId,
-      payload.exp,
-    );
-    return <CustomerReceiptView receipt={receipt} />;
+    receipt = await getReceiptViewData(payload.billId, payload.organizationId, payload.exp);
   } catch {
     return <InvalidReceipt />;
   }
+  return <CustomerReceiptView receipt={receipt} />;
 }

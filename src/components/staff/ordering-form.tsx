@@ -2,7 +2,14 @@
 
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/checkbox";
 import { ActionForm, SwitchField, TextField } from "@/components/shared/action-form";
@@ -24,7 +31,12 @@ export function OrderingForm({
   action: Action;
   branchId: string;
   canEdit: boolean;
-  initial: { orderConfirmationRequired: boolean; confirmationTimeoutMinutes: number; orderingEnabled: boolean; staleSessionAlertHours: number };
+  initial: {
+    orderConfirmationRequired: boolean;
+    confirmationTimeoutMinutes: number;
+    orderingEnabled: boolean;
+    staleSessionAlertHours: number;
+  };
   waitingOrders: number;
 }) {
   const [confirm, setConfirm] = useState(initial.orderConfirmationRequired);
@@ -42,13 +54,24 @@ export function OrderingForm({
         <input type="hidden" name="branchId" value={branchId} />
         <input type="hidden" name="orderConfirmationRequired" value={confirm ? "on" : ""} />
         <div className="flex items-start gap-3">
-          <Switch id={`${id}-confirm`} checked={confirm} onCheckedChange={onToggle} disabled={!canEdit} aria-describedby={`${id}-confirm-desc`} />
+          <Switch
+            id={`${id}-confirm`}
+            checked={confirm}
+            onCheckedChange={onToggle}
+            disabled={!canEdit}
+            aria-describedby={`${id}-confirm-desc`}
+          />
           <div className="flex flex-col gap-0.5 pt-2.5">
-            <Label htmlFor={`${id}-confirm`}>Staff confirm orders before they go to the kitchen</Label>
+            <Label htmlFor={`${id}-confirm`}>
+              Staff confirm orders before they go to the kitchen
+            </Label>
             <p id={`${id}-confirm-desc`} className="text-sm text-text-muted">
-              When this is on, new customer orders wait for your team to confirm them. When off, orders go straight to the kitchen.
+              When this is on, new customer orders wait for your team to confirm them. When off,
+              orders go straight to the kitchen.
             </p>
-            {!canEdit ? <p className="text-sm text-text-muted">Only Admins can change this.</p> : null}
+            {!canEdit ? (
+              <p className="text-sm text-text-muted">Only Admins can change this.</p>
+            ) : null}
           </div>
         </div>
         {confirm ? (
@@ -65,7 +88,11 @@ export function OrderingForm({
             className="max-w-48"
           />
         ) : (
-          <input type="hidden" name="confirmationTimeoutMinutes" value={initial.confirmationTimeoutMinutes} />
+          <input
+            type="hidden"
+            name="confirmationTimeoutMinutes"
+            value={initial.confirmationTimeoutMinutes}
+          />
         )}
         <SwitchField
           name="orderingEnabled"
@@ -93,7 +120,9 @@ export function OrderingForm({
           <DialogHeader>
             <DialogTitle>Turn off order confirmation?</DialogTitle>
             <DialogDescription>
-              {waitingOrders === 1 ? "1 order is" : `${waitingOrders} orders are`} still waiting for confirmation. They will stay waiting until your team handles them. New orders will go straight to the kitchen.
+              {waitingOrders === 1 ? "1 order is" : `${waitingOrders} orders are`} still waiting for
+              confirmation. They will stay waiting until your team handles them. New orders will go
+              straight to the kitchen.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

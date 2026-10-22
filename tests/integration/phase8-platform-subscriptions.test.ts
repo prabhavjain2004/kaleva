@@ -1,10 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { AppError } from "@/lib/errors";
 import { withPlatformRole } from "@/lib/db/scope";
 import { createPlatformAdmin } from "@/modules/platform";
 import {
   changeSubscriptionPlan,
-  checkLimit,
   evaluateFeatureFlag,
   exportTenantData,
   getFeatureFlags,
@@ -15,7 +13,6 @@ import {
   recordWebhookEvent,
   requestTenantDeletion,
   cancelTenantDeletion,
-  requireEntitlement,
   setFeatureFlagOverride,
   suspendTenant,
 } from "@/modules/subscriptions";
@@ -34,7 +31,10 @@ let superAdmin: { id: string; email: string };
 let itemId: string;
 let variantId: string;
 
-async function setupTable(tenant: Tenant, label: string): Promise<TableContext & { token: string }> {
+async function setupTable(
+  tenant: Tenant,
+  label: string,
+): Promise<TableContext & { token: string }> {
   const table = await createTable(tenant.ownerCtx, tenant.branchId, { label, seats: 4 });
   const qr = await getTableQr(tenant.ownerCtx, table.id);
   const token = qr.url.split("/t/")[1] as string;
@@ -49,7 +49,7 @@ async function setupTable(tenant: Tenant, label: string): Promise<TableContext &
 
 beforeAll(async () => {
   harness.db();
-  A = await makeTenant("p8");
+  A = await makeTenant("p8", { plan: "starter" });
 
   const adminEmail = uniqueEmail("super-p8");
   const createdAdmin = await createPlatformAdmin({
@@ -100,9 +100,9 @@ describe("Phase 8 — Platform Admin, Plans & Subscriptions", () => {
   it("Scenario 2: Hard limit enforcement on outlets & plan upgrade", async () => {
     // Tenant A already has 2 branches from makeTenant fixture (branchId and secondBranchId).
     // On Starter plan, maxOutlets is 1, so adding another outlet must be blocked!
-    await expect(
-      addOutlet(A.ownerCtx, { name: "Forbidden Extra Branch" }),
-    ).rejects.toThrow(/Your plan includes 1 outlet\. Upgrade to add another\./);
+    await expect(addOutlet(A.ownerCtx, { name: "Forbidden Extra Branch" })).rejects.toThrow(
+      /Your plan includes 1 outlet\. Upgrade to add another\./,
+    );
 
     // Upgrade to Growth plan (maxOutlets = 3)
     const upgraded = await changeSubscriptionPlan(A.ownerCtx, {
@@ -196,10 +196,15 @@ describe("Phase 8 — Platform Admin, Plans & Subscriptions", () => {
     // New table sessions can now be started freely again
     const resumedTable = await setupTable(A, "Resumed-1");
 
-    const placed = await placeOrder(resumedCtxTable(resumedTable), null, `device-resumed-${Date.now()}`, {
-      cart: { lines: [{ itemId, variantId, quantity: 1 }] },
-      customer: { name: "Resumed Customer", phone: "9876543210" },
-    });
+    const placed = await placeOrder(
+      resumedCtxTable(resumedTable),
+      null,
+      `device-resumed-${Date.now()}`,
+      {
+        cart: { lines: [{ itemId, variantId, quantity: 1 }] },
+        customer: { name: "Resumed Customer", phone: "9876543210" },
+      },
+    );
     expect(placed.order.id).toBeDefined();
   });
 

@@ -3,7 +3,7 @@ import { NO_STORE, readParticipantCookie, readTableCookie } from "@/lib/http/cus
 import { registerOperation } from "@/lib/http/pipeline";
 import { clientIp } from "@/lib/http/request";
 import { enforceRateLimit, RULES } from "@/lib/ratelimit";
-import { getRealtime, ordersChannel, sessionChannel, ticketsChannel } from "@/lib/realtime";
+import { getRealtime, sessionChannel } from "@/lib/realtime";
 import { can, reachableBranchIds, resolveStaffRequest } from "@/modules/access";
 import { getSessionTracking } from "@/modules/orders";
 

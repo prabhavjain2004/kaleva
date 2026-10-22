@@ -30,7 +30,10 @@ export function UserMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="h-auto min-h-11 w-full justify-between px-3 py-2 text-left">
+        <Button
+          variant="ghost"
+          className="h-auto min-h-11 w-full justify-between px-3 py-2 text-left"
+        >
           <span className="flex min-w-0 flex-col">
             <span className="truncate text-sm font-medium">{name}</span>
             <span className="truncate text-xs text-text-muted">{email}</span>

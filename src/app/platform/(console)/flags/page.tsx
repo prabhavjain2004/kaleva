@@ -1,25 +1,49 @@
 import type { Metadata } from "next";
-import { Flag, Check, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { PageHeader } from "@/components/shared/page";
 import { withPlatformRole } from "@/lib/db/scope";
-import { featureFlags, featureFlagOverrides } from "@/modules/subscriptions/schema";
+import { featureFlags, featureFlagOverrides } from "@/modules/subscriptions";
 import { currentPlatformAdmin } from "@/modules/platform";
 import { redirect } from "next/navigation";
-import { formatInZone } from "@/lib/time";
 import { ActionForm, TextField, SwitchField } from "@/components/shared/action-form";
 import { setFlagOverrideAction } from "../../actions";
 
-export const metadata: Metadata = { title: "Feature Flags | Platform", robots: { index: false, follow: false } };
+export const metadata: Metadata = {
+  title: "Feature Flags | Platform",
+  robots: { index: false, follow: false },
+};
 export const dynamic = "force-dynamic";
 
 const DEFAULT_FLAGS = [
-  { key: "customer_phone_verification", description: "Customer OTP challenge at checkout", defaultBool: false },
-  { key: "kitchen_station_routing", description: "Multi-counter item ticket split routing", defaultBool: true },
-  { key: "online_payments_upi", description: "Direct UPI & Card payments on customer mobile checkout", defaultBool: false },
-  { key: "inventory_auto_deduct", description: "Automatic stock deduction upon order confirmation", defaultBool: false },
+  {
+    key: "customer_phone_verification",
+    description: "Customer OTP challenge at checkout",
+    defaultBool: false,
+  },
+  {
+    key: "kitchen_station_routing",
+    description: "Multi-counter item ticket split routing",
+    defaultBool: true,
+  },
+  {
+    key: "online_payments_upi",
+    description: "Direct UPI & Card payments on customer mobile checkout",
+    defaultBool: false,
+  },
+  {
+    key: "inventory_auto_deduct",
+    description: "Automatic stock deduction upon order confirmation",
+    defaultBool: false,
+  },
 ];
 
 export default async function PlatformFlagsPage() {
@@ -29,10 +53,7 @@ export default async function PlatformFlagsPage() {
   const { flagsList, overridesList } = await withPlatformRole({}, async (tx) => {
     // Seed default flags if table is empty
     for (const f of DEFAULT_FLAGS) {
-      await tx
-        .insert(featureFlags)
-        .values(f)
-        .onConflictDoNothing({ target: featureFlags.key });
+      await tx.insert(featureFlags).values(f).onConflictDoNothing({ target: featureFlags.key });
     }
 
     const fList = await tx.select().from(featureFlags);
@@ -50,7 +71,9 @@ export default async function PlatformFlagsPage() {
       <Card>
         <CardHeader>
           <CardTitle>Global Flags</CardTitle>
-          <CardDescription>Controls staged rollout of experimental and regional capabilities.</CardDescription>
+          <CardDescription>
+            Controls staged rollout of experimental and regional capabilities.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <Table>
@@ -75,7 +98,9 @@ export default async function PlatformFlagsPage() {
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      <span className="font-mono text-sm">{count} restaurant{count === 1 ? "" : "s"}</span>
+                      <span className="font-mono text-sm">
+                        {count} restaurant{count === 1 ? "" : "s"}
+                      </span>
                     </TableCell>
                   </TableRow>
                 );
@@ -88,12 +113,24 @@ export default async function PlatformFlagsPage() {
       <Card>
         <CardHeader>
           <CardTitle>Set Restaurant Override</CardTitle>
-          <CardDescription>Apply or toggle a feature flag for a specific restaurant organization ID.</CardDescription>
+          <CardDescription>
+            Apply or toggle a feature flag for a specific restaurant organization ID.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <ActionForm action={setFlagOverrideAction} submit="Save Override">
-            <TextField name="organizationId" label="Restaurant Organization ID" hint="UUID of the restaurant" required />
-            <TextField name="flagKey" label="Feature Flag Key" hint="e.g. customer_phone_verification" required />
+            <TextField
+              name="organizationId"
+              label="Restaurant Organization ID"
+              hint="UUID of the restaurant"
+              required
+            />
+            <TextField
+              name="flagKey"
+              label="Feature Flag Key"
+              hint="e.g. customer_phone_verification"
+              required
+            />
             <SwitchField name="enabled" label="Enable Flag for Restaurant" defaultChecked={true} />
           </ActionForm>
         </CardContent>

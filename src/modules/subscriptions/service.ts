@@ -1,28 +1,17 @@
-import { and, desc, eq, sql } from "drizzle-orm";
-import { z } from "zod";
+import { and, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
-import { withPlatformRole, withScope } from "@/lib/db/scope";
+import { withPlatformRole } from "@/lib/db/scope";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { audit } from "@/modules/audit";
-import { can, forTenant, type TenantContext } from "@/modules/access";
-import { organizations, branches, organizationMemberships } from "../tenancy/schema";
-import { stations } from "../stations/schema";
-import { areas, tables } from "../tables/schema";
-import { menuCategories, menuItems } from "../menu/schema";
-import { bills } from "../billing/schema";
-import { orders } from "../orders/schema";
-import {
-  entitlementOverrides,
-  featureFlagOverrides,
-  featureFlags,
-  planPrices,
-  plans,
-  subscriptionInvoices,
-  subscriptions,
-  tenantDeletions,
-  usageRecords,
-} from "./schema";
+import { forTenant, type TenantContext } from "@/modules/access";
+import { organizations, branches, organizationMemberships } from "@/modules/tenancy/schema";
+import { stations } from "@/modules/stations/schema";
+import { areas, tables } from "@/modules/tables/schema";
+import { menuCategories, menuItems } from "@/modules/menu/schema";
+import { bills } from "@/modules/billing/schema";
+import { orders } from "@/modules/orders/schema";
+import { entitlementOverrides, featureFlagOverrides, featureFlags, planPrices, plans, subscriptions, tenantDeletions, usageRecords } from "./schema";
 import type {
   BillingCycle,
   FeatureFlagView,
@@ -280,6 +269,11 @@ export const changeSubscriptionPlan = defineService(
       throw AppError.forbidden("Only restaurant Admins can change subscription plans.");
     }
 
+    // Read (and, for a new restaurant, create) the current subscription before opening the
+    // transaction below. It runs in its own transaction and seeds the default plans; calling it
+    // from inside this one deadlocks on those uncommitted plan rows.
+    const currentSub = await getTenantSubscription(ctx);
+
     return forTenant(ctx, async (tx) => {
       await ensureDefaultPlans(tx);
 
@@ -291,7 +285,6 @@ export const changeSubscriptionPlan = defineService(
 
       if (!targetPlan) throw AppError.notFound("Plan not found");
 
-      const currentSub = await getTenantSubscription(ctx);
       const now = new Date();
       const periodDurationDays = input.billingCycle === "annual" ? 365 : 30;
       const periodEnd = new Date(now.getTime() + periodDurationDays * 24 * 3600 * 1000);

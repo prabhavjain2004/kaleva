@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
@@ -7,15 +7,7 @@ import { can, forTenant, type TenantContext } from "@/modules/access";
 import { assertBranchVisible } from "@/modules/tenancy";
 import { stations } from "@/modules/stations/schema";
 import { tables } from "@/modules/tables/schema";
-import {
-  orderLines,
-  orders,
-  preparationTickets,
-  ticketItems,
-  ticketStatusHistory,
-  type OrderStatus,
-  type TicketStatus,
-} from "./schema";
+import { orders, preparationTickets, ticketItems, ticketStatusHistory, type OrderStatus, type TicketStatus } from "./schema";
 import { transitionOrder } from "./transition";
 
 /**

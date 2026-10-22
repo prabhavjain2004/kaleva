@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Printer, CheckCircle2, Receipt } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { ReceiptViewData } from "@/modules/billing/receipt";
+import type { ReceiptViewData } from "@/modules/billing";
 
 function formatRupees(paise: number): string {
   const rs = Math.abs(paise) / 100;

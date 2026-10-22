@@ -1,6 +1,4 @@
-import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { AppError } from "@/lib/errors";
 import {
   createCategory,
   createItem,
@@ -8,12 +6,7 @@ import {
   setItemStatus,
   type ItemView,
 } from "@/modules/menu";
-import {
-  confirmOrder,
-  getTableBoard,
-  placeOrder,
-  type TableContext,
-} from "@/modules/orders";
+import { confirmOrder, getTableBoard, placeOrder, type TableContext } from "@/modules/orders";
 import { createTable, getTableQr } from "@/modules/tables";
 import { addTaxRate, saveTaxDetails, saveServiceCharge } from "@/modules/taxes";
 import {
@@ -101,7 +94,6 @@ beforeAll(async () => {
 
 describe("Phase 7 — Reports & Daily Operations", () => {
   const today = new Date().toISOString().split("T")[0]!;
-  let billId: string;
   let cashPaymentId: string;
 
   it("sets up orders, bill, discounts, and payments", async () => {
@@ -136,7 +128,6 @@ describe("Phase 7 — Reports & Daily Operations", () => {
     const sessionId = session!.sessionId!;
 
     const bill = await getOrCreateBillForSession(A.ownerCtx, sessionId);
-    billId = bill.id;
     expect(bill.subtotalPaise).toBe(85000); // ₹850
 
     // 4. Comp one starter line
@@ -334,7 +325,9 @@ describe("Phase 7 — Reports & Daily Operations", () => {
       to: today,
     });
     expect(salesExport.filename).toMatch(/kaleva-sales-.*\.csv/);
-    expect(salesExport.csv).toContain("Date,Bills Count,Net Sales (₹),Total Billed (₹),Collected (₹)");
+    expect(salesExport.csv).toContain(
+      "Date,Bills Count,Net Sales (₹),Total Billed (₹),Collected (₹)",
+    );
     expect(salesExport.csv).toContain(today);
 
     // 2. Items CSV
@@ -344,7 +337,9 @@ describe("Phase 7 — Reports & Daily Operations", () => {
       to: today,
     });
     expect(itemsExport.filename).toMatch(/kaleva-items-.*\.csv/);
-    expect(itemsExport.csv).toContain("Item Name,Variant,Quantity Sold,Gross (₹),Discount (₹),Net (₹)");
+    expect(itemsExport.csv).toContain(
+      "Item Name,Variant,Quantity Sold,Gross (₹),Discount (₹),Net (₹)",
+    );
     expect(itemsExport.csv).toContain("Paneer Tikka");
     expect(itemsExport.csv).toContain("Dum Biryani");
 
@@ -355,7 +350,9 @@ describe("Phase 7 — Reports & Daily Operations", () => {
       to: today,
     });
     expect(paymentsExport.filename).toMatch(/kaleva-payments-.*\.csv/);
-    expect(paymentsExport.csv).toContain("Payment Method,Transactions Count,Amount Collected (₹),Share (%)");
+    expect(paymentsExport.csv).toContain(
+      "Payment Method,Transactions Count,Amount Collected (₹),Share (%)",
+    );
     expect(paymentsExport.csv).toContain("CASH");
     expect(paymentsExport.csv).toContain("UPI");
 

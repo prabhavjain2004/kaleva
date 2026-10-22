@@ -169,7 +169,6 @@ import {
   getFeatureFlags,
   getTenantSubscription,
   getUsageMeters,
-  listPlans,
   requestTenantDeletion,
   requireEntitlement,
 } from "@/modules/subscriptions";
@@ -847,7 +846,9 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "menu.applyImportAction": { coveredBy: "menu.applyMenuImport" },
   "menu.featuredAction": { coveredBy: "menu.setFeatured" },
   "route:menu.export": { coveredBy: "menu.exportMenuCsv" },
-  "route:menu.template": { exempt: "A static spreadsheet template for signed-in staff. Reads no tenant data." },
+  "route:menu.template": {
+    exempt: "A static spreadsheet template for signed-in staff. Reads no tenant data.",
+  },
   "menu.getMenuLookups": {
     negative: async (f) => {
       const lookups = await getMenuLookups(f.bCtx);
@@ -915,7 +916,8 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
       "Serves public pictures by an unguessable content-hash path, like the Blob store. Takes no tenant input.",
   },
   "route:jobs.staleSessions": {
-    exempt: "System job authenticated by the cron secret. Takes no input, raises an alert per old session and never closes one.",
+    exempt:
+      "System job authenticated by the cron secret. Takes no input, raises an alert per old session and never closes one.",
   },
   "route:jobs.mediaCleanup": {
     exempt:
@@ -1174,9 +1176,7 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   },
   "billing.recordDailyReconciliation": {
     negative: async (f) => {
-      await refused(
-        recordDailyReconciliation(f.bCtx, f.A.branchId, "2026-10-22", 10000),
-      );
+      await refused(recordDailyReconciliation(f.bCtx, f.A.branchId, "2026-10-22", 10000));
     },
   },
 
@@ -1240,9 +1240,7 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   },
   "reports.exportReportCsv": {
     negative: async (f) => {
-      await refused(
-        exportReportCsv(f.bCtx, "sales", { branchId: f.A.branchId }),
-      );
+      await refused(exportReportCsv(f.bCtx, "sales", { branchId: f.A.branchId }));
     },
   },
 
@@ -1264,7 +1262,10 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   },
   "subscriptions.changeSubscriptionPlan": {
     negative: async (f) => {
-      const sub = await changeSubscriptionPlan(f.bCtx, { planSlug: "growth", billingCycle: "monthly" });
+      const sub = await changeSubscriptionPlan(f.bCtx, {
+        planSlug: "growth",
+        billingCycle: "monthly",
+      });
       expect(sub.organizationId).toBe(f.B.orgId);
       expect(sub.organizationId).not.toBe(f.A.orgId);
     },
@@ -1308,7 +1309,15 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   },
   "subscriptions.requestTenantDeletion": {
     negative: async (f) => {
-      await refused(requestTenantDeletion(f.bCtx, { reason: "cross-tenant delete attempt", confirmedName: f.A.label }));
+      // The service only ever acts on the caller's own restaurant, so naming A's restaurant fails the
+      // typed-name check instead of reaching A's data.
+      await refused(
+        requestTenantDeletion(f.bCtx, {
+          reason: "cross-tenant delete attempt",
+          confirmedName: f.A.label,
+        }),
+        ["not_found", "forbidden", "validation_failed"],
+      );
     },
   },
   "subscriptions.cancelTenantDeletion": {
