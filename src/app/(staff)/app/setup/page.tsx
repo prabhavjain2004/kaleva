@@ -10,6 +10,7 @@ import { HandleField } from "@/components/staff/handle-field";
 import { HelpDialog } from "@/components/staff/help-dialog";
 import { HoursEditor } from "@/components/staff/hours-editor";
 import { SetupStepper } from "@/components/staff/setup-stepper";
+import { TableGroupsEditor } from "@/components/staff/table-groups-editor";
 import { AboutAnswers, KitchenAnswers, TaxAnswers } from "@/components/staff/setup-steps";
 import { forTenant, requireTenantContext } from "@/modules/access";
 import { TEAM_SIZES, getOnboarding, recordStepViewed, stepDefinition, suggestedCounters, type StepId } from "@/modules/onboarding";
@@ -142,9 +143,9 @@ async function stepBody(ctx: Ctx, step: StepId, state: State, status: string) {
       }
       return (
         <ActionForm action={saveTablesStepAction} submit="Create tables" pending="Creating">
-          <TextField name="count" label="How many tables do you have?" type="number" inputMode="numeric" min={1} max={200} defaultValue={10} hint="We create Table 1, Table 2 and so on, each with its own QR code." className="max-w-48" required />
-          <TextField name="seats" label="Seats at each table" type="number" inputMode="numeric" min={1} max={100} defaultValue={4} className="max-w-48" />
-          <TextField name="area" label="Area (optional)" placeholder="Indoor" hint="For example Indoor, Rooftop or Garden. You can add more areas later." className="max-w-sm" />
+          <p className="text-sm text-text-muted">Not every table seats the same? Add a row for each size, for example 5 tables with 4 seats and 6 tables with 6 seats.</p>
+          <TableGroupsEditor />
+          <p className="text-sm text-text-muted">Areas are for example Indoor, Rooftop or Garden. You can add more areas later.</p>
         </ActionForm>
       );
     }

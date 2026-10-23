@@ -1,5 +1,6 @@
 export { newQrToken, openQrToken, qrUrl, renderQrPng, renderQrSvg } from "./qr";
 export {
+  bulkCreateTableGroups,
   bulkCreateTables,
   bulkTablesSchema,
   countTablesWithLiveQr,
@@ -16,6 +17,7 @@ export {
   type ScannedTable,
   revokeQr,
   rotateQr,
+  tableGroupsSchema,
   tableInputSchema,
   updateTable,
   type AreaView,

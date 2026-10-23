@@ -2,13 +2,14 @@
 
 import { redirect } from "next/navigation";
 import { AppError } from "@/lib/errors";
-import { formBool, formNumber, formNumberOr, formStrings, formText } from "@/lib/http/form";
+import { formBool, formStrings, formText } from "@/lib/http/form";
 import { staffFormAction } from "@/modules/access";
 import { completeStep, saveProfile, stepDefinition, type StepId } from "@/modules/onboarding";
 import { getOutletSettings, listOutlets, saveHours, saveOrderingSettings, saveOutletDetails, saveTaxMode } from "@/modules/outlets";
 import { setHandle } from "@/modules/publicpage";
 import { createStation, listStations, slugKey } from "@/modules/stations";
-import { bulkCreateTables, countTablesWithLiveQr, createArea, listAreas } from "@/modules/tables";
+import { bulkCreateTableGroups, countTablesWithLiveQr, createArea, listAreas } from "@/modules/tables";
+import { readTableGroups, type TableGroupDraft } from "@/modules/tables/client";
 import { saveTaxDetails } from "@/modules/taxes";
 import { forTenant } from "@/modules/access";
 
@@ -107,21 +108,38 @@ export const saveKitchenStepAction = staffFormAction("setup.saveKitchen", async 
   await next(ctx, "kitchen");
 });
 
+/** The Tables step sends its rows as JSON. Anything that is not a list of rows reads as no rows, never as a crash. */
+function readDrafts(raw: string): TableGroupDraft[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw AppError.validation("The tables could not be read. Reload the page and try again.");
+  }
+  if (!Array.isArray(parsed)) throw AppError.validation("The tables could not be read. Reload the page and try again.");
+  const text = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
+  return parsed.map((r: Record<string, unknown> | null) => ({ count: text(r?.count), seats: text(r?.seats), area: text(r?.area) }));
+}
+
 export const saveTablesStepAction = staffFormAction("setup.saveTables", async (ctx, fd) => {
   const outlet = await firstOutlet(ctx);
   const existing = await forTenant(ctx, (tx) => countTablesWithLiveQr(tx));
   if (existing === 0) {
-    const count = formNumber(fd, "count", "the number of tables");
-    if (count < 1 || count > 200) {
-      throw AppError.validation("Enter a number from 1 to 200.", { count: ["Enter a number from 1 to 200."] });
+    const read = readTableGroups(readDrafts(formText(fd, "groups")));
+    if ("error" in read) throw AppError.validation(read.error, { groups: [read.error] });
+    const areaIds = new Map<string, string>();
+    const known = await listAreas(ctx, outlet.id);
+    const groups = [];
+    for (const g of read.groups) {
+      let areaId: string | null = null;
+      if (g.area) {
+        const key = g.area.toLowerCase();
+        areaId = areaIds.get(key) ?? known.find((a) => a.name.toLowerCase() === key)?.id ?? (await createArea(ctx, outlet.id, g.area)).id;
+        areaIds.set(key, areaId);
+      }
+      groups.push({ count: g.count, seats: g.seats, areaId });
     }
-    const areaName = formText(fd, "area").trim();
-    let areaId: string | null = null;
-    if (areaName) {
-      const known = (await listAreas(ctx, outlet.id)).find((a) => a.name.toLowerCase() === areaName.toLowerCase());
-      areaId = known ? known.id : (await createArea(ctx, outlet.id, areaName)).id;
-    }
-    await bulkCreateTables(ctx, outlet.id, { prefix: "Table ", from: 1, to: count, seats: formNumberOr(fd, "seats", 4), areaId });
+    await bulkCreateTableGroups(ctx, outlet.id, { prefix: "Table ", from: 1, groups });
   }
   await next(ctx, "tables");
 });

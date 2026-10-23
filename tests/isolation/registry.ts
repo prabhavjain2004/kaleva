@@ -138,6 +138,7 @@ import {
 } from "@/modules/publicpage";
 import { createStation, deleteStation, listStations, renameStation } from "@/modules/stations";
 import {
+  bulkCreateTableGroups,
   bulkCreateTables,
   createArea,
   createTable,
@@ -522,6 +523,9 @@ export const REGISTRY: Record<string, Entry> = {
   },
   "tables.bulkCreateTables": {
     negative: async (f) => refused(bulkCreateTables(f.bCtx, f.A.branchId, { from: 1, to: 3 })),
+  },
+  "tables.bulkCreateTableGroups": {
+    negative: async (f) => refused(bulkCreateTableGroups(f.bCtx, f.A.branchId, { groups: [{ count: 2, seats: 4 }, { count: 1, seats: 6 }] })),
   },
   "tables.updateTable": {
     negative: async (f) => refused(updateTable(f.bCtx, f.aTableId, { label: "hijack" })),
@@ -1063,7 +1067,7 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "setup.saveAbout": { coveredBy: "onboarding.saveProfile" },
   "setup.saveOutlet": { coveredBy: "outlets.saveOutletDetails" },
   "setup.saveKitchen": { coveredBy: "outlets.saveOrderingSettings" },
-  "setup.saveTables": { coveredBy: "tables.bulkCreateTables" },
+  "setup.saveTables": { coveredBy: "tables.bulkCreateTableGroups" },
   "setup.saveTaxes": { coveredBy: "taxes.saveTaxDetails" },
   "setup.saveTeam": { coveredBy: "onboarding.saveProfile" },
   "route:tables.qrDownload": { coveredBy: "tables.getTableQr" },

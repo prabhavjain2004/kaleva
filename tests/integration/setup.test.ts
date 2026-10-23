@@ -39,6 +39,7 @@ import {
   stationScreensVisible,
 } from "@/modules/stations";
 import {
+  bulkCreateTableGroups,
   bulkCreateTables,
   countTablesWithLiveQr,
   createArea,
@@ -446,6 +447,32 @@ describe("tables, areas and QR codes (Tech_2.4)", () => {
       "validation_failed",
     );
     expect(await forTenant(A.ownerCtx, (tx) => countTablesWithLiveQr(tx))).toBe(20);
+  });
+
+  it("creates tables of several sizes in one go, numbered straight through, all or nothing", async () => {
+    const outdoor = await createArea(A.ownerCtx, A.secondBranchId, "Rooftop");
+    const made = await bulkCreateTableGroups(A.ownerCtx, A.secondBranchId, {
+      groups: [
+        { count: 5, seats: 4 },
+        { count: 6, seats: 6, areaId: outdoor.id },
+      ],
+    });
+    expect(made).toEqual({ created: 11, seats: 56 });
+    const list = await listTables(A.ownerCtx, A.secondBranchId);
+    const byLabel = new Map(list.map((t) => [t.label, t]));
+    expect(byLabel.get("Table 1")?.seats).toBe(4);
+    expect(byLabel.get("Table 5")?.seats).toBe(4);
+    expect(byLabel.get("Table 6")?.seats).toBe(6);
+    expect(byLabel.get("Table 11")?.seats).toBe(6);
+    expect(byLabel.get("Table 6")?.areaName).toBe("Rooftop");
+    expect(byLabel.get("Table 1")?.areaName).toBeNull();
+    expect(list.every((t) => t.hasLiveQr)).toBe(true);
+    // Names that already exist make the whole batch fail, and nothing is added.
+    await expectApp(bulkCreateTableGroups(A.ownerCtx, A.secondBranchId, { groups: [{ count: 2, seats: 2 }] }), "conflict", /already exist/);
+    await expectApp(bulkCreateTableGroups(A.ownerCtx, A.secondBranchId, { from: 50, groups: [{ count: 150, seats: 2 }, { count: 60, seats: 2 }] }), "validation_failed");
+    await expectApp(bulkCreateTableGroups(A.ownerCtx, A.secondBranchId, { from: 50, groups: [{ count: 2, seats: 0 }] }), "validation_failed");
+    await expectApp(bulkCreateTableGroups(A.ownerCtx, A.secondBranchId, { from: 50, groups: [] }), "validation_failed");
+    expect(await listTables(A.ownerCtx, A.secondBranchId)).toHaveLength(11);
   });
 
   it("stores only a hash of the token and an encrypted copy", async () => {

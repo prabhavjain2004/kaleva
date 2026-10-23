@@ -10,6 +10,7 @@ import { assertBranchVisible } from "@/modules/tenancy";
 import { hashToken } from "@/lib/crypto";
 import { withScope } from "@/lib/db/scope";
 import { newQrToken, openQrToken, qrUrl, renderQrSvg } from "./qr";
+import { MAX_BULK_TABLES } from "./groups";
 import { areas, qrCredentials, tables } from "./schema";
 
 /**
@@ -31,7 +32,7 @@ export type TableView = {
 
 export type AreaView = { id: string; branchId: string; name: string; sortOrder: number };
 
-const MAX_BULK = 200;
+const MAX_BULK = MAX_BULK_TABLES;
 
 function isUniqueViolation(error: unknown): boolean {
   const e = error as { code?: string; cause?: { code?: string } };
@@ -185,6 +186,28 @@ export const bulkTablesSchema = z.object({
   areaId: z.uuid().nullable().optional(),
 });
 
+type TableSpec = { label: string; seats: number; areaId: string | null };
+
+/** Inserts the tables and one live QR credential each. Refuses the whole batch when any name is taken. Runs inside the caller's transaction. */
+async function insertTables(tx: Tx, ctx: TenantContext, branchId: string, specs: TableSpec[]): Promise<Array<{ id: string }>> {
+  for (const areaId of new Set(specs.map((s) => s.areaId))) await assertAreaInBranch(tx, areaId, branchId);
+  const existing = await tx.select({ label: tables.label }).from(tables).where(eq(tables.branchId, branchId));
+  const taken = new Set(existing.map((e) => e.label.toLowerCase()));
+  const clashes = specs.map((s) => s.label).filter((l) => taken.has(l.toLowerCase()));
+  if (clashes.length > 0) {
+    throw AppError.conflict(`These names already exist: ${clashes.slice(0, 5).join(", ")}${clashes.length > 5 ? " and more" : ""}. Choose a different range or name.`, { clashes });
+  }
+  let rows: Array<{ id: string }>;
+  try {
+    rows = await tx.insert(tables).values(specs.map((s) => ({ organizationId: ctx.orgId, branchId, areaId: s.areaId, label: s.label, seats: s.seats }))).returning({ id: tables.id });
+  } catch (e) {
+    if (isUniqueViolation(e)) throw AppError.conflict("Some of these table names were just added by someone else. Reload and choose a different range.");
+    throw e;
+  }
+  for (const r of rows) await addCredential(tx, ctx.orgId, branchId, r.id);
+  return rows;
+}
+
 /** "Tables 1 to 20": creates the rows and their QR credentials in one transaction, all or nothing (Tech_2.4.5). */
 export const bulkCreateTables = defineService("tables.bulkCreateTables", async (ctx: TenantContext, branchId: string, raw: unknown): Promise<{ created: number }> => {
   requireTables(ctx, branchId, "manage");
@@ -197,23 +220,50 @@ export const bulkCreateTables = defineService("tables.bulkCreateTables", async (
   const labels = Array.from({ length: count }, (_, i) => `${prefix}${from + i}`.trim());
   return forTenant(ctx, async (tx) => {
     await assertBranchVisible(tx, branchId);
-    await assertAreaInBranch(tx, areaId, branchId);
-    const existing = await tx.select({ label: tables.label }).from(tables).where(eq(tables.branchId, branchId));
-    const taken = new Set(existing.map((e) => e.label.toLowerCase()));
-    const clashes = labels.filter((l) => taken.has(l.toLowerCase()));
-    if (clashes.length > 0) {
-      throw AppError.conflict(`These names already exist: ${clashes.slice(0, 5).join(", ")}${clashes.length > 5 ? " and more" : ""}. Choose a different range or name.`, { clashes });
-    }
-    let rows: Array<{ id: string }>;
-    try {
-      rows = await tx.insert(tables).values(labels.map((label) => ({ organizationId: ctx.orgId, branchId, areaId: areaId ?? null, label, seats }))).returning({ id: tables.id });
-    } catch (e) {
-      if (isUniqueViolation(e)) throw AppError.conflict("Some of these table names were just added by someone else. Reload and choose a different range.");
-      throw e;
-    }
-    for (const r of rows) await addCredential(tx, ctx.orgId, branchId, r.id);
+    const rows = await insertTables(tx, ctx, branchId, labels.map((label) => ({ label, seats, areaId: areaId ?? null })));
     await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "table.created", entity: { type: "table", id: null }, after: { count, first: labels[0], last: labels[labels.length - 1], seats }, requestId: ctx.requestId ?? null });
     return { created: rows.length };
+  });
+});
+
+export const tableGroupsSchema = z.object({
+  prefix: z.string().max(20).default("Table "),
+  /** Numbering starts here and runs straight through every group. */
+  from: z.number().int().min(0).max(9999).default(1),
+  groups: z
+    .array(
+      z.object({
+        count: z.number().int("Enter how many tables, as a whole number.").min(1, "Enter how many tables.").max(MAX_BULK, `You can add up to ${MAX_BULK} tables at a time.`),
+        seats: z.number().int().min(1, "Seats must be at least 1.").max(100, "Seats can be at most 100."),
+        areaId: z.uuid().nullable().optional(),
+      }),
+    )
+    .min(1, "Enter how many tables you have.")
+    .max(20, "You can add up to 20 sizes at a time."),
+});
+
+/**
+ * "5 tables of 4 seats, then 6 tables of 6": several sizes in one go, numbered straight through (Table 1 to 5, then 6 to
+ * 11). One transaction for all of them, so a clash or a bad row creates nothing.
+ */
+export const bulkCreateTableGroups = defineService("tables.bulkCreateTableGroups", async (ctx: TenantContext, branchId: string, raw: unknown): Promise<{ created: number; seats: number }> => {
+  requireTables(ctx, branchId, "manage");
+  const parsed = tableGroupsSchema.safeParse(raw);
+  if (!parsed.success) failFrom(parsed.error);
+  const { prefix, from, groups } = parsed.data;
+  const total = groups.reduce((sum, g) => sum + g.count, 0);
+  if (total > MAX_BULK) fieldFail(`You can add up to ${MAX_BULK} tables at a time. You entered ${total}.`, "groups");
+  const specs: TableSpec[] = [];
+  let n = from;
+  for (const g of groups) {
+    for (let i = 0; i < g.count; i++) specs.push({ label: `${prefix}${n++}`.trim(), seats: g.seats, areaId: g.areaId ?? null });
+  }
+  return forTenant(ctx, async (tx) => {
+    await assertBranchVisible(tx, branchId);
+    const rows = await insertTables(tx, ctx, branchId, specs);
+    const seats = specs.reduce((sum, s) => sum + s.seats, 0);
+    await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "table.created", entity: { type: "table", id: null }, after: { count: total, first: specs[0]?.label, last: specs[specs.length - 1]?.label, groups: groups.map((g) => ({ count: g.count, seats: g.seats })) }, requestId: ctx.requestId ?? null });
+    return { created: rows.length, seats };
   });
 });
 
