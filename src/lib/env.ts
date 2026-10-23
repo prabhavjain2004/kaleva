@@ -39,6 +39,11 @@ const serverSchema = z
     // Optional third-party services. Absent means the local stand-in is used.
     RESEND_API_KEY: optionalString,
     EMAIL_FROM: optionalString,
+    /** SMTP (for example Gmail with an app password). Used when SMTP_USER and SMTP_PASS are both set. */
+    SMTP_HOST: optionalString,
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).optional().or(z.literal("").transform(() => undefined)),
+    SMTP_USER: optionalString,
+    SMTP_PASS: optionalString,
     /** Folder the local email stand-in writes to. Defaults to .dev-emails. */
     EMAIL_DIR: optionalString,
     UPSTASH_REDIS_REST_URL: optionalString,
@@ -79,6 +84,13 @@ const serverSchema = z
         path: ["KALEVA_APP_PASSWORD"],
         message:
           "Missing. Run `pnpm db:setup` to create the database roles and store their passwords in .env.local.",
+      });
+    }
+    if (Boolean(env.SMTP_USER) !== Boolean(env.SMTP_PASS)) {
+      ctx.addIssue({
+        code: "custom",
+        path: [env.SMTP_USER ? "SMTP_PASS" : "SMTP_USER"],
+        message: "Set both SMTP_USER and SMTP_PASS, or neither.",
       });
     }
     if (env.NODE_ENV === "production" && env.PHONE_VERIFIER === "dev") {
