@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { describeTotals, readTableGroups, summarizeGroups } from "./groups";
+import { compareTableLabels, describeTotals, readTableGroups, summarizeGroups } from "./groups";
 
 const row = (count: string, seats: string, area = "") => ({ count, seats, area });
+
+describe("compareTableLabels", () => {
+  it("orders by number, so Table 2 comes before Table 10", () => {
+    const labels = ["Table 10", "Table 2", "Table 1", "Table 15", "Table 3", "Table 11"];
+    expect([...labels].sort(compareTableLabels)).toEqual(["Table 1", "Table 2", "Table 3", "Table 10", "Table 11", "Table 15"]);
+  });
+
+  it("keeps names without numbers in a stable order", () => {
+    expect(["Patio", "Bar 2", "Bar 10", "Bar 1"].sort(compareTableLabels)).toEqual(["Bar 1", "Bar 2", "Bar 10", "Patio"]);
+    expect(compareTableLabels("A", "a")).not.toBe(0);
+  });
+});
 
 describe("summarizeGroups", () => {
   it("adds up tables and seats and numbers the rows straight through", () => {
