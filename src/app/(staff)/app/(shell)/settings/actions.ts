@@ -7,7 +7,7 @@ import { revalidateTags } from "@/lib/cache";
 import { handleTag, publicPageTag } from "@/lib/public-data";
 import { formBool, formJson, formNumber, formText } from "@/lib/http/form";
 import { staffFormAction } from "@/modules/access";
-import { addOutlet, saveHours, saveOrderingSettings, saveOutletDetails, saveTaxMode } from "@/modules/outlets";
+import { addOutlet, listOutlets, saveHours, saveOrderingSettings, saveOutletDetails, saveTaxMode } from "@/modules/outlets";
 import { saveProfile } from "@/modules/onboarding";
 import { savePublicPageSettings, setHandle, setOutletHandle } from "@/modules/publicpage";
 import { createStation, deleteStation, renameStation } from "@/modules/stations";
@@ -127,9 +127,22 @@ export const saveTaxDetailsAction = staffFormAction(
   async (ctx, fd) => {
     const registered = formText(fd, "gstRegistered") === "yes";
     await saveTaxDetails(ctx, { gstRegistered: registered, legalName: formText(fd, "legalName"), gstin: formText(fd, "gstin") });
+    const prices = formText(fd, "pricesIncludeTax");
+    if (!registered) {
+      // Nobody not registered has tax lines, so every outlet goes back to "tax is added at billing".
+      for (const outlet of await listOutlets(ctx)) await saveTaxMode(ctx, outlet.id, false);
+    } else if (prices) {
+      // Asked only when GST is being turned on, for the outlet being looked at. Other outlets keep their own choice.
+      await saveTaxMode(ctx, formText(fd, "branchId"), prices === "include");
+    }
     revalidatePath("/app/settings/billing");
     revalidatePath("/app/dashboard");
-    return { status: "ok", message: registered ? "GST details saved." : "Saved. You have told us you are not registered for GST." };
+    return {
+      status: "ok",
+      message: registered
+        ? "GST details saved. Choose a tax rate for your menu items on the Menu screen."
+        : "Saved. Your bills have no tax lines.",
+    };
   },
   { sensitive: true },
 );

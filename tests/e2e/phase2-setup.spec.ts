@@ -58,13 +58,21 @@ test("a new owner finishes setup and reaches a checklist that waits only for the
 
   // Step 4: tables are created with their QR codes.
   await expect(page.getByRole("heading", { level: 1, name: "Tables" })).toBeVisible();
-  await page.getByLabel("How many tables do you have?").fill("6");
+  await page.getByLabel("How many tables?").fill("4");
   await page.getByLabel("Area (optional)").fill("Indoor");
+  // Tables need not all seat the same: a second row, numbered straight on, with its own seats.
+  await page.getByRole("button", { name: "Add another size" }).click();
+  await page.getByLabel("How many more tables?").fill("2");
+  await page.getByLabel("Seats at each").last().fill("6");
+  await expect(page.getByText("6 tables, 28 seats")).toBeVisible();
+  await expect(page.getByText("Table 5 to Table 6")).toBeVisible();
   await noViolations(page, "setup tables");
   await page.getByRole("button", { name: "Create tables" }).click();
 
-  // Step 5: tax. A bad GSTIN is explained next to the field, then a good one is accepted.
+  // Step 5: tax. Not registered means no tax lines, so the prices question is not asked until the answer is Yes.
   await expect(page.getByRole("heading", { level: 1, name: "Taxes" })).toBeVisible();
+  await expect(page.getByText("Do your menu prices include tax?")).toHaveCount(0);
+  // A bad GSTIN is explained next to the field, then a good one is accepted.
   await page.getByText("Yes", { exact: true }).click();
   await page.getByLabel("Legal name on the registration").fill("Spice Route LLP");
   await page.getByLabel("GSTIN").fill("27AAPFU0939F1ZX");
@@ -116,9 +124,19 @@ test("settings, tables and QR codes work for the owner", async ({ page }) => {
   await expect(page.getByText(/Ordering settings saved/)).toBeVisible();
   await noViolations(page, "settings ordering");
 
-  // Billing and tax: the warning on change says prices do not change.
+  // Billing and tax: not registered, so no prices question. Turning GST on asks for the details and the prices question.
   await page.goto("/app/settings/billing");
-  await page.getByText("Menu prices include tax", { exact: true }).click();
+  await expect(page.getByText("Do your menu prices include tax?")).toHaveCount(0);
+  await expect(page.getByText("Menu prices and tax")).toHaveCount(0);
+  await page.getByText("Yes", { exact: true }).click();
+  await expect(page.getByText("Do your menu prices include tax?")).toBeVisible();
+  await page.getByLabel("Legal name on the registration").fill("Tandoor House LLP");
+  await page.getByLabel("GSTIN").fill("27aapfu0939f1zv");
+  await page.getByText("Yes, prices include tax").click();
+  await page.getByRole("button", { name: "Save GST details" }).click();
+  await expect(page.getByText(/GST details saved/)).toBeVisible();
+  // Now registered: the prices card for the outlet is there, and the warning on change says prices do not change.
+  await page.getByText("Menu prices exclude tax", { exact: true }).click();
   await expect(page.getByText(/Your menu prices will not change/)).toBeVisible();
   await page.getByRole("button", { name: "Save tax setting" }).click();
   await expect(page.getByText(/This affects new orders only/).first()).toBeVisible();

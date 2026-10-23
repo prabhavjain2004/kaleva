@@ -119,17 +119,24 @@ export function KitchenAnswers({
   );
 }
 
-/** The tax question: GST registration with the fields it needs, and whether menu prices include tax with a live example. */
+/**
+ * The tax questions: GST registration with the fields it needs, then, only for a registered restaurant, whether menu
+ * prices include tax with a live example. A restaurant that is not registered has no tax lines, so the second question
+ * is not asked. Settings reuses this to turn GST on later, and asks the prices question only at that moment
+ * (`askPrices`), because afterwards the Menu prices and tax card owns it.
+ */
 export function TaxAnswers({
   registered,
   legalName,
   gstin,
   includesTax,
+  askPrices = true,
 }: {
   registered: boolean | null;
   legalName: string | null;
   gstin: string | null;
   includesTax: boolean;
+  askPrices?: boolean;
 }) {
   const [yes, setYes] = useState(registered === true);
   const [mode, setMode] = useState(includesTax ? "include" : "exclude");
@@ -164,25 +171,29 @@ export function TaxAnswers({
           />
         </>
       ) : null}
-      <ChoiceCards
-        name="pricesIncludeTax"
-        legend="Do your menu prices include tax?"
-        defaultValue={includesTax ? "include" : "exclude"}
-        onValueChange={setMode}
-        options={[
-          {
-            value: "exclude",
-            label: "No, tax is added at billing",
-            description: "Most restaurants choose this.",
-          },
-          { value: "include", label: "Yes, prices include tax" },
-        ]}
-      />
-      <Alert tone="info" title="How a Rs 100 item looks">
-        {mode === "include"
-          ? "A Rs 100 item shows as Rs 100 including tax."
-          : "A Rs 100 item shows as Rs 100 and tax is added at billing."}
-      </Alert>
+      {yes && askPrices ? (
+        <>
+          <ChoiceCards
+            name="pricesIncludeTax"
+            legend="Do your menu prices include tax?"
+            defaultValue={mode}
+            onValueChange={setMode}
+            options={[
+              {
+                value: "exclude",
+                label: "No, tax is added at billing",
+                description: "Most restaurants choose this.",
+              },
+              { value: "include", label: "Yes, prices include tax" },
+            ]}
+          />
+          <Alert tone="info" title="How a Rs 100 item looks">
+            {mode === "include"
+              ? "A Rs 100 item shows as Rs 100 including tax."
+              : "A Rs 100 item shows as Rs 100 and tax is added at billing."}
+          </Alert>
+        </>
+      ) : null}
     </>
   );
 }

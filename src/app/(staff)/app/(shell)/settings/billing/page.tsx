@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Alert } from "@/components/ui/alert";
 import { ActionForm, SwitchField, TextField } from "@/components/shared/action-form";
-import { ChoiceCards } from "@/components/shared/choice-cards";
 import { EmptyState } from "@/components/shared/state-panels";
+import { TaxAnswers } from "@/components/staff/setup-steps";
 import { TaxModeForm } from "@/components/staff/tax-mode-form";
 import { canAdminOnly, requireTenantContext } from "@/modules/access";
 import { getOutletSettings } from "@/modules/outlets";
@@ -27,42 +28,49 @@ export default async function BillingSettingsPage() {
     <>
       <Card>
         <CardHeader>
-          <CardTitle>Menu prices and tax</CardTitle>
-          <CardDescription>This is read when a bill is worked out. Your menu prices never change when you switch it.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <TaxModeForm key={active.id} action={saveTaxModeAction} branchId={active.id} includesTax={outlet.settings.pricesIncludeTax} canEdit={canEdit} />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
           <CardTitle>GST registration</CardTitle>
           <CardDescription>
-            {details.decided ? "Shown on your bills." : "Tell us whether you are registered for GST. This is needed before you can take orders."}
+            {details.gstRegistered
+              ? "Shown on your bills. Change it here if your registration changes."
+              : details.decided
+                ? "You are not registered for GST, so your bills have no tax lines."
+                : "Tell us whether you are registered for GST. This is needed before you can take orders."}
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex flex-col gap-4">
+          {!details.gstRegistered && details.decided ? (
+            <Alert tone="info" title="Registered for GST now?">
+              Choose Yes below. We will ask for your legal name and GSTIN, and how your menu prices work. Then give your menu items a tax rate.
+            </Alert>
+          ) : null}
           {canEdit ? (
-            <ActionForm action={saveTaxDetailsAction} submit="Save GST details">
-              <ChoiceCards
-                name="gstRegistered"
-                legend="Are you registered for GST?"
-                columns={2}
-                defaultValue={details.gstRegistered === null ? "no" : details.gstRegistered ? "yes" : "no"}
-                options={[
-                  { value: "yes", label: "Yes", description: "Taxes are added to your bills." },
-                  { value: "no", label: "No", description: "No tax lines on your bills." },
-                ]}
+            <ActionForm action={saveTaxDetailsAction} submit="Save GST details" key={active.id}>
+              <input type="hidden" name="branchId" value={active.id} />
+              <TaxAnswers
+                registered={details.gstRegistered}
+                legalName={details.legalName}
+                gstin={details.gstin}
+                includesTax={outlet.settings.pricesIncludeTax}
+                askPrices={!details.gstRegistered}
               />
-              <TextField name="legalName" label="Legal name on the registration" defaultValue={details.legalName} autoComplete="organization" />
-              <TextField name="gstin" label="GSTIN" defaultValue={details.gstin} hint="15 characters, for example 27AAPFU0939F1ZV." autoCapitalize="characters" className="max-w-sm" />
             </ActionForm>
           ) : (
             <p className="text-sm text-text-muted">Only Admins can change this.</p>
           )}
         </CardContent>
       </Card>
+
+      {details.gstRegistered ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Menu prices and tax{active.name ? `: ${active.name}` : ""}</CardTitle>
+            <CardDescription>This is read when a bill is worked out. Your menu prices never change when you switch it.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <TaxModeForm key={active.id} action={saveTaxModeAction} branchId={active.id} includesTax={outlet.settings.pricesIncludeTax} canEdit={canEdit} />
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader>

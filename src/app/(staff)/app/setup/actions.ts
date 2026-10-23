@@ -148,7 +148,8 @@ export const saveTaxesStepAction = staffFormAction("setup.saveTaxes", async (ctx
   const outlet = await firstOutlet(ctx);
   const registered = formText(fd, "gstRegistered") === "yes";
   await saveTaxDetails(ctx, { gstRegistered: registered, legalName: formText(fd, "legalName"), gstin: formText(fd, "gstin") });
-  await saveTaxMode(ctx, outlet.id, formText(fd, "pricesIncludeTax") === "include");
+  // The prices question is only asked of a registered restaurant. Anyone else has no tax lines, so it is always "added at billing".
+  await saveTaxMode(ctx, outlet.id, registered && formText(fd, "pricesIncludeTax") === "include");
   await next(ctx, "taxes");
 });
 

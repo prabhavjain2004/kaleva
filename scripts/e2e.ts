@@ -34,6 +34,10 @@ const env: NodeJS.ProcessEnv = {
   NEXT_PUBLIC_APP_URL: `http://localhost:${port}`,
   E2E_PORT: port,
   EMAIL_DIR: emailDir,
+  // Journeys read their links from the folder above, and must never send real mail even if .env holds mail credentials.
+  SMTP_USER: "",
+  SMTP_PASS: "",
+  RESEND_API_KEY: "",
   E2E_EMAIL_DIR: emailDir,
   ENABLE_DEV_UI: "1",
   E2E_PLATFORM_PASSWORD: platformPassword,
