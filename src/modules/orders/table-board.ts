@@ -5,6 +5,7 @@ import { emitEvent } from "@/lib/outbox";
 import { can, forTenant, type TenantContext } from "@/modules/access";
 import { assertBranchVisible } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
+import { compareTableLabels } from "@/modules/tables";
 import { areas, tables } from "@/modules/tables/schema";
 import { orders, preparationTickets, serviceRequests, tableSessions } from "./schema";
 
@@ -41,8 +42,9 @@ export const getTableBoard = defineService(
       const branchTables = await tx
         .select()
         .from(tables)
-        .where(eq(tables.branchId, branchId))
-        .orderBy(tables.label);
+        .where(eq(tables.branchId, branchId));
+      // Sorted here, not in SQL, so "Table 2" comes before "Table 10".
+      branchTables.sort((a, b) => compareTableLabels(a.label, b.label));
 
       if (branchTables.length === 0) return [];
 

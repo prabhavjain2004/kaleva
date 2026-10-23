@@ -14,6 +14,14 @@ function whole(value: string): number | null {
   return /^\d+$/.test(v) ? Number(v) : null;
 }
 
+/**
+ * Orders table labels the way a person counts: "Table 2" before "Table 10". A plain text sort (which is what the database
+ * does) would put "Table 10" before "Table 2". Ties fall back to a plain comparison so the order is always stable.
+ */
+export function compareTableLabels(a: string, b: string): number {
+  return a.localeCompare(b, "en", { numeric: true, sensitivity: "base" }) || (a < b ? -1 : a > b ? 1 : 0);
+}
+
 export type GroupSummary = {
   tables: number;
   seats: number;

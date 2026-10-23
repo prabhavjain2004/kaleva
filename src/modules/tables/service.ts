@@ -10,7 +10,7 @@ import { assertBranchVisible } from "@/modules/tenancy";
 import { hashToken } from "@/lib/crypto";
 import { withScope } from "@/lib/db/scope";
 import { newQrToken, openQrToken, qrUrl, renderQrSvg } from "./qr";
-import { MAX_BULK_TABLES } from "./groups";
+import { compareTableLabels, MAX_BULK_TABLES } from "./groups";
 import { areas, qrCredentials, tables } from "./schema";
 
 /**
@@ -140,7 +140,11 @@ export const listTables = defineService("tables.listTables", async (ctx: TenantC
       .from(tables)
       .leftJoin(areas, eq(areas.id, tables.areaId))
       .where(eq(tables.branchId, branchId))
-      .orderBy(asc(areas.sortOrder), asc(tables.label));
+      .orderBy(asc(areas.sortOrder), asc(areas.name));
+    // The database sorts labels as text ("Table 10" before "Table 2"), so labels are ordered here. Areas keep the order above.
+    const areaRank = new Map<string | null, number>();
+    for (const { t } of rows) if (!areaRank.has(t.areaId)) areaRank.set(t.areaId, areaRank.size);
+    rows.sort((x, y) => (areaRank.get(x.t.areaId)! - areaRank.get(y.t.areaId)!) || compareTableLabels(x.t.label, y.t.label));
     return rows.map(({ t, areaName, live }) => ({ id: t.id, branchId: t.branchId, areaId: t.areaId, areaName, label: t.label, seats: t.seats, status: t.status as "enabled" | "disabled", hasLiveQr: live }));
   });
 });
@@ -335,6 +339,7 @@ export const listQrCards = defineService("tables.listQrCards", async (ctx: Tenan
       .orderBy(asc(tables.label));
     return q;
   });
+  rows.sort((x, y) => compareTableLabels(x.label, y.label));
   return Promise.all(
     rows.map(async (r) => {
       const url = qrUrl(openQrToken(r.enc));
