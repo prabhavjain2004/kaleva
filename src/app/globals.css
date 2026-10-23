@@ -321,6 +321,10 @@
 @utility animate-skeleton {
   animation: kaleva-pulse 1.6s ease-in-out infinite;
 }
+/* A loading screen appears after a short wait, so a fast page never flashes it. */
+@utility animate-loading-in {
+  animation: kaleva-fade-in var(--duration-base) var(--ease-out-soft) 200ms both;
+}
 
 /* Reduced motion: movement becomes a quick fade (UX_0.6.4, UX_0.6.9). */
 @media (prefers-reduced-motion: reduce) {
