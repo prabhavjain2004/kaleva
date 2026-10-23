@@ -8,6 +8,8 @@ import { MoneyText } from "@/components/shared/money-text";
 import { StatusChip, type StatusState } from "@/components/shared/status-chip";
 import { TicketSlip } from "@/components/shared/ticket-slip";
 import { formatInZone } from "@/lib/time";
+import { useT } from "@/components/public/locale-context";
+import type { MessageKey } from "@/lib/i18n";
 import { customerStatusWord, type OrderView, type SessionTracking } from "@/modules/orders/client";
 
 /** Internal status to the shared chip look. `settled` reads as served. */
@@ -24,6 +26,12 @@ const CHIP: Record<string, StatusState> = {
 
 export const orderNumberText = (n: number) => String(n).padStart(3, "0");
 
+/** The status word in the guest's language, falling back to the English word. */
+function statusLabel(t: (key: MessageKey) => string, status: string): string {
+  const known = status in CHIP;
+  return known ? t(`order.status.${status}` as MessageKey) : customerStatusWord(status);
+}
+
 /** A single order as a ticket slip (UX_4.8.2): number, time, status in words, the dishes, the total. */
 export function OrderSlip({
   order,
@@ -34,6 +42,7 @@ export function OrderSlip({
   timezone: string;
   tableLabel?: string;
 }) {
+  const t = useT();
   const time = formatInZone(new Date(order.placedAt), timezone, {
     hour: "numeric",
     minute: "2-digit",
@@ -49,7 +58,7 @@ export function OrderSlip({
         trailing={
           <StatusChip
             state={CHIP[order.status] ?? "confirmed"}
-            label={customerStatusWord(order.status)}
+            label={statusLabel(t, order.status)}
           />
         }
       />

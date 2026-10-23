@@ -27,6 +27,8 @@ export const RESERVED_HANDLES: ReadonlySet<string> = new Set([
   "reset-password",
   "choose-restaurant",
   "accept",
+  "unsubscribe",
+  "pay",
   "sitemap.xml",
   "robots.txt",
   // Product and account words

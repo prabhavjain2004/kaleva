@@ -1,3 +1,4 @@
+import { assertNewSessionAllowed } from "@/modules/subscriptions";
 import { and, eq, ne, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
@@ -47,6 +48,9 @@ export async function getOrCreateOpenSession(
           { details: { reason: "restaurant_suspended" } },
         );
       }
+      // Past the plan's hard order limit, no new table starts a session (Tech_8.5.2).
+      // A session that is already open is never stopped.
+      await assertNewSessionAllowed(tx, at.organizationId);
       return {
         id: created.id,
         status: created.status as SessionStatus,

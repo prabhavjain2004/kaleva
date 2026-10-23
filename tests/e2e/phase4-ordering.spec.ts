@@ -89,6 +89,7 @@ test("a visitor reads the menu, a table orders from two phones, and the server k
 
   // The QR code a guest would scan, decoded from the real image.
   await page.goto("/app/tables");
+  await page.getByRole("tab", { name: /QR & Table Setup/ }).click();
   await page.getByRole("button", { name: "QR code" }).first().click();
   const imgSrc = await page.getByRole("img", { name: "QR code for Table 7" }).getAttribute("src");
   const tableId = /\/qr\/([0-9a-f-]{36})/.exec(imgSrc ?? "")?.[1] as string;

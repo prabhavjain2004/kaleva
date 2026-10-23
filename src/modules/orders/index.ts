@@ -1,6 +1,14 @@
 import "./waiting-counter";
 
-export { PARTICIPANT_COOKIE, PARTICIPANT_TTL_SECONDS, participantTokenFor } from "./participants";
+export {
+  PARTICIPANT_COOKIE,
+  PARTICIPANT_TTL_SECONDS,
+  decryptPhone,
+  encryptPhone,
+  participantTokenFor,
+  phoneLookupHash,
+} from "./participants";
+export { maskPhoneNumber, normalizeIndianPhone } from "./phone";
 export {
   CUSTOMER_PHONE_VERIFICATION_SETTING,
   DEV_VERIFICATION_CODE,

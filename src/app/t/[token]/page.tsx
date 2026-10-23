@@ -1,12 +1,17 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { InvalidCode } from "@/components/public/invalid-code";
 import { TableApp } from "@/components/public/table-app";
+import { LanguageSwitcher } from "@/components/public/language-switcher";
+import { LocaleProvider } from "@/components/public/locale-context";
+import { notoDevanagari } from "@/lib/fonts";
+import { LOCALE_COOKIE, parseLocale } from "@/lib/i18n";
 import { clientIp } from "@/lib/http/request";
 import { themeFor } from "@/lib/public-theme";
 import { enforceRateLimit, RULES } from "@/lib/ratelimit";
 import { loadTableMenu } from "@/modules/publicsite";
 import { resolveQrToken } from "@/modules/tables";
+import { setLocaleAction } from "./actions";
 
 /** Table entries are private links: never indexed and never sent on in a referrer (Tech_4.1.5). */
 export const metadata: Metadata = {
@@ -35,19 +40,29 @@ export default async function TablePage({
     return <InvalidCode />;
   }
   const scanned = await resolveQrToken(token);
-  const menu = scanned ? await loadTableMenu(scanned) : null;
+  const locale = parseLocale((await cookies()).get(LOCALE_COOKIE)?.value);
+  const menu = scanned ? await loadTableMenu(scanned, new Date(), locale) : null;
   if (!scanned || !menu) return <InvalidCode />;
   return (
-    <div style={themeFor(menu.brand.page)} className="bg-bg">
-      <TableApp
-        token={token}
-        testMode={sp.test === "1"}
-        table={menu.table}
-        brand={{ name: menu.brand.name, handle: menu.brand.handle }}
-        outlet={{ name: menu.outlet.name, timezone: menu.outlet.timezone }}
-        menu={menu.menu}
-        ordering={menu.ordering}
-      />
+    <div
+      style={themeFor(menu.brand.page)}
+      className={`bg-bg ${notoDevanagari.variable}`}
+      lang={locale}
+    >
+      <LocaleProvider locale={locale}>
+        <div className="mx-auto flex max-w-2xl justify-end px-4 pt-2">
+          <LanguageSwitcher locale={locale} action={setLocaleAction} />
+        </div>
+        <TableApp
+          token={token}
+          testMode={sp.test === "1"}
+          table={menu.table}
+          brand={{ name: menu.brand.name, handle: menu.brand.handle }}
+          outlet={{ name: menu.outlet.name, timezone: menu.outlet.timezone }}
+          menu={menu.menu}
+          ordering={menu.ordering}
+        />
+      </LocaleProvider>
     </div>
   );
 }

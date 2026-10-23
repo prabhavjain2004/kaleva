@@ -829,10 +829,12 @@ export const closeDay = defineService(
         aggregateId: closeRecord!.id,
         payload: {
           businessDate: input.businessDate,
+          netSalesPaise: live.netSalesPaise,
           totalBilledPaise: live.totalBilledPaise,
           expectedCashPaise: live.expectedCashPaise,
           countedCashPaise: input.countedCashPaise,
           variancePaise,
+          openSessionsCount: live.openSessionsCount,
         },
       });
 

@@ -4,7 +4,7 @@ import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { emitEvent } from "@/lib/outbox";
 import { can, forTenant, type TenantContext } from "@/modules/access";
-import { assertBranchVisible } from "@/modules/tenancy";
+import { assertBranchVisible, currentBusinessDate } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
 import { orders, tableSessions } from "@/modules/orders/schema";
 import { nextInvoiceNumber } from "./invoice";
@@ -66,222 +66,238 @@ export const recordPayment = defineService(
       });
     }
 
-    return forTenant(ctx, async (tx: Tx) => {
-      // 1. Lock bill row
-      const [bill] = await tx
-        .select()
-        .from(bills)
-        .where(eq(bills.id, billId))
-        .for("update");
+    return forTenant(ctx, (tx: Tx) =>
+      recordPaymentTx(tx, { type: "staff", userId: ctx.userId }, billId, input),
+    );
+  },
+);
 
-      if (!bill) throw AppError.notFound("Bill not found.");
-      await assertBranchVisible(tx, bill.branchId);
+/** Who is recording a payment: a person at the desk, or the system confirming an online payment. */
+export type PaymentActor = { type: "staff"; userId: string } | { type: "system" };
 
-      if (bill.status === "void") {
-        throw AppError.rule("Cannot record payment for a voided bill.");
-      }
+/**
+ * Records a payment inside the caller's transaction (Tech_6.4.1, Tech_6.4.2, Tech_6.5.1). Locks the
+ * bill, ignores a repeat of the same idempotency key, refuses overpayment, closes the table when the
+ * bill is paid in full and assigns the gapless invoice number. The permission check is the caller's:
+ * a person goes through `recordPayment`, a verified gateway webhook through `recordOnlinePayment`.
+ */
+export async function recordPaymentTx(
+  tx: Tx,
+  actor: PaymentActor,
+  billId: string,
+  input: RecordPaymentInput,
+): Promise<PaymentResult> {
+  const actorId = actor.type === "staff" ? actor.userId : null;
+  {
+    // 1. Lock bill row
+    const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).for("update");
 
-      // Check idempotency: if already processed with this key for this org
-      const [existingPayment] = await tx
-        .select()
-        .from(payments)
+    if (!bill) throw AppError.notFound("Bill not found.");
+    await assertBranchVisible(tx, bill.branchId);
+
+    if (bill.status === "void") {
+      throw AppError.rule("Cannot record payment for a voided bill.");
+    }
+
+    // Check idempotency: if already processed with this key for this org
+    const [existingPayment] = await tx
+      .select()
+      .from(payments)
+      .where(
+        and(
+          eq(payments.organizationId, bill.organizationId),
+          eq(payments.idempotencyKey, input.idempotencyKey),
+        ),
+      )
+      .limit(1);
+
+    if (existingPayment) {
+      return {
+        paymentId: existingPayment.id,
+        billId: bill.id,
+        amountPaise: existingPayment.amountPaise,
+        changePaise: existingPayment.changePaise ?? 0,
+        duePaise: bill.duePaise,
+        billStatus: bill.status,
+        invoiceNumber: bill.invoiceNumber,
+        sessionClosed: bill.status === "paid",
+      };
+    }
+
+    if (bill.status === "paid" || bill.duePaise === 0) {
+      throw AppError.rule("This bill is already fully paid.");
+    }
+
+    // Check overpayment (Tech_6.4.2)
+    if (input.amountPaise > bill.duePaise) {
+      throw AppError.rule(
+        `Payment amount (₹${(input.amountPaise / 100).toFixed(2)}) cannot exceed the amount due (₹${(bill.duePaise / 100).toFixed(2)}).`,
+      );
+    }
+
+    const now = new Date();
+    const businessDate = input.businessDate ?? (await currentBusinessDate(tx, bill.branchId, now));
+
+    // Cash change calculation
+    let changePaise = 0;
+    if (input.method === "cash" && input.tenderedPaise) {
+      changePaise = Math.max(0, input.tenderedPaise - input.amountPaise);
+    }
+
+    // First payment freezes the bill (Tech_6.2.2)
+    const frozenAt = bill.frozenAt ?? now;
+
+    // 2. Insert payment
+    const [payment] = await tx
+      .insert(payments)
+      .values({
+        organizationId: bill.organizationId,
+        branchId: bill.branchId,
+        billId: bill.id,
+        method: input.method,
+        amountPaise: input.amountPaise,
+        tenderedPaise: input.tenderedPaise ?? null,
+        changePaise: changePaise > 0 ? changePaise : null,
+        reference: input.reference?.trim() || null,
+        status: "completed",
+        idempotencyKey: input.idempotencyKey.trim(),
+        recordedById: actorId ?? bill.organizationId,
+        businessDate,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning();
+
+    // 3. Update bill totals
+    const newPaidPaise = bill.paidPaise + input.amountPaise;
+    const newDuePaise = Math.max(0, bill.totalPaise - newPaidPaise + bill.refundedPaise);
+
+    const newStatus = newDuePaise === 0 ? "paid" : "partially_paid";
+    let invoiceNumber = bill.invoiceNumber;
+    let invoiceDate = bill.invoiceDate;
+    let sessionClosed = false;
+
+    // 4. If fully paid: assign gapless invoice sequence and close session (Tech_6.5.1, Tech_6.6.2)
+    if (newDuePaise === 0) {
+      // Check if any order is still pending_confirmation (UX_6.2.3, Tech_6.5.1)
+      const pendingOrders = await tx
+        .select({ id: orders.id })
+        .from(orders)
         .where(
           and(
-            eq(payments.organizationId, bill.organizationId),
-            eq(payments.idempotencyKey, input.idempotencyKey),
+            eq(orders.tableSessionId, bill.tableSessionId),
+            eq(orders.status, "pending_confirmation"),
           ),
-        )
-        .limit(1);
+        );
 
-      if (existingPayment) {
-        return {
-          paymentId: existingPayment.id,
-          billId: bill.id,
-          amountPaise: existingPayment.amountPaise,
-          changePaise: existingPayment.changePaise ?? 0,
-          duePaise: bill.duePaise,
-          billStatus: bill.status,
-          invoiceNumber: bill.invoiceNumber,
-          sessionClosed: bill.status === "paid",
-        };
-      }
-
-      if (bill.status === "paid" || bill.duePaise === 0) {
-        throw AppError.rule("This bill is already fully paid.");
-      }
-
-      // Check overpayment (Tech_6.4.2)
-      if (input.amountPaise > bill.duePaise) {
+      if (pendingOrders.length > 0) {
         throw AppError.rule(
-          `Payment amount (₹${(input.amountPaise / 100).toFixed(2)}) cannot exceed the amount due (₹${(bill.duePaise / 100).toFixed(2)}).`,
+          `${pendingOrders.length} order is still waiting for confirmation. Confirm or decline it before closing this table.`,
         );
       }
 
-      const now = new Date();
-      const businessDate =
-        input.businessDate ?? now.toISOString().split("T")[0]!;
-
-      // Cash change calculation
-      let changePaise = 0;
-      if (input.method === "cash" && input.tenderedPaise) {
-        changePaise = Math.max(0, input.tenderedPaise - input.amountPaise);
+      // Assign gapless invoice number if not already assigned
+      if (!invoiceNumber) {
+        const inv = await nextInvoiceNumber(tx, bill.branchId, bill.organizationId, now);
+        invoiceNumber = inv.invoiceNumber;
+        invoiceDate = inv.invoiceDate;
       }
 
-      // First payment freezes the bill (Tech_6.2.2)
-      const frozenAt = bill.frozenAt ?? now;
-
-      // 2. Insert payment
-      const [payment] = await tx
-        .insert(payments)
-        .values({
-          organizationId: bill.organizationId,
-          branchId: bill.branchId,
-          billId: bill.id,
-          method: input.method,
-          amountPaise: input.amountPaise,
-          tenderedPaise: input.tenderedPaise ?? null,
-          changePaise: changePaise > 0 ? changePaise : null,
-          reference: input.reference?.trim() || null,
-          status: "completed",
-          idempotencyKey: input.idempotencyKey.trim(),
-          recordedById: ctx.userId ?? bill.organizationId,
-          businessDate,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .returning();
-
-      // 3. Update bill totals
-      const newPaidPaise = bill.paidPaise + input.amountPaise;
-      const newDuePaise = Math.max(0, bill.totalPaise - newPaidPaise + bill.refundedPaise);
-
-      const newStatus = newDuePaise === 0 ? "paid" : "partially_paid";
-      let invoiceNumber = bill.invoiceNumber;
-      let invoiceDate = bill.invoiceDate;
-      let sessionClosed = false;
-
-      // 4. If fully paid: assign gapless invoice sequence and close session (Tech_6.5.1, Tech_6.6.2)
-      if (newDuePaise === 0) {
-        // Check if any order is still pending_confirmation (UX_6.2.3, Tech_6.5.1)
-        const pendingOrders = await tx
-          .select({ id: orders.id })
-          .from(orders)
-          .where(
-            and(
-              eq(orders.tableSessionId, bill.tableSessionId),
-              eq(orders.status, "pending_confirmation"),
-            ),
-          );
-
-        if (pendingOrders.length > 0) {
-          throw AppError.rule(
-            `${pendingOrders.length} order is still waiting for confirmation. Confirm or decline it before closing this table.`,
-          );
-        }
-
-        // Assign gapless invoice number if not already assigned
-        if (!invoiceNumber) {
-          const inv = await nextInvoiceNumber(tx, bill.branchId, bill.organizationId, now);
-          invoiceNumber = inv.invoiceNumber;
-          invoiceDate = inv.invoiceDate;
-        }
-
-        // Close table session with close_reason = 'paid'
-        await tx
-          .update(tableSessions)
-          .set({
-            status: "closed",
-            closeReason: "paid",
-            closedAt: now,
-            closedBy: ctx.userId ?? null,
-            updatedAt: now,
-          })
-          .where(eq(tableSessions.id, bill.tableSessionId));
-
-        sessionClosed = true;
-
-        // Transition remaining active orders on this session to 'settled'
-        await tx
-          .update(orders)
-          .set({
-            status: "settled",
-            statusChangedAt: now,
-            updatedAt: now,
-          })
-          .where(
-            and(
-              eq(orders.tableSessionId, bill.tableSessionId),
-              inArray(orders.status, ["confirmed", "in_preparation", "ready", "served"]),
-            ),
-          );
-
-        await emitEvent(tx, {
-          organizationId: bill.organizationId,
-          branchId: bill.branchId,
-          type: "bill.paid",
-          aggregateType: "bill",
-          aggregateId: bill.id,
-          payload: {
-            billId: bill.id,
-            sessionId: bill.tableSessionId,
-            invoiceNumber,
-            totalPaise: bill.totalPaise,
-          },
-        });
-
-        await emitEvent(tx, {
-          organizationId: bill.organizationId,
-          branchId: bill.branchId,
-          type: "session.closed",
-          aggregateType: "session",
-          aggregateId: bill.tableSessionId,
-          payload: {
-            sessionId: bill.tableSessionId,
-            reason: "paid",
-          },
-        });
-      }
-
+      // Close table session with close_reason = 'paid'
       await tx
-        .update(bills)
+        .update(tableSessions)
         .set({
-          paidPaise: newPaidPaise,
-          duePaise: newDuePaise,
-          status: newStatus,
-          frozenAt,
-          paidAt: newStatus === "paid" ? now : null,
-          invoiceNumber,
-          invoiceDate,
+          status: "closed",
+          closeReason: "paid",
+          closedAt: now,
+          closedBy: actorId,
           updatedAt: now,
         })
-        .where(eq(bills.id, bill.id));
+        .where(eq(tableSessions.id, bill.tableSessionId));
 
-      await audit(tx, {
+      sessionClosed = true;
+
+      // Transition remaining active orders on this session to 'settled'
+      await tx
+        .update(orders)
+        .set({
+          status: "settled",
+          statusChangedAt: now,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(orders.tableSessionId, bill.tableSessionId),
+            inArray(orders.status, ["confirmed", "in_preparation", "ready", "served"]),
+          ),
+        );
+
+      await emitEvent(tx, {
         organizationId: bill.organizationId,
         branchId: bill.branchId,
-        actor: { type: "staff", id: ctx.userId },
-        action: "payment.recorded",
-        entity: { type: "payment", id: payment!.id },
-        after: {
+        type: "bill.paid",
+        aggregateType: "bill",
+        aggregateId: bill.id,
+        payload: {
           billId: bill.id,
-          method: input.method,
-          amountPaise: input.amountPaise,
-          changePaise,
-          duePaise: newDuePaise,
+          sessionId: bill.tableSessionId,
           invoiceNumber,
+          totalPaise: bill.totalPaise,
         },
       });
 
-      return {
-        paymentId: payment!.id,
+      await emitEvent(tx, {
+        organizationId: bill.organizationId,
+        branchId: bill.branchId,
+        type: "session.closed",
+        aggregateType: "session",
+        aggregateId: bill.tableSessionId,
+        payload: {
+          sessionId: bill.tableSessionId,
+          reason: "paid",
+        },
+      });
+    }
+
+    await tx
+      .update(bills)
+      .set({
+        paidPaise: newPaidPaise,
+        duePaise: newDuePaise,
+        status: newStatus,
+        frozenAt,
+        paidAt: newStatus === "paid" ? now : null,
+        invoiceNumber,
+        invoiceDate,
+        updatedAt: now,
+      })
+      .where(eq(bills.id, bill.id));
+
+    await audit(tx, {
+      organizationId: bill.organizationId,
+      branchId: bill.branchId,
+      actor: actorId ? { type: "staff", id: actorId } : { type: "system" },
+      action: "payment.recorded",
+      entity: { type: "payment", id: payment!.id },
+      after: {
         billId: bill.id,
+        method: input.method,
         amountPaise: input.amountPaise,
         changePaise,
         duePaise: newDuePaise,
-        billStatus: newStatus,
         invoiceNumber,
-        sessionClosed,
-      };
+      },
     });
-  },
-);
+
+    return {
+      paymentId: payment!.id,
+      billId: bill.id,
+      amountPaise: input.amountPaise,
+      changePaise,
+      duePaise: newDuePaise,
+      billStatus: newStatus,
+      invoiceNumber,
+      sessionClosed,
+    };
+  }
+}

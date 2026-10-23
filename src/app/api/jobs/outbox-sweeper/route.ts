@@ -3,6 +3,7 @@ import { serverEnv } from "@/lib/env";
 import { registerOperation } from "@/lib/http/pipeline";
 import { logger } from "@/lib/observability/logger";
 import { dispatchPendingOutboxEvents } from "@/lib/outbox/dispatcher";
+import { registerAllOutboxConsumers } from "@/modules/jobs";
 
 /**
  * Sweeps unprocessed outbox events and pushes them to realtime channels (Tech_5.5.2).
@@ -20,6 +21,7 @@ function authorised(request: Request): boolean {
 
 export async function GET(request: Request): Promise<Response> {
   if (!authorised(request)) return new Response("Unauthorized", { status: 401 });
+  registerAllOutboxConsumers();
   const dispatched = await dispatchPendingOutboxEvents(100);
   logger.info("outbox sweeper finished", { dispatched });
   return Response.json({ dispatched }, { headers: { "Cache-Control": "no-store" } });

@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "@/components/public/locale-context";
 import * as React from "react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import Link from "next/link";
@@ -72,6 +73,7 @@ export function TableApp({
   ordering: { open: boolean; reason: "closed" | "off" | null };
 }) {
   const router = useRouter();
+  const t = useT();
   const [entries, dispatch] = useReducer(cartReducer, [] as CartEntry[]);
   const hydrated = useRef(false);
   const [view, setView] = useState<View>("menu");
@@ -94,14 +96,14 @@ export function TableApp({
   const entered = useRef<Promise<boolean> | null>(null);
 
   const handleCallWaiter = async () => {
-    setCallWaiterStatus("Calling...");
+    setCallWaiterStatus(t("status.callingWaiter"));
     try {
       const res = await fetch("/api/session/call-waiter", { method: "POST" });
       if (res.ok) {
-        setCallWaiterStatus("Waiter called");
+        setCallWaiterStatus(t("status.waiterCalled"));
         setTimeout(() => setCallWaiterStatus(null), 4000);
       } else {
-        setCallWaiterStatus("Could not call");
+        setCallWaiterStatus(t("status.couldNot"));
         setTimeout(() => setCallWaiterStatus(null), 3000);
       }
     } catch {
@@ -115,7 +117,7 @@ export function TableApp({
     try {
       const res = await fetch("/api/session/request-bill", { method: "POST" });
       if (res.ok) {
-        setRequestBillStatus("Bill requested");
+        setRequestBillStatus(t("status.billRequested"));
         await refreshTracking();
       } else {
         setRequestBillStatus("Could not request");
@@ -333,12 +335,12 @@ export function TableApp({
   /* ---------- Screens ---------- */
 
   const status = !ordering.open
-    ? "Ordering is closed right now. You can still look at the menu."
+    ? t("banner.closed")
     : paused
-      ? "The bill has been requested. Ordering is paused. Ask your server if you want to add something."
+      ? t("banner.paused")
       : people >= 2
-        ? `${table.label} · ${people} people ordering`
-        : "You can order from here";
+        ? t("banner.people", { table: table.label, count: people })
+        : t("banner.canOrder");
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col bg-bg">
@@ -366,15 +368,15 @@ export function TableApp({
         <>
           <div
             role="tablist"
-            aria-label="Menu or your orders"
+            aria-label={t("menu.tab.label")}
             className="grid grid-cols-2 border-b border-border bg-surface"
           >
             {(
               [
-                ["menu", "Menu"],
+                ["menu", t("menu.tab.menu")],
                 [
                   "orders",
-                  `Your orders${tracking && tracking.orders.length > 0 ? ` (${tracking.orders.length})` : ""}`,
+                  `${t("menu.tab.orders")}${tracking && tracking.orders.length > 0 ? ` (${tracking.orders.length})` : ""}`,
                 ],
               ] as const
             ).map(([value, label]) => (
@@ -423,7 +425,7 @@ export function TableApp({
                     disabled={Boolean(callWaiterStatus)}
                   >
                     <Bell className="size-4" aria-hidden="true" />
-                    {callWaiterStatus ?? "Call waiter"}
+                    {callWaiterStatus ?? t("action.callWaiter")}
                   </Button>
                   <Button
                     type="button"
@@ -432,7 +434,7 @@ export function TableApp({
                     disabled={paused || Boolean(requestBillStatus)}
                   >
                     <Receipt className="size-4" aria-hidden="true" />
-                    {paused ? "Bill requested" : (requestBillStatus ?? "Request bill")}
+                    {paused ? t("status.billRequested") : (requestBillStatus ?? t("action.requestBill"))}
                   </Button>
                 </div>
               }
@@ -462,7 +464,7 @@ export function TableApp({
               {count} {count === 1 ? "item" : "items"} ·{" "}
               {formatInr(estimate.totals.subtotalPaise, { trimZeroDecimals: true })}
             </span>
-            <span>View order</span>
+            <span>{t("action.viewOrder")}</span>
           </button>
         </div>
       ) : null}
@@ -485,7 +487,7 @@ export function TableApp({
         >
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1 pr-10">
-              <SheetTitle className="text-2xl font-semibold">Your order</SheetTitle>
+              <SheetTitle className="text-2xl font-semibold">{t("cart.title")}</SheetTitle>
               <SheetDescription className="text-text-muted">
                 Check it, then send it to the restaurant.
               </SheetDescription>
@@ -560,20 +562,20 @@ export function TableApp({
             {entries.length > 0 ? (
               <div className="flex flex-col gap-2 border-t border-border pt-3">
                 <dl className="flex flex-col gap-1">
-                  <Row label="Subtotal" paise={estimate.totals.subtotalPaise} />
+                  <Row label={t("cart.subtotal")} paise={estimate.totals.subtotalPaise} />
                   {estimate.totals.serviceChargePaise > 0 ? (
-                    <Row label="Service charge" paise={estimate.totals.serviceChargePaise} />
+                    <Row label={t("cart.serviceCharge")} paise={estimate.totals.serviceChargePaise} />
                   ) : null}
                   {!menu.pricesIncludeTax && estimate.totals.taxPaise > 0 ? (
-                    <Row label="Taxes" paise={estimate.totals.taxPaise} />
+                    <Row label={t("cart.taxes")} paise={estimate.totals.taxPaise} />
                   ) : null}
                   {estimate.totals.roundOffPaise !== 0 ? (
-                    <Row label="Round off" paise={estimate.totals.roundOffPaise} />
+                    <Row label={t("cart.roundOff")} paise={estimate.totals.roundOffPaise} />
                   ) : null}
-                  <Row label="Total" paise={estimate.totals.totalPaise} strong />
+                  <Row label={t("cart.total")} paise={estimate.totals.totalPaise} strong />
                 </dl>
                 <p className="text-sm text-text-muted">
-                  {menu.pricesIncludeTax ? "Taxes included." : "Taxes added at billing."} The
+                  {menu.pricesIncludeTax ? t("cart.taxesIncluded") : t("cart.taxesAdded")} The
                   restaurant confirms the final price.
                 </p>
               </div>
@@ -589,7 +591,7 @@ export function TableApp({
               onClick={() => void place()}
               className="bg-restaurant-accent text-restaurant-on-accent hover:opacity-90"
             >
-              {submitting ? (stillTrying ? "Still trying…" : "Placing your order…") : "Place order"}
+              {submitting ? (stillTrying ? t("cart.stillTrying") : t("cart.placing")) : t("cart.placeOrder")}
             </Button>
           </div>
         </SheetContent>

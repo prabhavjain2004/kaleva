@@ -2,6 +2,7 @@ export {
   addOutlet,
   addOutletSchema,
   getOutletSettings,
+  getOrderConfirmationMode,
   listOutlets,
   orderingSettingsSchema,
   outletDetailsSchema,

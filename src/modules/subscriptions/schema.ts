@@ -12,7 +12,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { id, organizationId, paise, timestamps } from "../../lib/db/columns";
-import { kalevaPlatform, tenantPolicies } from "../../lib/db/rls";
+import { kalevaPlatform, systemPolicies, tenantPolicies } from "../../lib/db/rls";
 import { organizations } from "../tenancy/schema";
 
 /**
@@ -83,16 +83,25 @@ export const subscriptions = pgTable(
     trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
     cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
     providerSubscriptionId: text("provider_subscription_id"),
+    /** When `status` last changed. Dunning measures how long a restaurant has been in a state from here. */
+    statusChangedAt: timestamp("status_changed_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The status the restaurant was last emailed about, so each step is announced once. */
+    noticeSentFor: text("notice_sent_for"),
+    /** Who suspended the restaurant: `billing` (unpaid) lifts when payment arrives; `platform` does not. */
+    suspendedBy: text("suspended_by"),
     ...timestamps(),
   },
   (t) => [
     uniqueIndex("subscriptions_org_uq").on(t.organizationId),
+    check("subscriptions_suspended_by_chk", sql`${t.suspendedBy} is null or ${t.suspendedBy} in ('billing', 'platform')`),
     check(
       "subscriptions_status_chk",
       sql`${t.status} in ('trial', 'active', 'past_due', 'grace', 'suspended', 'cancelled', 'expired')`,
     ),
     check("subscriptions_cycle_chk", sql`${t.billingCycle} in ('monthly', 'annual')`),
     ...tenantPolicies("subscriptions"),
+    // Dunning and notices sweep every restaurant under forSystem.
+    ...systemPolicies("subscriptions"),
     pgPolicy("subscriptions_platform", {
       for: "all",
       to: kalevaPlatform,
@@ -185,6 +194,8 @@ export const usageRecords = pgTable(
     uniqueIndex("usage_records_org_metric_period_uq").on(t.organizationId, t.metric, t.period),
     check("usage_records_metric_chk", sql`${t.metric} in ('outlets', 'staff', 'monthly_orders')`),
     ...tenantPolicies("usage_records"),
+    // The outbox consumer counts orders under forSystem.
+    ...systemPolicies("usage_records"),
     pgPolicy("usage_records_platform", {
       for: "all",
       to: kalevaPlatform,
@@ -206,9 +217,17 @@ export const subscriptionInvoices = pgTable(
       onDelete: "set null",
     }),
     invoiceNumber: text("invoice_number").notNull(),
+    /** Total charged, tax included. */
     amountPaise: paise("amount_paise").notNull(),
+    subtotalPaise: paise("subtotal_paise").notNull().default(0),
+    taxPaise: paise("tax_paise").notNull().default(0),
+    taxRateBp: integer("tax_rate_bp").notNull().default(0),
+    /** What the invoice is for, for example "Growth plan, monthly". */
+    description: text("description").notNull().default("Kaleva subscription"),
     currency: text("currency").notNull().default("INR"),
     status: text("status").notNull().default("paid"),
+    /** The provider's id for the charge, so a repeated webhook cannot issue a second invoice. */
+    providerPaymentId: text("provider_payment_id"),
     periodStart: timestamp("period_start", { withTimezone: true }).notNull(),
     periodEnd: timestamp("period_end", { withTimezone: true }).notNull(),
     paidAt: timestamp("paid_at", { withTimezone: true }),
@@ -216,11 +235,15 @@ export const subscriptionInvoices = pgTable(
   },
   (t) => [
     uniqueIndex("subscription_invoices_num_uq").on(t.invoiceNumber),
+    uniqueIndex("subscription_invoices_provider_payment_uq")
+      .on(t.organizationId, t.providerPaymentId)
+      .where(sql`${t.providerPaymentId} is not null`),
     check(
       "subscription_invoices_status_chk",
       sql`${t.status} in ('draft', 'open', 'paid', 'uncollectible', 'void')`,
     ),
     ...tenantPolicies("subscription_invoices"),
+    ...systemPolicies("subscription_invoices"),
     pgPolicy("subscription_invoices_platform", {
       for: "all",
       to: kalevaPlatform,
@@ -250,6 +273,8 @@ export const webhookEvents = pgTable(
   (t) => [
     uniqueIndex("webhook_events_provider_event_uq").on(t.provider, t.eventId),
     check("webhook_events_status_chk", sql`${t.status} in ('pending', 'processed', 'failed')`),
+    // Provider payloads belong to no single tenant, so only system work may read or write them.
+    ...systemPolicies("webhook_events"),
   ],
 );
 
@@ -273,7 +298,31 @@ export const tenantDeletions = pgTable(
     index("tenant_deletions_org_idx").on(t.organizationId),
     check("tenant_deletions_status_chk", sql`${t.status} in ('pending', 'cancelled', 'executed')`),
     ...tenantPolicies("tenant_deletions"),
+    // The deletion job finds requests that are due across every restaurant.
+    ...systemPolicies("tenant_deletions"),
     pgPolicy("tenant_deletions_platform", {
+      for: "all",
+      to: kalevaPlatform,
+      using: sql`true`,
+      withCheck: sql`true`,
+    }),
+  ],
+);
+
+/**
+ * Invoice numbers for Kaleva's own subscription invoices (Tech_8.3.4): gapless per financial year,
+ * taken under a row lock. Not owned by a restaurant, so only jobs and the platform role touch it.
+ */
+export const serviceInvoiceSequences = pgTable(
+  "service_invoice_sequences",
+  {
+    financialYear: text("financial_year").primaryKey(),
+    lastSequence: integer("last_sequence").notNull().default(0),
+    ...timestamps(),
+  },
+  () => [
+    ...systemPolicies("service_invoice_sequences"),
+    pgPolicy("service_invoice_sequences_platform", {
       for: "all",
       to: kalevaPlatform,
       using: sql`true`,

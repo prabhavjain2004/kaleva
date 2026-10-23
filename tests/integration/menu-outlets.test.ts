@@ -69,8 +69,8 @@ beforeAll(async () => {
   harness.db();
   A = await makeTenant("outlets-a");
   cashier = await A.cashierCtx();
-  await addTaxRate(A.ownerCtx, { name: "GST 5%", ratePercent: 5 });
-  await addTaxRate(A.ownerCtx, { name: "GST 18%", ratePercent: 18 });
+  await addTaxRate(A.ownerCtx, { name: "GST 5%", ratePercent: 5, validFrom: "2020-01-01" });
+  await addTaxRate(A.ownerCtx, { name: "GST 18%", ratePercent: 18, validFrom: "2020-01-01" });
   await addTaxRate(A.ownerCtx, { name: "Future rate", ratePercent: 12, validFrom: "2999-01-01" });
 
   categoryId = (await createCategory(A.ownerCtx, { name: "Starters" })).id;

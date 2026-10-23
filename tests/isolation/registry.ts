@@ -1,5 +1,92 @@
 import { expect } from "vitest";
 import {
+  adjustStock,
+  createIngredient,
+  getBackOfficeSettings,
+  getRecipe,
+  getStockValuation,
+  listIngredients,
+  listMovements,
+  receiveStock,
+  saveBackOfficeSettings,
+  saveRecipe,
+  transferStock,
+  updateIngredient,
+  wasteStock,
+} from "@/modules/inventory";
+import {
+  cancelPurchaseOrder,
+  createPurchaseOrder,
+  createSupplier,
+  getPurchaseOrder,
+  listPurchaseOrders,
+  listSupplierInvoices,
+  listSuppliers,
+  markSupplierInvoicePaid,
+  receivePurchaseOrder,
+  recordSupplierInvoice,
+  sendPurchaseOrder,
+  updateSupplier,
+} from "@/modules/purchasing";
+import {
+  createExpense,
+  createExpenseCategory,
+  decideExpense,
+  getExpenseSummary,
+  listExpenseCategories,
+  listExpenses,
+  markExpensePaid,
+} from "@/modules/expenses";
+import {
+  adjustLoyaltyPoints,
+  applyCouponToBill,
+  createCoupon,
+  createCustomer,
+  getCustomer,
+  getFeedbackSummary,
+  getLoyaltyRules,
+  getRetentionSummary,
+  linkBillToCustomer,
+  listCoupons,
+  listCustomers,
+  listMarketingAudience,
+  redeemLoyaltyPoints,
+  revealCustomerPhone,
+  saveLoyaltyRules,
+  setCouponActive,
+  setCustomerConsent,
+  submitFeedback,
+  updateCustomer,
+} from "@/modules/crm";
+import {
+  authenticateApiKey,
+  createApiKey,
+  createWebhookEndpoint,
+  getSalesFeed,
+  listApiKeys,
+  listWebhookEndpoints,
+  revokeApiKey,
+  sendTestWebhook,
+  setWebhookEndpointActive,
+} from "@/modules/integrations";
+import {
+  getPrintJob,
+  listPrintJobs,
+  listPrinters,
+  markPrintJob,
+  printReceipt,
+  printTestPage,
+  savePrinter,
+} from "@/modules/printing";
+import { listTranslatable, saveCategoryTranslation, saveItemTranslation } from "@/modules/translations";
+import {
+  createPayLink,
+  getOnlinePaymentSetup,
+  getPayPage,
+  listOnlineAttempts,
+  startOnlinePayment,
+} from "@/modules/billing";
+import {
   acceptInvitation,
   acceptInvitationWithNewAccount,
   assignPermissionSet,
@@ -28,6 +115,7 @@ import {
 import {
   addOutlet,
   getOutletSettings,
+  getOrderConfirmationMode,
   listOutlets,
   saveHours,
   saveOrderingSettings,
@@ -167,11 +255,16 @@ import {
   evaluateFeatureFlag,
   exportTenantData,
   getFeatureFlags,
+  getMyInvoice,
   getTenantSubscription,
   getUsageMeters,
+  listMyInvoices,
   requestTenantDeletion,
   requireEntitlement,
 } from "@/modules/subscriptions";
+import { enqueueExport, getExportDownload, listExports } from "@/modules/exports";
+import { signValue } from "@/lib/signed";
+import { serverEnv } from "@/lib/env";
 import { resolveQrToken } from "@/modules/tables";
 import { AppError } from "@/lib/errors";
 import sharp from "sharp";
@@ -219,6 +312,23 @@ export type Fixture = {
   aBillId: string;
   aBillLineId: string;
   aPaymentId: string;
+  /** Phase 7 to 9 completions: rows that belong to tenant A. */
+  aInvoiceId: string;
+  aExportId: string;
+  /** Phase 9: rows that belong to tenant A. */
+  aIngredientId: string;
+  aSupplierId: string;
+  aPoId: string;
+  aSupplierInvoiceId: string;
+  aExpenseCategoryId: string;
+  aExpenseId: string;
+  aCustomerId: string;
+  aCouponId: string;
+  aPrinterId: string;
+  aPrintJobId: string;
+  aApiKeyId: string;
+  aApiKeySecret: string;
+  aWebhookId: string;
 };
 
 async function refused(
@@ -489,6 +599,9 @@ export const REGISTRY: Record<string, Entry> = {
       const list = await listOutlets(f.bCtx);
       expect(list.some((o) => o.id === f.A.branchId || o.id === f.A.secondBranchId)).toBe(false);
     },
+  },
+  "outlets.getOrderConfirmationMode": {
+    negative: async (f) => refused(getOrderConfirmationMode(f.bCtx, f.A.branchId)),
   },
   "outlets.getOutletSettings": {
     negative: async (f) => refused(getOutletSettings(f.bCtx, f.A.branchId)),
@@ -1327,11 +1440,425 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   },
   "subscriptions.exportTenantData": {
     negative: async (f) => {
-      const data = await exportTenantData(f.bCtx);
-      expect(data.organization.id).toBe(f.B.orgId);
-      expect(data.organization.id).not.toBe(f.A.orgId);
+      // The job it queues belongs to the caller's restaurant only.
+      const { exportId } = await exportTenantData(f.bCtx);
+      const mineB = await listExports(f.bCtx);
+      expect(mineB.some((e) => e.id === exportId)).toBe(true);
+      const mineA = await listExports(f.A.ownerCtx);
+      expect(mineA.some((e) => e.id === exportId)).toBe(false);
     },
   },
+
+  // Completions: email jobs, exports, billing webhooks, dunning, deletion, online payments
+  "mail.unsubscribeByToken": {
+    exempt:
+      "Public. The signed token names one restaurant and one address; a token cannot be made for another restaurant.",
+  },
+  "mail.processEmailJobs": {
+    exempt: "Background job under the system scope, called only by the cron route with the CRON_SECRET.",
+  },
+  "mail.unsubscribe": { coveredBy: "mail.unsubscribeByToken" },
+  "exports.enqueueExport": {
+    negative: async (f) => {
+      const { exportId } = await enqueueExport(f.bCtx, { kind: "tenant_data", what: "Isolation export" });
+      expect((await listExports(f.A.ownerCtx)).some((e) => e.id === exportId)).toBe(false);
+    },
+  },
+  "exports.listExports": {
+    negative: async (f) => {
+      const mine = await listExports(f.bCtx);
+      expect(mine.some((e) => e.id === f.aExportId)).toBe(false);
+    },
+  },
+  "exports.getExportDownload": {
+    negative: async (f) => {
+      // A valid token for restaurant A, presented by restaurant B, is the same as a bad link.
+      const token = signValue(
+        { e: f.aExportId, o: f.A.orgId },
+        serverEnv().DATA_ENCRYPTION_KEY as string,
+        "export-download",
+        60_000,
+      );
+      await refused(getExportDownload(f.bCtx, token));
+    },
+  },
+  "exports.runExportJobs": {
+    exempt: "Background job under the system scope, called only by the cron route with the CRON_SECRET.",
+  },
+  "subscriptions.listMyInvoices": {
+    negative: async (f) => {
+      const mine = await listMyInvoices(f.bCtx);
+      expect(mine.some((i) => i.id === f.aInvoiceId)).toBe(false);
+    },
+  },
+  "subscriptions.getMyInvoice": {
+    negative: async (f) => {
+      await refused(getMyInvoice(f.bCtx, f.aInvoiceId));
+    },
+  },
+  "subscriptions.handleBillingWebhook": {
+    exempt:
+      "Public webhook. Refused unless the body is signed with the shared secret; the signed event names the restaurant it changes.",
+  },
+  "subscriptions.runDunning": {
+    exempt: "Background job under the system scope, called only by the cron route with the CRON_SECRET.",
+  },
+  "subscriptions.executeDueDeletions": {
+    exempt: "Background job under the system scope, called only by the cron route with the CRON_SECRET.",
+  },
+  "billing.createPayLink": {
+    negative: async (f) => {
+      await refused(createPayLink(f.bCtx, f.aBillId));
+    },
+  },
+  "billing.listOnlineAttempts": {
+    negative: async (f) => {
+      expect(await listOnlineAttempts(f.bCtx, f.aBillId)).toEqual([]);
+    },
+  },
+  "billing.getOnlinePaymentSetup": {
+    negative: async (f) => {
+      const setup = await getOnlinePaymentSetup(f.bCtx, f.aBillId);
+      expect(setup.attempts).toEqual([]);
+    },
+  },
+  "billing.getPayPage": {
+    negative: async () => {
+      // A link nobody signed shows nothing.
+      expect(await getPayPage("not-a-real-token")).toBeNull();
+    },
+  },
+  "billing.startOnlinePayment": {
+    negative: async () => {
+      await refused(startOnlinePayment("not-a-real-token"));
+    },
+  },
+  "billing.handlePaymentWebhook": {
+    exempt:
+      "Public webhook. Refused unless the body is signed with the shared secret; only a verified event records a payment.",
+  },
+  "billing.simulateGatewayPayment": {
+    exempt: "Sandbox only (ENABLE_DEV_UI). Sends the same signed webhook a gateway would; refused in production.",
+  },
+  "billing.createPayLinkAction": { coveredBy: "billing.createPayLink" },
+  "pay.start": { coveredBy: "billing.startOnlinePayment" },
+  "pay.sandbox": { coveredBy: "billing.simulateGatewayPayment" },
+  "route:jobs.email": { exempt: "Cron route. Needs the CRON_SECRET bearer token and takes no input." },
+  "route:jobs.daily": { exempt: "Cron route. Needs the CRON_SECRET bearer token and takes no input." },
+  "route:jobs.exports": { exempt: "Cron route. Needs the CRON_SECRET bearer token and takes no input." },
+  "route:webhooks.billing": { coveredBy: "subscriptions.handleBillingWebhook" },
+  "route:webhooks.payments": { coveredBy: "billing.handlePaymentWebhook" },
+  "route:exports.download": { coveredBy: "exports.getExportDownload" },
+
+  // Phase 9 back office (every one acts as tenant B against tenant A's rows)
+  "inventory.listIngredients": { negative: async (f) => refused(listIngredients(f.bCtx, f.A.branchId)) },
+  "inventory.listMovements": { negative: async (f) => refused(listMovements(f.bCtx, f.A.branchId)) },
+  "inventory.getStockValuation": { negative: async (f) => refused(getStockValuation(f.bCtx, f.A.branchId)) },
+  "inventory.createIngredient": {
+    negative: async (f) => refused(createIngredient(f.bCtx, f.A.branchId, { name: "Intruder flour", unit: "kg" })),
+  },
+  "inventory.updateIngredient": {
+    negative: async (f) => refused(updateIngredient(f.bCtx, f.B.branchId, f.aIngredientId, { name: "Hijacked" })),
+  },
+  "inventory.receiveStock": {
+    negative: async (f) =>
+      refused(receiveStock(f.bCtx, f.B.branchId, { ingredientId: f.aIngredientId, quantity: 1, unitCostPaise: 100 })),
+  },
+  "inventory.adjustStock": {
+    negative: async (f) =>
+      refused(adjustStock(f.bCtx, f.B.branchId, { ingredientId: f.aIngredientId, countedQuantity: 1, reason: "intruder" })),
+  },
+  "inventory.wasteStock": {
+    negative: async (f) =>
+      refused(wasteStock(f.bCtx, f.B.branchId, { ingredientId: f.aIngredientId, quantity: 1, reason: "intruder" })),
+  },
+  "inventory.transferStock": {
+    negative: async (f) =>
+      refused(
+        transferStock(f.bCtx, { fromBranchId: f.A.branchId, toBranchId: f.B.branchId, ingredientId: f.aIngredientId, quantity: 1 }),
+      ),
+  },
+  "inventory.getRecipe": {
+    negative: async (f) => {
+      expect(await getRecipe(f.bCtx, f.aItemId)).toEqual([]);
+    },
+  },
+  "inventory.saveRecipe": { negative: async (f) => refused(saveRecipe(f.bCtx, f.aItemId, [])) },
+  "inventory.getBackOfficeSettings": {
+    negative: async (f) => {
+      // B reads its own settings, never A's.
+      await saveBackOfficeSettings(f.A.ownerCtx, { allowNegativeStock: true, purchaseApprovalAbovePaise: 999, expenseApprovalAbovePaise: null });
+      const mine = await getBackOfficeSettings(f.bCtx);
+      expect(mine.allowNegativeStock).toBe(false);
+      expect(mine.purchaseApprovalAbovePaise).toBeNull();
+      await saveBackOfficeSettings(f.A.ownerCtx, { allowNegativeStock: false, purchaseApprovalAbovePaise: null, expenseApprovalAbovePaise: null });
+    },
+  },
+  "inventory.saveBackOfficeSettings": {
+    negative: async (f) => {
+      await saveBackOfficeSettings(f.bCtx, { allowNegativeStock: true, purchaseApprovalAbovePaise: 12345, expenseApprovalAbovePaise: null });
+      const a = await getBackOfficeSettings(f.A.ownerCtx);
+      expect(a.purchaseApprovalAbovePaise).not.toBe(12345);
+      await saveBackOfficeSettings(f.bCtx, { allowNegativeStock: false, purchaseApprovalAbovePaise: null, expenseApprovalAbovePaise: null });
+    },
+  },
+  "purchasing.listSuppliers": {
+    negative: async (f) => {
+      expect((await listSuppliers(f.bCtx)).some((s) => s.id === f.aSupplierId)).toBe(false);
+    },
+  },
+  "purchasing.createSupplier": {
+    negative: async (f) => {
+      // The same name in another restaurant is its own supplier, and A's list does not change.
+      const before = (await listSuppliers(f.A.ownerCtx)).length;
+      await createSupplier(f.bCtx, { name: "Iso supplier" });
+      expect((await listSuppliers(f.A.ownerCtx)).length).toBe(before);
+    },
+  },
+  "purchasing.updateSupplier": { negative: async (f) => refused(updateSupplier(f.bCtx, f.aSupplierId, { name: "Hijacked" })) },
+  "purchasing.createPurchaseOrder": {
+    negative: async (f) =>
+      refused(
+        createPurchaseOrder(f.bCtx, f.B.branchId, {
+          supplierId: f.aSupplierId,
+          lines: [{ ingredientId: f.aIngredientId, quantity: 1, unitCostPaise: 100 }],
+        }),
+      ),
+  },
+  "purchasing.listPurchaseOrders": { negative: async (f) => refused(listPurchaseOrders(f.bCtx, f.A.branchId)) },
+  "purchasing.getPurchaseOrder": { negative: async (f) => refused(getPurchaseOrder(f.bCtx, f.aPoId)) },
+  "purchasing.sendPurchaseOrder": { negative: async (f) => refused(sendPurchaseOrder(f.bCtx, f.aPoId)) },
+  "purchasing.cancelPurchaseOrder": { negative: async (f) => refused(cancelPurchaseOrder(f.bCtx, f.aPoId, "intruder")) },
+  "purchasing.receivePurchaseOrder": { negative: async (f) => refused(receivePurchaseOrder(f.bCtx, f.aPoId, [])) },
+  "purchasing.recordSupplierInvoice": {
+    negative: async (f) =>
+      refused(
+        recordSupplierInvoice(f.bCtx, f.B.branchId, {
+          supplierId: f.aSupplierId,
+          invoiceNumber: "X1",
+          invoiceDate: "2026-10-22",
+          amountPaise: 100,
+        }),
+      ),
+  },
+  "purchasing.listSupplierInvoices": { negative: async (f) => refused(listSupplierInvoices(f.bCtx, f.A.branchId)) },
+  "purchasing.markSupplierInvoicePaid": { negative: async (f) => refused(markSupplierInvoicePaid(f.bCtx, f.aSupplierInvoiceId)) },
+  "expenses.listExpenseCategories": {
+    negative: async (f) => {
+      expect((await listExpenseCategories(f.bCtx)).some((c) => c.id === f.aExpenseCategoryId)).toBe(false);
+    },
+  },
+  "expenses.createExpenseCategory": {
+    negative: async (f) => {
+      const before = (await listExpenseCategories(f.A.ownerCtx)).length;
+      await createExpenseCategory(f.bCtx, { name: "Iso rent" });
+      expect((await listExpenseCategories(f.A.ownerCtx)).length).toBe(before);
+    },
+  },
+  "expenses.createExpense": {
+    negative: async (f) =>
+      refused(
+        createExpense(f.bCtx, f.A.branchId, {
+          categoryId: f.aExpenseCategoryId,
+          amountPaise: 100,
+          expenseDate: "2026-10-22",
+          paymentStatus: "paid",
+        }),
+      ),
+  },
+  "expenses.listExpenses": { negative: async (f) => refused(listExpenses(f.bCtx, f.A.branchId)) },
+  "expenses.markExpensePaid": { negative: async (f) => refused(markExpensePaid(f.bCtx, f.aExpenseId)) },
+  "expenses.decideExpense": { negative: async (f) => refused(decideExpense(f.bCtx, f.aExpenseId, { approve: true })) },
+  "expenses.getExpenseSummary": {
+    negative: async (f) => refused(getExpenseSummary(f.bCtx, f.A.branchId, { from: "2026-10-01", to: "2026-10-31" })),
+  },
+  "crm.createCustomer": {
+    negative: async (f) => {
+      // The same number is a different guest in another restaurant.
+      const before = (await listCustomers(f.A.ownerCtx)).length;
+      await createCustomer(f.bCtx, { name: "Iso Guest", phone: "9876500001" });
+      expect((await listCustomers(f.A.ownerCtx)).length).toBe(before);
+    },
+  },
+  "crm.listCustomers": {
+    negative: async (f) => {
+      expect((await listCustomers(f.bCtx)).some((c) => c.id === f.aCustomerId)).toBe(false);
+    },
+  },
+  "crm.getCustomer": { negative: async (f) => refused(getCustomer(f.bCtx, f.aCustomerId)) },
+  "crm.revealCustomerPhone": { negative: async (f) => refused(revealCustomerPhone(f.bCtx, f.aCustomerId)) },
+  "crm.updateCustomer": { negative: async (f) => refused(updateCustomer(f.bCtx, f.aCustomerId, { name: "Hijacked" })) },
+  "crm.setCustomerConsent": { negative: async (f) => refused(setCustomerConsent(f.bCtx, f.aCustomerId, "marketing_sms", true)) },
+  "crm.listMarketingAudience": {
+    negative: async (f) => {
+      expect((await listMarketingAudience(f.bCtx)).some((c) => c.id === f.aCustomerId)).toBe(false);
+    },
+  },
+  "crm.getRetentionSummary": {
+    negative: async (f) => {
+      // Tenant B counts only its own guests, whatever other checks have added to either side.
+      const mine = await getRetentionSummary(f.bCtx);
+      expect(mine.guests).toBe((await listCustomers(f.bCtx)).length);
+    },
+  },
+  "crm.getLoyaltyRules": {
+    negative: async (f) => {
+      await saveLoyaltyRules(f.A.ownerCtx, { enabled: true, pointsPerBlock: 7, blockPaise: 10000, pointValuePaise: 100, minRedeemPoints: 10 });
+      expect((await getLoyaltyRules(f.bCtx)).pointsPerBlock).not.toBe(7);
+      await saveLoyaltyRules(f.A.ownerCtx, { enabled: false, pointsPerBlock: 1, blockPaise: 10000, pointValuePaise: 100, minRedeemPoints: 10 });
+    },
+  },
+  "crm.saveLoyaltyRules": {
+    negative: async (f) => {
+      await saveLoyaltyRules(f.bCtx, { enabled: true, pointsPerBlock: 9, blockPaise: 10000, pointValuePaise: 100, minRedeemPoints: 10 });
+      expect((await getLoyaltyRules(f.A.ownerCtx)).pointsPerBlock).not.toBe(9);
+    },
+  },
+  "crm.linkBillToCustomer": { negative: async (f) => refused(linkBillToCustomer(f.bCtx, f.aCustomerId, f.aBillId)) },
+  "crm.adjustLoyaltyPoints": { negative: async (f) => refused(adjustLoyaltyPoints(f.bCtx, f.aCustomerId, 5, "intruder")) },
+  "crm.redeemLoyaltyPoints": {
+    negative: async (f) => {
+      // Rules are on for B (set above), so the refusal comes from A's bill being invisible, not from the switch.
+      await saveLoyaltyRules(f.bCtx, { enabled: true, pointsPerBlock: 1, blockPaise: 10000, pointValuePaise: 100, minRedeemPoints: 1 });
+      await refused(redeemLoyaltyPoints(f.bCtx, f.aCustomerId, f.aBillId, 5));
+    },
+  },
+  "crm.createCoupon": {
+    negative: async (f) => {
+      const before = (await listCoupons(f.A.ownerCtx)).length;
+      await createCoupon(f.bCtx, { code: "ISOCOUP", type: "percent", value: 1000 });
+      expect((await listCoupons(f.A.ownerCtx)).length).toBe(before);
+    },
+  },
+  "crm.listCoupons": {
+    negative: async (f) => {
+      expect((await listCoupons(f.bCtx)).some((c) => c.id === f.aCouponId)).toBe(false);
+    },
+  },
+  "crm.setCouponActive": { negative: async (f) => refused(setCouponActive(f.bCtx, f.aCouponId, false)) },
+  "crm.applyCouponToBill": { negative: async (f) => refused(applyCouponToBill(f.bCtx, f.aBillId, "ISOCOUP")) },
+  "crm.getFeedbackSummary": { negative: async (f) => refused(getFeedbackSummary(f.bCtx, f.A.branchId)) },
+  "crm.submitFeedback": { negative: async () => refused(submitFeedback("not-a-real-token", 5)) },
+  "integrations.listApiKeys": {
+    negative: async (f) => {
+      expect((await listApiKeys(f.bCtx)).some((k) => k.id === f.aApiKeyId)).toBe(false);
+    },
+  },
+  "integrations.createApiKey": {
+    negative: async (f) => {
+      const before = (await listApiKeys(f.A.ownerCtx)).length;
+      await createApiKey(f.bCtx, { name: "B key", scopes: ["read:sales"] });
+      expect((await listApiKeys(f.A.ownerCtx)).length).toBe(before);
+    },
+  },
+  "integrations.revokeApiKey": { negative: async (f) => refused(revokeApiKey(f.bCtx, f.aApiKeyId)) },
+  "integrations.authenticateApiKey": {
+    negative: async (f) => {
+      // A key with one character changed, and no key at all, are the same answer.
+      const tampered = f.aApiKeySecret.slice(0, -1) + (f.aApiKeySecret.endsWith("A") ? "B" : "A");
+      expect(await authenticateApiKey(`Bearer ${tampered}`)).toBeNull();
+      expect(await authenticateApiKey(null)).toBeNull();
+      const good = await authenticateApiKey(`Bearer ${f.aApiKeySecret}`);
+      expect(good?.organizationId).toBe(f.A.orgId);
+      expect(good?.organizationId).not.toBe(f.B.orgId);
+    },
+  },
+  "integrations.getSalesFeed": {
+    negative: async (f) => {
+      // A key can only read what its own scope allows, and only its own restaurant.
+      const printKey = await createApiKey(f.bCtx, { name: "B printer", scopes: ["print:bridge"], branchId: f.B.branchId });
+      const auth = await authenticateApiKey(`Bearer ${printKey.secret}`);
+      await refused(getSalesFeed(auth!, "2026-10-22"));
+      const sales = await authenticateApiKey(`Bearer ${f.aApiKeySecret}`);
+      const rows = await getSalesFeed(sales!, new Date().toISOString().slice(0, 10));
+      expect(rows.every((r) => r.billId !== "")).toBe(true);
+    },
+  },
+  "integrations.processWebhookDeliveries": {
+    exempt: "Background job under the system scope, called only by the cron route with the CRON_SECRET.",
+  },
+  "integrations.listWebhookEndpoints": {
+    negative: async (f) => {
+      expect((await listWebhookEndpoints(f.bCtx)).some((e) => e.id === f.aWebhookId)).toBe(false);
+    },
+  },
+  "integrations.createWebhookEndpoint": {
+    negative: async (f) => {
+      const before = (await listWebhookEndpoints(f.A.ownerCtx)).length;
+      await createWebhookEndpoint(f.bCtx, { url: "https://example.org/hook", events: ["bill.paid"] });
+      expect((await listWebhookEndpoints(f.A.ownerCtx)).length).toBe(before);
+    },
+  },
+  "integrations.setWebhookEndpointActive": { negative: async (f) => refused(setWebhookEndpointActive(f.bCtx, f.aWebhookId, false)) },
+  "integrations.sendTestWebhook": { negative: async (f) => refused(sendTestWebhook(f.bCtx, f.aWebhookId)) },
+  "printing.listPrinters": { negative: async (f) => refused(listPrinters(f.bCtx, f.A.branchId)) },
+  "printing.savePrinter": {
+    negative: async (f) => {
+      await refused(savePrinter(f.bCtx, f.A.branchId, { name: "Intruder", kind: "browser", paperWidthMm: 80, autoPrintTickets: false, active: true }));
+      await refused(
+        savePrinter(f.bCtx, f.B.branchId, { id: f.aPrinterId, name: "Hijacked", kind: "browser", paperWidthMm: 80, autoPrintTickets: false, active: true }),
+      );
+    },
+  },
+  "printing.listPrintJobs": { negative: async (f) => refused(listPrintJobs(f.bCtx, f.A.branchId)) },
+  "printing.printTestPage": { negative: async (f) => refused(printTestPage(f.bCtx, f.B.branchId, f.aPrinterId)) },
+  "printing.printReceipt": { negative: async (f) => refused(printReceipt(f.bCtx, f.aBillId)) },
+  "printing.getPrintJob": { negative: async (f) => refused(getPrintJob(f.bCtx, f.aPrintJobId)) },
+  "printing.markPrintJob": { negative: async (f) => refused(markPrintJob(f.bCtx, f.aPrintJobId, { ok: true })) },
+  "translations.listTranslatable": {
+    negative: async (f) => {
+      expect((await listTranslatable(f.bCtx)).some((r) => r.id === f.aItemId || r.id === f.aCategoryId)).toBe(false);
+    },
+  },
+  "translations.saveItemTranslation": { negative: async (f) => refused(saveItemTranslation(f.bCtx, f.aItemId, { name: "हैक" })) },
+  "translations.saveCategoryTranslation": { negative: async (f) => refused(saveCategoryTranslation(f.bCtx, f.aCategoryId, { name: "हैक" })) },
+  "guest.setLocale": { exempt: "Sets the guest's own language cookie. Touches no restaurant data." },
+  "guest.submitFeedback": { coveredBy: "crm.submitFeedback" },
+  "route:jobs.webhooks": { exempt: "Cron route. Needs the CRON_SECRET bearer token and takes no input." },
+  "route:v1.sales": { coveredBy: "integrations.getSalesFeed" },
+  "route:print.queue": { coveredBy: "integrations.authenticateApiKey" },
+  "route:print.ack": { coveredBy: "integrations.authenticateApiKey" },
+  "inventory.createIngredientAction": { coveredBy: "inventory.createIngredient" },
+  "inventory.updateIngredientAction": { coveredBy: "inventory.updateIngredient" },
+  "inventory.receiveStockAction": { coveredBy: "inventory.receiveStock" },
+  "inventory.adjustStockAction": { coveredBy: "inventory.adjustStock" },
+  "inventory.wasteStockAction": { coveredBy: "inventory.wasteStock" },
+  "inventory.transferStockAction": { coveredBy: "inventory.transferStock" },
+  "inventory.saveRecipeAction": { coveredBy: "inventory.saveRecipe" },
+  "inventory.saveSettingsAction": { coveredBy: "inventory.saveBackOfficeSettings" },
+  "purchasing.createSupplierAction": { coveredBy: "purchasing.createSupplier" },
+  "purchasing.updateSupplierAction": { coveredBy: "purchasing.updateSupplier" },
+  "purchasing.createPurchaseOrderAction": { coveredBy: "purchasing.createPurchaseOrder" },
+  "purchasing.sendPurchaseOrderAction": { coveredBy: "purchasing.sendPurchaseOrder" },
+  "purchasing.cancelPurchaseOrderAction": { coveredBy: "purchasing.cancelPurchaseOrder" },
+  "purchasing.receivePurchaseOrderAction": { coveredBy: "purchasing.receivePurchaseOrder" },
+  "purchasing.recordSupplierInvoiceAction": { coveredBy: "purchasing.recordSupplierInvoice" },
+  "purchasing.markSupplierInvoicePaidAction": { coveredBy: "purchasing.markSupplierInvoicePaid" },
+  "expenses.createExpenseAction": { coveredBy: "expenses.createExpense" },
+  "expenses.createExpenseCategoryAction": { coveredBy: "expenses.createExpenseCategory" },
+  "expenses.markExpensePaidAction": { coveredBy: "expenses.markExpensePaid" },
+  "expenses.decideExpenseAction": { coveredBy: "expenses.decideExpense" },
+  "crm.createCustomerAction": { coveredBy: "crm.createCustomer" },
+  "crm.updateCustomerAction": { coveredBy: "crm.updateCustomer" },
+  "crm.setConsentAction": { coveredBy: "crm.setCustomerConsent" },
+  "crm.revealPhoneAction": { coveredBy: "crm.revealCustomerPhone" },
+  "crm.adjustPointsAction": { coveredBy: "crm.adjustLoyaltyPoints" },
+  "crm.linkBillAction": { coveredBy: "crm.linkBillToCustomer" },
+  "crm.redeemPointsAction": { coveredBy: "crm.redeemLoyaltyPoints" },
+  "crm.saveLoyaltyRulesAction": { coveredBy: "crm.saveLoyaltyRules" },
+  "crm.createCouponAction": { coveredBy: "crm.createCoupon" },
+  "crm.setCouponActiveAction": { coveredBy: "crm.setCouponActive" },
+  "crm.applyCouponAction": { coveredBy: "crm.applyCouponToBill" },
+  "integrations.createApiKeyAction": { coveredBy: "integrations.createApiKey" },
+  "integrations.revokeApiKeyAction": { coveredBy: "integrations.revokeApiKey" },
+  "integrations.createWebhookAction": { coveredBy: "integrations.createWebhookEndpoint" },
+  "integrations.setWebhookActiveAction": { coveredBy: "integrations.setWebhookEndpointActive" },
+  "integrations.testWebhookAction": { coveredBy: "integrations.sendTestWebhook" },
+  "printing.savePrinterAction": { coveredBy: "printing.savePrinter" },
+  "printing.printTestPageAction": { coveredBy: "printing.printTestPage" },
+  "printing.printReceiptAction": { coveredBy: "printing.printReceipt" },
+  "printing.markPrintedAction": { coveredBy: "printing.markPrintJob" },
+  "translations.saveTranslationAction": { coveredBy: "translations.saveItemTranslation" },
 
   // Phase 8 Actions
   "settings.changePlan": { coveredBy: "subscriptions.changeSubscriptionPlan" },

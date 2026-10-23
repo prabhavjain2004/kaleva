@@ -309,9 +309,12 @@ An independent re-check of `dev` against `progress.md` found that several phases
 | G11 | 9.1 to 9.7 | Only the schemas for inventory, expenses and CRM exist. No services, actions, screens, tests or isolation-registry entries. Suppliers and purchase orders (9.2), printers (9.5), third-party integrations (9.6) and multi-language (9.7) have nothing. 9.8 stays future scope. |
 | G12 | E2E | No Playwright journeys for Phases 5 to 8 (kitchen, billing, reports and daily close, platform console, subscriptions). |
 | G13 | Final F.1 to F.7 | Real-server verification not started. |
+| G19 | Bug | **Business dates were taken from the server clock.** Orders stamp the outlet's business date (time zone and 04:00 cut-off), but payments, refunds, invoice dates and the "today" default on the billing and reports pages used the UTC calendar date. After midnight in India a payment landed on a different day from its order, so reconciliation and the daily close would disagree. The financial year also used the server's local time zone. Fix: `currentBusinessDate(tx, branchId)` in tenancy, used by payments, refunds and invoices; `getFinancialYear` reads a `YYYY-MM-DD` string. |
+| G20 | Bug | **First invoice of a financial year could fail.** `nextInvoiceNumber` selected the sequence row and inserted it when missing. Two payments arriving together at the start of a year both inserted, and one hit the primary key and failed. Fix: insert with `ON CONFLICT DO NOTHING`, then lock and read the row. |
+| G21 | Bug | **Two outlets printed the same invoice number.** Numbers were per outlet (`INV/2026-27/00001`) but one GSTIN covers every outlet, so the same number appeared twice in one restaurant. Fix: the outlet code is part of the number (`INV/B1/2026-27/00001`, decision A59) and a unique index on (organisation, invoice number) backs it. |
 | G14 | Docs | `progress.md` log and "Resume notes" say the suites are green after Phase 8. That was wrong. The notes are corrected at the end of this audit. |
 | G15 | Security | **Cross-tenant read by the platform role.** The foundational Phase 9 tables (`ingredients`, `stock_locations`, `stock_movements`, `recipes`, `expense_*`, `org_customers`, `customer_consents`, `loyalty_ledgers`) have a `*_platform_read` policy with `USING (true)`. The `kaleva_platform` role could read every restaurant's rows, including customer phones, with no support grant. `PRD_1.6` allows reads only through a live, reasoned, logged grant. Fix: use `platformReadPolicies`, which is scoped to the organisation set after a grant is verified. |
-| G16 | Security | **"Append-only" tables are append-only by convention only.** `bill_adjustments`, `refunds`, `bill_corrections`, `stock_movements` and `loyalty_ledgers` use a policy `FOR ALL`, so the runtime role could update or delete rows. `audit_logs`, `menu_change_log` and `order_status_history` already use separate read and insert policies. Fix: an `appendOnlyBranchPolicies` / `appendOnlyTenantPolicies` helper and a catalog test that these tables allow no update or delete. |
+| G16 | Security | **New ledgers were not append-only.** `APPEND_ONLY_TABLES` in `src/lib/db/admin.ts` revokes UPDATE and DELETE from the runtime role for audit, billing and history tables, but the Phase 9 ledgers `stock_movements` and `loyalty_ledgers` were not on the list (my first reading said the billing tables were affected too. They are not: they are on the list). Fix: add the new ledgers to the list and test every listed table that exists. |
 | G17 | Bug | `changeSubscriptionPlan` called `getTenantSubscription` (its own transaction) from inside its transaction. On a database with no plan rows the two deadlock on the uncommitted default-plan insert. The Phase 8 tests hid it because an earlier scenario had already seeded the plans. Fixed in the first audit commit. |
 | G18 | Tests | Test fixtures built restaurants on the Starter plan (1 outlet, 5 people) but create two outlets directly. Fixtures now take a `plan` option and default to Enterprise; the Phase 8 limit tests ask for Starter. |
 
@@ -330,9 +333,98 @@ An independent re-check of `dev` against `progress.md` found that several phases
 | G7 (part) | Not yet. See below. |
 | G8g | New hook `useConnectionState` (`src/components/shared/use-connection-state.ts`): "offline" while the browser reports no network, "reconnecting" for 2.5 seconds after it returns. Used by the kitchen board and the orders inbox. |
 | G8h | The cashier screen has a "Void bill" button and dialog (reason required, only on a bill with nothing paid). |
+| G4, G9 | `src/lib/email/templates.tsx` (React Email, same wording for the sign-in mails); `src/modules/mail` (job queue with dedupe key, retries with backoff, per-person delivery tracking, unsubscribe for digests); outbox consumers (`src/lib/outbox/consumers.ts`); cron routes. Not Inngest: see A58. Tests: `tests/integration/phase7-email-jobs.test.ts`. |
+| G5 | `src/modules/exports`: a report above 5,000 rows is built by a job, kept 24 hours, linked by email, and downloaded only by a signed-in person. `GET /api/jobs/exports`, `GET /api/exports/<token>`. The CSV writer guards against spreadsheet formulas (`src/lib/csv.ts`). |
+| G6, G7 | `POST /api/webhooks/billing` verifies the signature first, answers 503 with no secret configured, records each event once, and applies it. The fixed `valid_mock_sig` signature is gone. |
+| G8a | Orders are counted from `order.created` events into `usage_records`. A new table cannot start a session more than 10% past the plan limit; open sessions are never stopped (A60). |
+| G8b | `runDunning`: `past_due`, `grace`, `suspended` (and `expired` for a trial), an email at each step, a payment lifts a billing suspension but not one set by the platform. |
+| G8c | `issueServiceInvoice`: gapless `KSI/<FY>/<seq>`, GST extracted from the charge, one invoice per provider charge. |
+| G8d | `src/modules/billing/online.ts`: pay link, verified webhook, sandbox, provider refund. Off in production until a gateway is chosen (A67). |
+| G8e | A full data export is a zip of JSON and CSV files built by a job (bills, payments, refunds, orders, menu, tables, guests, expenses). |
+| G8f | `executeDueDeletions`: after the 30-day grace, removes people, menu, QR codes, public page and guests; keeps financial records and the audit trail; scrubs guest names and phones. A test fails if any table is not classified. |
+| G8h (correction) | The "Void bill" button existed; the dialog and its handler were not connected. They are now. |
+| G10 | Checked: reports, billing and exports filter practice orders through `isTest`. The accounting export and sales feed also leave them out. |
+| G11 | Phase 9 built: stock (9.1), suppliers and purchasing (9.2), expenses (9.3), guests, loyalty, coupons and feedback (9.4), printing (9.5), integrations (9.6), Hindi (9.7). 9.8 stays future scope. |
+| G15 | The foundation tables use `platformReadPolicies` (needs a verified support grant). A catalog test checks no platform policy reads every restaurant with `USING (true)`, except the platform-owned tables on an allow list. |
+| G16 | `stock_movements` and `loyalty_ledgers` are on `APPEND_ONLY_TABLES`; a test tries UPDATE and DELETE on every listed table. |
+| G19 to G21 | `currentBusinessDate`, a safe first-of-year invoice sequence, an outlet code in the number, and a unique index. Tests in `tests/integration/phase8-completions.test.ts`. |
+| G22 | Report exports formula-guard text cells (`=`, `+`, `-`, `@`). |
 
 ### Decisions made while fixing the audit
 
 | # | Task | Decision | Reason |
 |---|---|---|---|
 | A57 | 0.1.3 | The module-boundary lint rule now allows `@/modules/<name>/schema` imports from anywhere. Everything else still has to go through the module index (or `catalog` / `client`). | `schema.ts` files are side-effect-free table definitions and cross-module joins need them. Re-exporting tables through the index made `subscriptions/service` import the `menu` index, which registers a checklist probe on load, which imports `onboarding`, which loops back. The result was `registerChecklistProbe is not a function` in tests. 29 files already imported schemas directly, so the rule was being ignored. |
+
+### More findings and fixes while building
+
+| # | Finding | Fix |
+|---|---|---|
+| G22 | The reports CSV did not guard against spreadsheet formulas, so a discount reason of `=HYPERLINK(...)` would run on an Admin's computer. | `src/lib/csv.ts` prefixes text that starts with `=`, `+`, `-` or `@` with an apostrophe. |
+| G23 | `cancelTenantDeletion` set the restaurant to `active` even if it had been suspended before. | It goes back to `suspended` when the subscription is suspended. |
+| G24 | A downgrade to a smaller plan was allowed while the restaurant had more outlets or people than the plan includes. | `changeSubscriptionPlan` refuses with a message naming what to remove first. |
+| G25 | The outlet limit counted archived outlets. | It counts active outlets only. |
+| G26 | Webhooks and printers would have received events that happened before they were added, when a late sweep dispatched them. | Consumers only deliver events newer than the address or printer. |
+| G27 | `getFinancialYear` used the server's local calendar month. | It reads a business date string, with no time zone. |
+
+### Decisions made while building the rest
+
+| # | Task | Decision | Reason |
+|---|---|---|---|
+| A58 | 7.6.1 | Email jobs are plain functions called from cron routes, not Inngest functions. | There is no Inngest account (H.4). The functions can be wrapped by Inngest unchanged. The webhook, dunning, export and deletion jobs follow the same pattern. |
+| A59 | 6.6.2 | Invoice numbers are `INV/B<outlet>/<FY>/<5 digits>` with a unique index on (restaurant, number). | One GSTIN covers every outlet, so two outlets must never print the same number. The exact format still needs the accountant (H.6). |
+| A60 | 8.3.3, 8.5.2, 8.3.4 | Dunning: 3 days `past_due`, 7 days `grace`, then suspended (7 days after a trial ends). A new table session is refused at 110% of the plan's monthly orders; open sessions never are. Service invoices carry GST at 18% extracted from the charge. A plan switch without a provider is immediate. | Safest defaults that never strand an open table. All are constants in code and easy to change. The tax treatment is unreviewed (H.6). |
+| A61 | 7.4.2, 8.6.2 | Finished exports are stored in the database (up to 25 MB) for 24 hours, and downloading needs a signed-in requester. | The file store is public (menu pictures). A private store is the better home once one exists. |
+| A62 | 9.1.1 | Units are a fixed table in code (g, kg, ml, l, pcs). Quantities are kept as whole thousandths. | A units table is more to maintain than a restaurant needs. |
+| A63 | 9.3 | Receipt pictures on expenses are not built. `receipt_asset_id` and the legacy `receipt_url` columns are unused. | The picture store is public, and a receipt is private. Needs a private store first. |
+| A64 | 9.7 | A small in-house message catalogue (English, Hindi) instead of next-intl. Only the guest ordering screen and the menu names are translated. The cached public restaurant page, receipts, tickets and orders stay in the original language. | The translated surface is a few dozen sentences. Reading a cookie on the cached restaurant page would stop it being cached. |
+| A65 | 9.x | Back-office screens use the permissions that already existed (`inventory.*`, `purchases.manage`, `customers.*`), plus `expenses.view`, `expenses.manage`, `expenses.approve`. Printers use `settings.manage`. Integrations are Admin-only. | No new access concepts beyond expenses. |
+| A66 | 9.4.2 | Nothing matches or merges guests by phone. A person attaches a paid bill to a guest, and that is audited. | Phone verification is future scope (9.8). |
+| A67 | 8.4 | Online customer payments are built against `OnlinePaymentProvider` with a generic provider. In production the feature stays off until a gateway adapter exists. The sandbox needs `ENABLE_DEV_UI` and sends the same signed webhook a gateway would. | The gateway decision (Q8) is open. |
+| A68 | 9.5, 9.6 | A printer or webhook address only handles events created after it was added. | Adding one must not print or send the history. |
+
+### Still open after this audit
+
+- **Needs a human:** 0.2.2, 0.2.3, H.4 keys (Sentry, Resend, Upstash, Ably, Inngest, Blob), H.5 domain, H.6 accountant review, 8.4.1 gateway decision. A Pro Vercel plan is needed for the per-minute cron in `vercel.json`.
+- **Not built, by decision:** 9.8 phone OTP (future scope); receipt pictures (A63); SMS and WhatsApp sending; direct Tally / Zoho connectors; the print bridge program itself (ADR 0002).
+- **Unverified without accounts or hardware:** Resend, Ably, Upstash, Sentry, Vercel Blob adapters; thermal printing; a real payment gateway.
+
+
+## Verification and security review, 2026-10-23
+
+### Handover (Final F.1 to F.7)
+
+| Step | Result |
+|---|---|
+| F.1 migrations on the main schema | **Not run.** `0013` and `0014` are not purely additive (two check constraints replaced, four column types changed on `0012` tables). The project rule is additive only, so this is the owner's call. Applied from scratch to the per-run schemas in every test run. |
+| F.2, F.5 roles, RLS, isolation | Checked on every run as `kaleva_app` in per-run schemas of the same database. Not on the main schema. |
+| F.3 build and start | `pnpm build` passes. The production server starts for the E2E run. |
+| F.4 journeys | The Playwright journeys pass (desktop and phone). New: `phase5-9-service-day.spec.ts`. |
+| F.6 cleanup | Per-run `kt_` schemas are dropped by the runs. Nothing was created in the main schema. |
+
+### Findings from the review and what happened to them
+
+| # | Finding | State |
+|---|---|---|
+| V1 | A suspended or overdue restaurant could make itself active by choosing a plan. | Fixed, tested. |
+| V2 | `webhook_events` (provider payloads for every restaurant) had no row-level security. | Fixed in migration `0015`, tested. |
+| V3 | A staff member with only order rights got an error page on Orders. | Fixed (`getOrderConfirmationMode`), in the registry. |
+| V4 | `online_payment_attempts` was not classified for tenant deletion. | Fixed: kept as a financial record. |
+| V5 | The Activity page scrolled sideways on a phone. | Fixed. |
+| V6 | The production build failed (client component reached a server module). | Fixed. |
+| V7 | Integration tests that depended on the time of day. | Fixed. |
+| V8 | Choosing a plan activates it without payment when no provider exists. | Open, GitHub issue. |
+| V9 | The rate limiter fails open and uses per-process memory without Upstash. | Open, GitHub issue. |
+| V10 | The app role can update any column of its own organisation row, including `status`. | Open, GitHub issue. |
+| V11 | The Billing page creates a bill on a GET. | Open, GitHub issue. |
+| V12 | Tailwind palette colours instead of tokens in three staff screens. | Open, GitHub issue. |
+| V13 | The settled-table screen, the public restaurant page and receipts are not in Hindi. | Open, GitHub issue. |
+| V14 | An invoice number like `INV/B1/2026-27/00001` has 20 characters; GST rule 46, as understood, allows 16. | Open, needs the accountant (H.6), GitHub issue. |
+
+### Decisions made
+
+| # | Decision | Reason |
+|---|---|---|
+| A69 | The owner explicitly asked for the work to be pushed to `dev` and for issues to be filed on GitHub. Only `dev` is pushed, without force. | One-off permission that overrides rule 3 for this run. |
+| A70 | E2E journeys sign up from a made-up client address (`x-forwarded-for`), which the server trusts only when no platform header exists. | Sign-up is limited to ten an hour per address. A long run is one laptop talking to one server. |
+| A71 | `getOrderConfirmationMode` needs an order permission, or Settings view, and returns one boolean. | The inbox does not need the right to see every setting. |

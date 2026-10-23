@@ -22,6 +22,8 @@ export const APPEND_ONLY_TABLES = [
   "ticket_status_history",
   "menu_change_log",
   "usage_events",
+  "stock_movements",
+  "loyalty_ledgers",
 ] as const;
 
 export async function ensureRoles(

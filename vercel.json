@@ -2,6 +2,11 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
     { "path": "/api/jobs/media-cleanup", "schedule": "0 21 * * *" },
-    { "path": "/api/jobs/stale-sessions", "schedule": "*/15 * * * *" }
+    { "path": "/api/jobs/stale-sessions", "schedule": "*/15 * * * *" },
+    { "path": "/api/jobs/outbox-sweeper", "schedule": "* * * * *" },
+    { "path": "/api/jobs/email", "schedule": "*/5 * * * *" },
+    { "path": "/api/jobs/exports", "schedule": "*/5 * * * *" },
+    { "path": "/api/jobs/webhooks", "schedule": "*/2 * * * *" },
+    { "path": "/api/jobs/daily", "schedule": "30 21 * * *" }
   ]
 }

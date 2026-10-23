@@ -22,6 +22,9 @@ export default async function SettingsLayout({ children }: { children: React.Rea
     { href: "/app/settings/billing", label: "Billing and tax" },
     { href: "/app/settings/subscription", label: "Plan & subscription" },
     { href: "/app/settings/public-page", label: "Public page" },
+    { href: "/app/settings/languages", label: "Languages" },
+    { href: "/app/settings/printers", label: "Printers" },
+    ...(ctx.kind === "admin" ? [{ href: "/app/settings/integrations", label: "Integrations" }] : []),
     ...(several ? [{ href: "/app/settings/counters", label: "Kitchen counters" }] : []),
     { href: "/app/team", label: "Team" },
   ];

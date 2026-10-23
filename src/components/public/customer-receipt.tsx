@@ -14,7 +14,14 @@ function formatRupees(paise: number): string {
   return paise < 0 ? `-₹${formatted}` : `₹${formatted}`;
 }
 
-export function CustomerReceiptView({ receipt }: { receipt: ReceiptViewData }) {
+export function CustomerReceiptView({
+  receipt,
+  feedback,
+}: {
+  receipt: ReceiptViewData;
+  /** A rating form, shown once the bill is paid. */
+  feedback?: React.ReactNode;
+}) {
   const isPaid = receipt.duePaise === 0;
 
   return (
@@ -205,6 +212,7 @@ export function CustomerReceiptView({ receipt }: { receipt: ReceiptViewData }) {
             Valid digital copy. Link expires {receipt.expiresAt}.
           </p>
         </div>
+        {isPaid ? feedback : null}
       </div>
     </div>
   );

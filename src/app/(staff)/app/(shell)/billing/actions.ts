@@ -7,6 +7,7 @@ import { staffFormAction } from "@/modules/access";
 import {
   applyDiscount,
   compBillLine,
+  createPayLink,
   createBillSplits,
   issueRefund,
   recordDailyReconciliation,
@@ -22,6 +23,15 @@ const splitInputSchema = z.array(
     label: z.string().trim().min(1),
     amountPaise: z.number().int().min(1),
   }),
+);
+
+export const createPayLinkAction = staffFormAction(
+  "billing.createPayLinkAction",
+  async (ctx, fd) => {
+    const link = await createPayLink(ctx, formText(fd, "billId"));
+    revalidatePath("/app/billing");
+    return { status: "ok", message: "Payment link ready.", data: { url: link.url } };
+  },
 );
 
 export const applyDiscountAction = staffFormAction(

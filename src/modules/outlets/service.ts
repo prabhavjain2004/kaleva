@@ -108,6 +108,27 @@ export const getOutletSettings = defineService("outlets.getOutletSettings", asyn
   });
 });
 
+/**
+ * Whether new orders wait for staff confirmation at an outlet. The orders inbox needs only this one
+ * answer, so people who work the orders can read it without the right to see all the settings.
+ */
+export const getOrderConfirmationMode = defineService(
+  "outlets.getOrderConfirmationMode",
+  async (ctx: TenantContext, branchId: string): Promise<{ orderConfirmationRequired: boolean }> => {
+    const allowed =
+      ctx.kind === "admin" ||
+      can(ctx, "orders.view", { branchId }) ||
+      can(ctx, "orders.confirm", { branchId }) ||
+      can(ctx, "settings.view", { branchId });
+    if (!allowed) throw AppError.forbidden("You do not have access to Orders. Ask an Admin to update your access level.");
+    return forTenant(ctx, async (tx) => {
+      const values = await getBranchSettingsValues(tx, branchId);
+      if (!values) throw AppError.notFound("We could not find that outlet.");
+      return { orderConfirmationRequired: values.orderConfirmationRequired };
+    });
+  },
+);
+
 export const orderingSettingsSchema = z.object({
   orderConfirmationRequired: z.boolean(),
   confirmationTimeoutMinutes: z.number().int().min(1, "Choose at least 1 minute.").max(120, "Choose 120 minutes or fewer."),

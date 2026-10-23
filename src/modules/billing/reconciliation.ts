@@ -81,6 +81,7 @@ export const getDailyReconciliation = defineService(
         cash: { count: 0, amountPaise: 0 },
         upi_manual: { count: 0, amountPaise: 0 },
         card_manual: { count: 0, amountPaise: 0 },
+        online: { count: 0, amountPaise: 0 },
         other: { count: 0, amountPaise: 0 },
       };
 

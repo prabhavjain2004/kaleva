@@ -45,12 +45,17 @@ export function linkIn(mail: StoredEmail): string {
 /** Registers, confirms the email and lands on the "create your restaurant" screen. */
 export async function registerAndVerify(page: Page, label: string, name = "Asha Rao"): Promise<string> {
   const email = uniqueEmail(label);
+  // Sign-up is limited to ten an hour per address. Each journey comes from its own made-up address, as real people would.
+  const [b1 = 1, b2 = 1, b3 = 1] = randomBytes(3);
+  const fakeIp = `10.${b1}.${b2}.${1 + (b3 % 250)}`;
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": fakeIp });
   await page.goto("/sign-up");
   await page.getByLabel("Your name").fill(name);
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/check-email/);
+  await page.context().setExtraHTTPHeaders({});
   const mail = await emailFor(email, "verify-email");
   await page.goto(linkIn(mail));
   return email;

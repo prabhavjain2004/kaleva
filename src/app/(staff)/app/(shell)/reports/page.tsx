@@ -1,3 +1,4 @@
+import { businessDate as businessDateAt } from "@/lib/time";
 import type { Metadata } from "next";
 import { NoAccess, PageHeader } from "@/components/shared/page";
 import { ReportsDashboard } from "@/components/staff/reports-dashboard";
@@ -28,7 +29,8 @@ export default async function ReportsPage({
   }
 
   const { date: dateQuery, from: fromQuery, to: toQuery } = await searchParams;
-  const today = new Date().toISOString().split("T")[0]!;
+  // The outlet's own business day, not the server's calendar day (Tech_7.1.3).
+  const today = businessDateAt(new Date(), active.timezone, active.businessDayCutoff);
   const businessDate = dateQuery ?? today;
   const from = fromQuery ?? today;
   const to = toQuery ?? today;

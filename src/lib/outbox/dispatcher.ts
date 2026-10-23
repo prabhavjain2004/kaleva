@@ -7,6 +7,7 @@ import {
   sessionChannel,
   ticketsChannel,
 } from "@/lib/realtime";
+import { outboxConsumersFor } from "./consumers";
 import { outboxEvents } from "./schema";
 
 /**
@@ -88,6 +89,16 @@ export async function dispatchPendingOutboxEvents(limit = 50): Promise<number> {
               payload,
             );
           }
+        }
+
+        // Other consumers (email jobs, usage counts). Each runs in a savepoint, so one that fails
+        // undoes only its own writes and the event is retried with backoff.
+        for (const consumer of outboxConsumersFor(event.type)) {
+          await tx.transaction(async (sp) => consumer.handle(sp, event));
+          // A consumer may work inside the event's restaurant. Leave the next one a clean slate.
+          await tx.execute(
+            sql`select set_config('app.org_id', '', true), set_config('app.branch_ids', '', true)`,
+          );
         }
 
         await tx

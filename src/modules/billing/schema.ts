@@ -2,14 +2,14 @@ import { sql } from "drizzle-orm";
 import { check, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { id, organizationId, paise, timestamps } from "../../lib/db/columns";
 import { isTestColumn } from "../../lib/db/test-flag";
-import { branchPolicies, platformReadPolicies } from "../../lib/db/rls";
+import { branchPolicies, platformReadPolicies, systemPolicies } from "../../lib/db/rls";
 import { branches, organizations } from "../tenancy/schema";
 import { orders, tableSessions } from "../orders/schema";
 
 export const BILL_STATUSES = ["open", "partially_paid", "paid", "void"] as const;
 export type BillStatus = (typeof BILL_STATUSES)[number];
 
-export const PAYMENT_METHODS = ["cash", "upi_manual", "card_manual", "other"] as const;
+export const PAYMENT_METHODS = ["cash", "upi_manual", "card_manual", "other", "online"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const ADJUSTMENT_TYPES = [
@@ -84,6 +84,10 @@ export const bills = pgTable(
     }).onDelete("cascade"),
     unique("bills_id_org_uq").on(t.id, t.organizationId),
     index("bills_session_idx").on(t.tableSessionId),
+    // One restaurant, one GSTIN: no two bills may print the same invoice number (braindump A59).
+    uniqueIndex("bills_invoice_number_uq")
+      .on(t.organizationId, t.invoiceNumber)
+      .where(sql`${t.invoiceNumber} is not null`),
     index("bills_branch_status_idx").on(t.branchId, t.status),
     check("bills_status_chk", sql`${t.status} in ('open', 'partially_paid', 'paid', 'void')`),
     ...branchPolicies("bills"),
@@ -224,7 +228,7 @@ export const payments = pgTable(
     index("payments_branch_date_idx").on(t.branchId, t.businessDate),
     check(
       "payments_method_chk",
-      sql`${t.method} in ('cash', 'upi_manual', 'card_manual', 'other')`,
+      sql`${t.method} in ('cash', 'upi_manual', 'card_manual', 'other', 'online')`,
     ),
     check("payments_status_chk", sql`${t.status} in ('completed', 'refunded')`),
     ...branchPolicies("payments"),
@@ -374,5 +378,49 @@ export const reconciliationRecords = pgTable(
     uniqueIndex("reconciliation_branch_date_uq").on(t.branchId, t.businessDate),
     ...branchPolicies("reconciliation_records"),
     ...platformReadPolicies("reconciliation_records"),
+  ],
+);
+
+export const ONLINE_ATTEMPT_STATUSES = ["created", "paid", "failed", "expired"] as const;
+export type OnlineAttemptStatus = (typeof ONLINE_ATTEMPT_STATUSES)[number];
+
+/**
+ * An online payment started for a bill (Tech_8.4.1). Created when a guest or the cashier opens the
+ * pay link, completed only by a verified gateway webhook: a redirect or a success page never marks a
+ * bill paid. `provider_order_id` is the gateway's id for the attempt, unique per provider.
+ */
+export const onlinePaymentAttempts = pgTable(
+  "online_payment_attempts",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    billId: uuid("bill_id")
+      .notNull()
+      .references(() => bills.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    providerOrderId: text("provider_order_id").notNull(),
+    providerPaymentId: text("provider_payment_id"),
+    amountPaise: paise("amount_paise").notNull(),
+    status: text("status").notNull().default("created"),
+    paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "set null" }),
+    failureReason: text("failure_reason"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: "online_attempts_branch_org_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branches.id, branches.organizationId],
+    }).onDelete("cascade"),
+    uniqueIndex("online_attempts_provider_order_uq").on(t.provider, t.providerOrderId),
+    index("online_attempts_bill_idx").on(t.billId),
+    check("online_attempts_status_chk", sql`${t.status} in ('created', 'paid', 'failed', 'expired')`),
+    check("online_attempts_amount_chk", sql`${t.amountPaise} > 0`),
+    ...branchPolicies("online_payment_attempts"),
+    // The gateway's webhook finds an attempt by the gateway's order id, across restaurants.
+    ...systemPolicies("online_payment_attempts"),
+    ...platformReadPolicies("online_payment_attempts"),
   ],
 );

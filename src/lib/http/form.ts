@@ -45,3 +45,20 @@ export function formJson<T>(fd: FormData, key: string, schema: z.ZodType<T>): T 
   if (!parsed.success) throw AppError.validation("Check the highlighted fields and try again.");
   return parsed.data;
 }
+
+/** An amount typed in rupees ("120", "1,200.50") as integer paise. Blank gives `undefined`; a bad entry becomes a message on that field. */
+export function formRupees(fd: FormData, key: string, label: string, options: { optional?: boolean } = {}): number | undefined {
+  const raw = formText(fd, key).trim();
+  if (raw === "") {
+    if (options.optional) return undefined;
+    const message = `Enter an amount for ${label}.`;
+    throw AppError.validation(message, { [key]: [message] });
+  }
+  const cleaned = raw.replace(/[₹,\s]/g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) {
+    const message = `Enter ${label} in rupees, for example 120 or 120.50.`;
+    throw AppError.validation(message, { [key]: [message] });
+  }
+  const [whole = "0", frac = ""] = cleaned.split(".");
+  return Number(whole) * 100 + Number(frac.padEnd(2, "0"));
+}

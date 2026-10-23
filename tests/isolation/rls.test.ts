@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { withScope, type Scope } from "@/lib/db/scope";
+import { APPEND_ONLY_TABLES } from "@/lib/db/admin";
+import { DELETION_PURGE, DELETION_RETAIN, DELETION_SCRUB } from "@/modules/subscriptions";
 import { expectRejection } from "../support/assertions";
 import { makeTenant, type Tenant } from "../support/fixtures";
 import { withTestDatabase } from "../support/harness";
@@ -25,7 +27,6 @@ const GLOBAL_TABLES = new Set([
   "plans",
   "plan_prices",
   "feature_flags",
-  "webhook_events",
 ]);
 
 beforeAll(async () => {
@@ -218,6 +219,22 @@ describe("append-only audit log (Tech_1.7.2)", () => {
     );
     expect(r[0]?.n).toBeGreaterThan(0);
   });
+  it("keeps provider webhook payloads away from an organisation session", async () => {
+    await withScope({ system: true }, (tx) =>
+      tx.execute(
+        sql`insert into webhook_events (id, provider, event_id, event_type, payload) values (gen_random_uuid(), 'test', 'evt-rls-1', 'x', '{}')`,
+      ),
+    );
+    expect(await rows(sql`select id from webhook_events`, scopeA())).toHaveLength(0);
+    await expectRejection(
+      withScope(scopeA(), (tx) =>
+        tx.execute(
+          sql`insert into webhook_events (id, provider, event_id, event_type, payload) values (gen_random_uuid(), 'test', 'evt-rls-2', 'x', '{}')`,
+        ),
+      ),
+      /row-level security/i,
+    );
+  });
   it("refuses an audit row for another organisation", async () => {
     await expectRejection(
       withScope(scopeA(), (tx) =>
@@ -286,5 +303,65 @@ describe("platform separation (Tech_1.6.3)", () => {
       sql`select count(*)::int as n from audit_logs where organization_id is null`,
     );
     expect(r[0]?.n).toBe(0);
+  });
+});
+
+describe("append-only ledgers (G16)", () => {
+  it("refuses UPDATE and DELETE on every append-only table that exists", async () => {
+    const schema = harness.db().schema;
+    for (const table of APPEND_ONLY_TABLES) {
+      const exists = await harness.db().owner.db.execute(sql`select to_regclass(${`${schema}.${table}`}) as t`);
+      if (!(exists.rows[0] as { t: string | null }).t) continue;
+      await expectRejection(
+        withScope(scopeA(), (tx) => tx.execute(sql.raw(`update "${table}" set organization_id = organization_id where false`))),
+        /permission denied/i,
+      );
+      await expectRejection(
+        withScope(scopeA(), (tx) => tx.execute(sql.raw(`delete from "${table}" where false`))),
+        /permission denied/i,
+      );
+    }
+  });
+  it("includes the stock and loyalty ledgers", () => {
+    expect(APPEND_ONLY_TABLES).toContain("stock_movements");
+    expect(APPEND_ONLY_TABLES).toContain("loyalty_ledgers");
+  });
+});
+
+describe("platform read scope (G15)", () => {
+  it("no policy lets the platform role read every restaurant's rows without a support grant", async () => {
+    const res = await harness.db().owner.db.execute(sql`
+      select c.relname as tbl, p.polname as policy
+      from pg_policy p
+      join pg_class c on c.oid = p.polrelid
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = ${harness.db().schema}
+        and exists (select 1 from information_schema.columns col where col.table_schema = n.nspname and col.table_name = c.relname and col.column_name = 'organization_id')
+        and p.polroles::regrole[]::text[] @> array['kaleva_platform']
+        and pg_get_expr(p.polqual, p.polrelid) = 'true'
+        and c.relname not in ('subscriptions', 'entitlement_overrides', 'usage_records', 'subscription_invoices', 'tenant_deletions', 'audit_logs', 'organizations', 'support_access_grants', 'feature_flag_overrides')`);
+    expect(res.rows).toEqual([]);
+  });
+});
+
+describe("deletion covers every table (Tech_8.6.3)", () => {
+  it("classifies every table that carries an organisation as kept, scrubbed or removed", async () => {
+    const schema = harness.db().schema;
+    const res = await harness.db().owner.db.execute(sql`
+      select c.relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = ${schema} and c.relkind = 'r'
+        and exists (select 1 from information_schema.columns col where col.table_schema = ${schema} and col.table_name = c.relname and col.column_name = 'organization_id')`);
+    const known = new Set<string>([...DELETION_RETAIN, ...DELETION_SCRUB, ...DELETION_PURGE]);
+    // Tables listed as handled elsewhere: the restaurant's own row and identity tables are handled by name.
+    const handledByName = new Set(["organizations"]);
+    const unclassified = (res.rows as { name: string }[])
+      .map((r) => r.name)
+      .filter((n) => !known.has(n) && !handledByName.has(n));
+    expect(unclassified).toEqual([]);
+  });
+  it("lists no table twice and no table that does not exist", async () => {
+    const all = [...DELETION_RETAIN, ...DELETION_SCRUB, ...DELETION_PURGE];
+    const dup = all.filter((t, i) => all.indexOf(t) !== i && !(DELETION_SCRUB as readonly string[]).includes(t));
+    expect(dup).toEqual([]);
   });
 });

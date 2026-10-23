@@ -1,7 +1,7 @@
 import { AppError, toErrorResponse } from "@/lib/errors";
 import { registerOperation } from "@/lib/http/pipeline";
 import { requireTenantContext } from "@/modules/access";
-import { exportReportCsv, type ExportType } from "@/modules/reports";
+import { EXPORT_TYPES, exportReportCsv, type ExportType } from "@/modules/reports";
 
 registerOperation({ name: "route:reports.export", kind: "route", tenantScoped: true });
 
@@ -10,7 +10,7 @@ export async function GET(request: Request): Promise<Response> {
     const ctx = await requireTenantContext();
     const url = new URL(request.url);
     const typeParam = url.searchParams.get("type");
-    if (!typeParam || !["sales", "items", "payments", "discounts"].includes(typeParam)) {
+    if (!typeParam || !EXPORT_TYPES.includes(typeParam as ExportType)) {
       throw AppError.validation("Invalid export type. Must be sales, items, payments, or discounts.");
     }
     const type = typeParam as ExportType;
@@ -18,11 +18,18 @@ export async function GET(request: Request): Promise<Response> {
     const from = url.searchParams.get("from") || undefined;
     const to = url.searchParams.get("to") || undefined;
 
-    const { filename, csv } = await exportReportCsv(ctx, type, {
+    const result = await exportReportCsv(ctx, type, {
       branchId,
       from,
       to,
     });
+    if (result.queued) {
+      return Response.json(
+        { queued: true, exportId: result.exportId, message: "We are preparing this file and will email you a link." },
+        { status: 202, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    const { filename, csv } = result;
 
     return new Response(csv, {
       status: 200,

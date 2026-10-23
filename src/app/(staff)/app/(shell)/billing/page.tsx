@@ -1,3 +1,4 @@
+import { businessDate as businessDateAt } from "@/lib/time";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Calculator, Receipt, Table2 } from "lucide-react";
@@ -8,11 +9,14 @@ import { MoneyText } from "@/components/shared/money-text";
 import { NoAccess, PageHeader } from "@/components/shared/page";
 import { BillScreen } from "@/components/staff/bill-screen";
 import { can, decide, requireTenantContext } from "@/modules/access";
+import { listCustomers } from "@/modules/crm";
 import { getTableBoard } from "@/modules/orders";
 import {
   getDailyReconciliation,
+  getOnlinePaymentSetup,
   getOrCreateBillForSession,
   issueReceiptToken,
+  type OnlineSetupView,
 } from "@/modules/billing";
 import { resolveActiveOutlet } from "../../active-outlet";
 
@@ -33,7 +37,8 @@ export default async function BillingPage({
   }
 
   const { session: sessionIdQuery, date: dateQuery } = await searchParams;
-  const today = new Date().toISOString().split("T")[0]!;
+  // The outlet's own business day, not the server's calendar day (Tech_7.1.3).
+  const today = businessDateAt(new Date(), active.timezone, active.businessDayCutoff);
   const businessDate = dateQuery ?? today;
 
   // Fetch live table board to show active tables and their billing status
@@ -51,6 +56,8 @@ export default async function BillingPage({
 
   let activeBillData = null;
   let receiptToken: string | null = null;
+  let onlineSetup: OnlineSetupView = { available: false, attempts: [] };
+  let guests: { id: string; name: string; maskedPhone: string }[] = [];
   let selectedTableLabel = "Table";
 
   if (selectedSessionId) {
@@ -60,8 +67,16 @@ export default async function BillingPage({
         selectedTableLabel = `Table ${selectedTable.tableLabel}`;
       }
       activeBillData = await getOrCreateBillForSession(ctx, selectedSessionId);
+      onlineSetup = await getOnlinePaymentSetup(ctx, activeBillData.id).catch(() => onlineSetup);
       if (activeBillData.status === "paid") {
         receiptToken = issueReceiptToken(activeBillData.id, active.id, ctx.orgId);
+        if (can(ctx, "customers.manage")) {
+          guests = (await listCustomers(ctx, { limit: 100 }).catch(() => [])).map((g) => ({
+            id: g.id,
+            name: g.name ?? "Guest",
+            maskedPhone: g.maskedPhone,
+          }));
+        }
       }
     } catch {
       activeBillData = null;
@@ -150,6 +165,16 @@ export default async function BillingPage({
               }
               userDiscountLimitPercent={discountLimit}
               receiptToken={receiptToken}
+              guests={guests}
+              online={{
+                available: onlineSetup.available,
+                attempts: onlineSetup.attempts.map((a) => ({
+                  id: a.id,
+                  status: a.status,
+                  amountPaise: a.amountPaise,
+                  failureReason: a.failureReason,
+                })),
+              }}
             />
           ) : (
             <div className="rounded-(--card-radius) border border-border bg-surface p-12 text-center text-text-muted">
@@ -211,7 +236,7 @@ export default async function BillingPage({
                 {Object.entries(reconciliation.byMethod).map(([method, data]) => (
                   <div key={method} className="flex items-center justify-between py-3">
                     <span className="capitalize font-medium">
-                      {method === "upi_manual" ? "UPI" : method === "card_manual" ? "Card" : method}
+                      {method === "upi_manual" ? "UPI" : method === "card_manual" ? "Card" : method === "online" ? "Online" : method}
                     </span>
                     <div className="flex items-center gap-6">
                       <span className="text-xs text-text-muted">

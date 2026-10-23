@@ -45,9 +45,9 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
     <div className="flex flex-col gap-6">
       <PageHeader title="Activity" description="A record of sensitive changes: who did what, and when. It cannot be edited." />
       <form method="get" className="flex flex-wrap items-end gap-3 rounded-(--card-radius) border border-border bg-surface p-4">
-        <div className="flex flex-col gap-1.5">
+        <div className="flex w-full min-w-0 flex-col gap-1.5 sm:w-auto">
           <Label htmlFor="action">Type of change</Label>
-          <select id="action" name="action" defaultValue={sp.action ?? ""} className="h-(--input-height) rounded-(--input-radius) border border-border-strong bg-surface px-3 text-base">
+          <select id="action" name="action" defaultValue={sp.action ?? ""} className="h-(--input-height) w-full max-w-full rounded-(--input-radius) border border-border-strong bg-surface px-3 text-base">
             <option value="">All changes</option>
             {Object.entries(AUDIT_ACTIONS).map(([key, label]) => (
               <option key={key} value={key}>
@@ -86,7 +86,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                 <li key={row.id} className="p-4">
                   <details>
                     <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                      <span className="flex flex-col">
+                      <span className="flex min-w-0 flex-col">
                         <span className="font-medium">{row.actionLabel}</span>
                         <span className="text-sm text-text-muted">
                           {who} · {describeEntity(row.entityType, row.entityId)}
@@ -104,12 +104,12 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
                         </p>
                       ) : null}
                       {hasDetails ? (
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div className="min-w-0">
                             <p className="pb-1 text-text-muted">Before</p>
                             <pre className="overflow-x-auto rounded-(--radius-control) bg-surface-sunken p-2 font-mono text-xs">{JSON.stringify(row.before ?? null, null, 2)}</pre>
                           </div>
-                          <div>
+                          <div className="min-w-0">
                             <p className="pb-1 text-text-muted">After</p>
                             <pre className="overflow-x-auto rounded-(--radius-control) bg-surface-sunken p-2 font-mono text-xs">{JSON.stringify(row.after ?? null, null, 2)}</pre>
                           </div>

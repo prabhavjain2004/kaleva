@@ -54,6 +54,15 @@ const serverSchema = z
     RAZORPAY_KEY_ID: optionalString,
     RAZORPAY_KEY_SECRET: optionalString,
     PHONE_VERIFIER: z.enum(["none", "dev"]).default("none"),
+    /** Subscription billing provider adapter. Only the generic one exists until the provider is chosen (Q8). */
+    BILLING_PROVIDER: z.enum(["generic"]).default("generic"),
+    /** Shared secret that signs subscription billing webhooks. Without it the webhook route answers 503. */
+    BILLING_WEBHOOK_SECRET: optionalString,
+    /** Shared secret that signs online customer payment webhooks. Without it the route answers 503. */
+    PAYMENT_WEBHOOK_SECRET: optionalString,
+    /** Seller details printed on Kaleva's own invoices. Unreviewed by an accountant until H.6. */
+    SERVICE_INVOICE_SELLER_NAME: optionalString,
+    SERVICE_INVOICE_SELLER_GSTIN: optionalString,
     CRON_SECRET: optionalString,
   })
   .superRefine((env, ctx) => {

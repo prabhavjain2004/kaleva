@@ -3,7 +3,6 @@
 import * as React from "react";
 import {
   AlertCircle,
-  Ban,
   Banknote,
   Check,
   CheckCircle2,
@@ -41,9 +40,12 @@ import {
   issueRefundAction,
   recordPaymentAction,
   splitBillAction,
+  createPayLinkAction,
   voidBillAction,
   voidBillLineAction,
 } from "@/app/(staff)/app/(shell)/billing/actions";
+import { applyCouponAction, linkBillAction } from "@/app/(staff)/app/(shell)/guests/actions";
+import { printReceiptAction } from "@/app/(staff)/app/(shell)/settings/printers/actions";
 
 export type BillScreenProps = {
   bill: BillDetailView;
@@ -51,6 +53,13 @@ export type BillScreenProps = {
   pendingOrdersCount?: number;
   userDiscountLimitPercent?: number;
   receiptToken?: string | null;
+  /** Online payment (Tech_8.4): whether it is switched on, and how earlier attempts on this bill ended. */
+  online?: {
+    available: boolean;
+    attempts: { id: string; status: string; amountPaise: number; failureReason: string | null }[];
+  };
+  /** Guests a paid bill can be attached to (Tech_9.4.2). Empty when the person cannot manage guests. */
+  guests?: { id: string; name: string; maskedPhone: string }[];
 };
 
 const DISCOUNT_REASONS = [
@@ -75,6 +84,8 @@ export function BillScreen({
   pendingOrdersCount = 0,
   userDiscountLimitPercent = 10,
   receiptToken,
+  online,
+  guests = [],
 }: BillScreenProps) {
   // Dialog states
   const [paymentOpen, setPaymentOpen] = React.useState(false);
@@ -85,6 +96,12 @@ export function BillScreen({
   const [voidLineId, setVoidLineId] = React.useState<string | null>(null);
   const [compLineId, setCompLineId] = React.useState<string | null>(null);
   const [voidBillOpen, setVoidBillOpen] = React.useState(false);
+  const [couponCode, setCouponCode] = React.useState("");
+  const [note, setNote] = React.useState<{ tone: "ok" | "error"; text: string } | null>(null);
+  const [guestId, setGuestId] = React.useState("");
+  const [payLinkOpen, setPayLinkOpen] = React.useState(false);
+  const [payLink, setPayLink] = React.useState<string | null>(null);
+  const [payLinkError, setPayLinkError] = React.useState<string | null>(null);
 
   // Form states
   const [paymentMethod, setPaymentMethod] = React.useState<
@@ -211,6 +228,70 @@ export function BillScreen({
     }
   };
 
+  const handleApplyCoupon = async () => {
+    setIsSubmitting(true);
+    setNote(null);
+    try {
+      const fd = new FormData();
+      fd.set("billId", bill.id);
+      fd.set("code", couponCode);
+      const res = await applyCouponAction({ status: "idle" }, fd);
+      if (res.status === "ok") {
+        setNote({ tone: "ok", text: res.message ?? "Coupon applied." });
+        setCouponCode("");
+      } else if (res.status === "error") {
+        setNote({ tone: "error", text: res.message });
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSendToPrinter = async () => {
+    setIsSubmitting(true);
+    setNote(null);
+    try {
+      const fd = new FormData();
+      fd.set("billId", bill.id);
+      const res = await printReceiptAction({ status: "idle" }, fd);
+      if (res.status === "ok" && res.data?.jobId) window.open(`/app/print/${res.data.jobId}`, "_blank");
+      else if (res.status === "error") setNote({ tone: "error", text: res.message });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleAttachGuest = async () => {
+    if (!guestId) return;
+    setIsSubmitting(true);
+    setNote(null);
+    try {
+      const fd = new FormData();
+      fd.set("billId", bill.id);
+      fd.set("customerId", guestId);
+      const res = await linkBillAction({ status: "idle" }, fd);
+      if (res.status === "ok") setNote({ tone: "ok", text: res.message ?? "Attached." });
+      else if (res.status === "error") setNote({ tone: "error", text: res.message });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCreatePayLink = async () => {
+    setIsSubmitting(true);
+    setPayLinkError(null);
+    setPayLink(null);
+    try {
+      const fd = new FormData();
+      fd.set("billId", bill.id);
+      const res = await createPayLinkAction({ status: "idle" }, fd);
+      if (res.status === "ok") setPayLink(res.data?.url ?? null);
+      else if (res.status === "error") setPayLinkError(res.message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleVoidBill = async () => {
     setIsSubmitting(true);
     try {
@@ -310,10 +391,16 @@ export function BillScreen({
 
         <div className="flex items-center gap-2">
           {bill.status === "paid" && receiptToken ? (
-            <Button variant="outline" size="sm" onClick={() => setReceiptOpen(true)}>
-              <Printer className="mr-1.5 h-4 w-4" />
-              Print Receipt
-            </Button>
+            <>
+              <Button variant="outline" size="sm" onClick={() => setReceiptOpen(true)}>
+                <Printer className="mr-1.5 h-4 w-4" />
+                Print Receipt
+              </Button>
+              <Button variant="outline" size="sm" onClick={handleSendToPrinter} disabled={isSubmitting}>
+                <Printer className="mr-1.5 h-4 w-4" />
+                Send to printer
+              </Button>
+            </>
           ) : null}
           {bill.status === "open" && bill.paidPaise === 0 ? (
             <Button
@@ -567,14 +654,19 @@ export function BillScreen({
                       <Split className="mr-1.5 h-4 w-4" />
                       Split Bill
                     </Button>
-                    <Button
-                      variant="outline"
-                      className="col-span-2"
-                      onClick={() => setVoidBillOpen(true)}
-                    >
-                      <Ban className="mr-1.5 h-4 w-4" />
-                      Void bill
-                    </Button>
+                    {online?.available ? (
+                      <Button
+                        variant="outline"
+                        className="col-span-2"
+                        onClick={() => {
+                          setPayLinkOpen(true);
+                          void handleCreatePayLink();
+                        }}
+                      >
+                        <CreditCard className="mr-1.5 h-4 w-4" />
+                        Pay online
+                      </Button>
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -590,6 +682,38 @@ export function BillScreen({
                     <Printer className="mr-1.5 h-4 w-4" />
                     Thermal Receipt
                   </Button>
+                ) : null}
+
+                {bill.status === "paid" && guests.length > 0 ? (
+                  <div className="flex flex-col gap-2 border-t border-border pt-3">
+                    <label htmlFor="attach-guest" className="text-xs font-semibold text-text-muted">
+                      Attach this visit to a guest
+                    </label>
+                    <div className="flex gap-2">
+                      <select
+                        id="attach-guest"
+                        value={guestId}
+                        onChange={(e) => setGuestId(e.target.value)}
+                        className="h-(--input-height) min-w-0 flex-1 rounded-(--input-radius) border border-border-strong bg-surface px-3 text-base text-text"
+                      >
+                        <option value="">Choose a guest</option>
+                        {guests.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name} {g.maskedPhone}
+                          </option>
+                        ))}
+                      </select>
+                      <Button type="button" variant="outline" onClick={handleAttachGuest} disabled={isSubmitting || !guestId}>
+                        Attach
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+
+                {note ? (
+                  <p role="status" className={note.tone === "error" ? "text-sm text-danger" : "text-sm text-text-muted"}>
+                    {note.text}
+                  </p>
                 ) : null}
               </div>
             </CardContent>
@@ -711,6 +835,24 @@ export function BillScreen({
           </DialogHeader>
 
           <div className="flex flex-col gap-4 py-3">
+            <div className="flex flex-col gap-2 border-b border-border pb-3">
+              <label htmlFor="coupon-code" className="text-xs font-semibold text-text-muted">
+                Coupon code
+              </label>
+              <div className="flex gap-2">
+                <Input
+                  id="coupon-code"
+                  value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value)}
+                  placeholder="DIWALI10"
+                  autoCapitalize="characters"
+                />
+                <Button type="button" variant="outline" onClick={handleApplyCoupon} disabled={isSubmitting || !couponCode.trim()}>
+                  Apply coupon
+                </Button>
+              </div>
+            </div>
+
             {/* Type toggle */}
             <div className="grid grid-cols-2 gap-2">
               <Button
@@ -951,6 +1093,59 @@ export function BillScreen({
             </Button>
             <Button variant="danger" onClick={handleVoidLine} disabled={isSubmitting}>
               Confirm Void
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 9a. Pay online: a link the guest opens on their phone */}
+      <Dialog open={payLinkOpen} onOpenChange={setPayLinkOpen}>
+        <DialogContent className="sm:max-w-[420px]">
+          <DialogHeader>
+            <DialogTitle>Pay online</DialogTitle>
+            <DialogDescription>
+              Show the guest this link. They pay on their phone. The bill is marked paid only when
+              the payment is confirmed, not when they return to the page.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3 py-2">
+            {payLinkError ? (
+              <p role="alert" className="text-sm text-danger">
+                {payLinkError}
+              </p>
+            ) : payLink ? (
+              <>
+                <label htmlFor="pay-link" className="text-xs font-semibold text-text-muted">
+                  Payment link
+                </label>
+                <Input
+                  id="pay-link"
+                  readOnly
+                  value={payLink}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+                <p className="text-xs text-text-muted">The link works for 30 minutes.</p>
+              </>
+            ) : (
+              <p className="text-sm text-text-muted">Preparing the link</p>
+            )}
+            {online?.attempts?.length ? (
+              <ul className="flex flex-col gap-1 border-t border-border pt-3 text-xs">
+                {online.attempts.map((a) => (
+                  <li key={a.id}>
+                    <span className="font-medium capitalize">{a.status}</span>{" "}
+                    <MoneyText paise={a.amountPaise} />
+                    {a.failureReason ? (
+                      <span className="text-danger">: {a.failureReason}</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPayLinkOpen(false)}>
+              Close
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -35,3 +35,11 @@ export async function emitEvent(tx: Tx, event: OutboxEventInput): Promise<string
 }
 
 export { outboxEvents };
+
+export {
+  clearOutboxConsumers,
+  outboxConsumersFor,
+  registerOutboxConsumer,
+  type OutboxConsumer,
+  type OutboxEventRow,
+} from "./consumers";

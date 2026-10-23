@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { withPlatformRole } from "@/lib/db/scope";
+import { forSystem } from "@/lib/db/scope";
 import { createPlatformAdmin } from "@/modules/platform";
 import {
   changeSubscriptionPlan,
@@ -22,6 +22,9 @@ import { addTaxRate } from "@/modules/taxes";
 import { createTable, getTableQr } from "@/modules/tables";
 import { confirmOrder, getTableBoard, placeOrder, type TableContext } from "@/modules/orders";
 import { getOrCreateBillForSession, recordPayment } from "@/modules/billing";
+import { unzipSync, strFromU8 } from "fflate";
+import { getExportDownload, issueExportDownloadToken, listExports, runExportJobs } from "@/modules/exports";
+import { registerTenantDataExportBuilder } from "@/modules/subscriptions";
 import { withTestDatabase } from "../support/harness";
 import { makeTenant, uniqueEmail, PASSWORD, type Tenant } from "../support/fixtures";
 
@@ -225,16 +228,35 @@ describe("Phase 8 — Platform Admin, Plans & Subscriptions", () => {
     expect(otpFlag?.hasOverride).toBe(true);
   });
 
-  it("Scenario 8: Full restaurant data export", async () => {
-    const exported = await exportTenantData(A.ownerCtx);
-    expect(exported.version).toBe("1.0");
-    expect(exported.organization.id).toBe(A.orgId);
-    expect(exported.outlets.length).toBeGreaterThanOrEqual(1);
-    expect(exported.tables.length).toBeGreaterThanOrEqual(1);
-    expect(exported.categories.length).toBeGreaterThanOrEqual(1);
-    expect(exported.items.length).toBeGreaterThanOrEqual(1);
-    expect(exported.billsCount).toBeGreaterThanOrEqual(1);
-    expect(exported.ordersCount).toBeGreaterThanOrEqual(1);
+  it("Scenario 8: Full restaurant data export is built by a job and downloaded as a zip", async () => {
+    registerTenantDataExportBuilder();
+    const { exportId } = await exportTenantData(A.ownerCtx);
+    const run = await runExportJobs();
+    expect(run.ready).toBeGreaterThanOrEqual(1);
+    const mine = await listExports(A.ownerCtx);
+    expect(mine.find((e) => e.id === exportId)?.status).toBe("ready");
+
+    const file = await getExportDownload(A.ownerCtx, issueExportDownloadToken(exportId, A.orgId));
+    expect(file.contentType).toBe("application/zip");
+    const files = unzipSync(new Uint8Array(file.bytes));
+    expect(Object.keys(files).sort()).toEqual(
+      expect.arrayContaining(["restaurant.json", "bills.csv", "payments.csv", "menu_items.csv", "orders.csv"]),
+    );
+    const summary = JSON.parse(strFromU8(files["restaurant.json"]!)) as {
+      version: string;
+      organization: { id: string };
+      billsCount: number;
+      ordersCount: number;
+    };
+    expect(summary.version).toBe("2.0");
+    expect(summary.organization.id).toBe(A.orgId);
+    expect(summary.billsCount).toBeGreaterThanOrEqual(1);
+    expect(summary.ordersCount).toBeGreaterThanOrEqual(1);
+    expect(strFromU8(files["payments.csv"]!)).toContain("Business date");
+
+    // A restaurant Admin of another restaurant cannot use the link.
+    const other = await makeTenant("p8-other");
+    await expect(getExportDownload(other.ownerCtx, issueExportDownloadToken(exportId, A.orgId))).rejects.toMatchObject({ code: "not_found" });
   });
 
   it("Scenario 9: Tenant deletion grace period and cancellation", async () => {
@@ -252,7 +274,8 @@ describe("Phase 8 — Platform Admin, Plans & Subscriptions", () => {
   });
 
   it("Scenario 10: Idempotent webhook processing", async () => {
-    await withPlatformRole({}, async (tx) => {
+    // Webhook payloads are written by system work, never by a restaurant or the platform console.
+    await forSystem(async (tx) => {
       const eventId = `evt_test_${Date.now()}`;
       const first = await recordWebhookEvent(tx, {
         provider: "razorpay",

@@ -3,8 +3,9 @@ import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { can, forTenant, type TenantContext } from "@/modules/access";
-import { assertBranchVisible } from "@/modules/tenancy";
+import { assertBranchVisible, currentBusinessDate } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
+import { getOnlinePaymentProvider } from "./online";
 import { bills, payments, refunds } from "./schema";
 
 export type IssueRefundInput = {
@@ -69,10 +70,24 @@ export const issueRefund = defineService(
         if (!payment || payment.billId !== bill.id) {
           throw AppError.notFound("Payment tender not found on this bill.");
         }
+        if (input.amountPaise > payment.amountPaise) {
+          throw AppError.rule("A refund cannot be more than the payment it is for.");
+        }
+
+        // An online payment is refunded through the gateway too, or the guest would never get the
+        // money back (Tech_8.4.3). The key is the same for the same refund, so a retry is safe.
+        if (payment.method === "online" && payment.reference) {
+          const { providerRefundId } = await getOnlinePaymentProvider().refund({
+            providerPaymentId: payment.reference,
+            amountPaise: input.amountPaise,
+            idempotencyKey: `refund:${payment.id}:${bill.refundedPaise}:${input.amountPaise}`,
+          });
+          input = { ...input, notes: [input.notes?.trim(), `Gateway refund ${providerRefundId}`].filter(Boolean).join(" | ") };
+        }
       }
 
       const now = new Date();
-      const businessDate = input.businessDate ?? now.toISOString().split("T")[0]!;
+      const businessDate = input.businessDate ?? (await currentBusinessDate(tx, bill.branchId, now));
 
       const [refund] = await tx
         .insert(refunds)

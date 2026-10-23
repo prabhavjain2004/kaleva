@@ -13,7 +13,7 @@ export {
   orderSentCopy,
   type OrderStatusValue,
 } from "./status";
-export { CANCELLATION_REASONS } from "./cancellation";
+export { CANCELLATION_REASONS } from "./cancellation-reasons";
 export {
   TICKET_STATUSES,
   SERVICE_REQUEST_TYPES,

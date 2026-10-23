@@ -84,6 +84,8 @@ export function ReportsDashboard({
   const [isGlossaryOpen, setIsGlossaryOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [exportType, setExportType] = useState<ExportType>("sales");
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportNote, setExportNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
   const [fromDate, setFromDate] = useState(initialFrom);
   const [toDate, setToDate] = useState(initialTo);
@@ -133,10 +135,36 @@ export function ReportsDashboard({
     }
   };
 
-  const handleExport = () => {
-    const url = `/api/reports/export?type=${exportType}&branchId=${branchId}&from=${fromDate}&to=${toDate}`;
-    window.open(url, "_blank");
-    setIsExportOpen(false);
+  const handleExport = async () => {
+    setExportBusy(true);
+    setExportNote(null);
+    try {
+      const url = `/api/reports/export?type=${exportType}&branchId=${branchId}&from=${fromDate}&to=${toDate}`;
+      const res = await fetch(url, { credentials: "same-origin" });
+      if (res.status === 202) {
+        // A big report is built in the background and sent by email (Tech_7.4.2).
+        setExportNote({ tone: "ok", text: "This report is large. We are preparing it and will email you a link that works for 24 hours." });
+        return;
+      }
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+        setExportNote({ tone: "error", text: body?.error?.message ?? "We could not prepare that file. Try again." });
+        return;
+      }
+      const blob = await res.blob();
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1];
+      a.href = href;
+      a.download = name ?? `kaleva-${exportType}.csv`;
+      a.click();
+      URL.revokeObjectURL(href);
+      setIsExportOpen(false);
+    } catch {
+      setExportNote({ tone: "error", text: "We could not reach the server. Check your connection and try again." });
+    } finally {
+      setExportBusy(false);
+    }
   };
 
   return (
@@ -272,6 +300,11 @@ export function ReportsDashboard({
                         label: "Discounts & Voids",
                         desc: "Comps, reductions & reasons",
                       },
+                      {
+                        id: "accounting",
+                        label: "Accounting register",
+                        desc: "Paid bills by invoice number, for your accountant",
+                      },
                     ].map((item) => (
                       <button
                         key={item.id}
@@ -290,12 +323,20 @@ export function ReportsDashboard({
                     ))}
                   </div>
 
+                  {exportNote ? (
+                    <p
+                      role="status"
+                      className={cn("text-sm", exportNote.tone === "error" ? "text-danger" : "text-text-muted")}
+                    >
+                      {exportNote.text}
+                    </p>
+                  ) : null}
                   <div className="pt-2 flex justify-end gap-2">
                     <Button variant="outline" onClick={() => setIsExportOpen(false)}>
-                      Cancel
+                      Close
                     </Button>
-                    <Button onClick={handleExport} className="gap-1.5">
-                      <Download className="size-4" /> Download .CSV
+                    <Button onClick={handleExport} disabled={exportBusy} className="gap-1.5">
+                      <Download className="size-4" /> {exportBusy ? "Preparing" : "Download .CSV"}
                     </Button>
                   </div>
                 </div>

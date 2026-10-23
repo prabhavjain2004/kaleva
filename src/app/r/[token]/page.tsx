@@ -5,6 +5,8 @@ import { clientIp } from "@/lib/http/request";
 import { enforceRateLimit, RULES } from "@/lib/ratelimit";
 import { readReceiptToken, getReceiptViewData } from "@/modules/billing";
 import { CustomerReceiptView } from "@/components/public/customer-receipt";
+import { FeedbackForm } from "@/components/public/feedback-form";
+import { submitFeedbackAction } from "./actions";
 
 /** Customer receipts are private expiring links: never indexed and never sent in referrer (Tech_6.6.3). */
 export const metadata: Metadata = {
@@ -54,5 +56,5 @@ export default async function CustomerReceiptPage({
   } catch {
     return <InvalidReceipt />;
   }
-  return <CustomerReceiptView receipt={receipt} />;
+  return <CustomerReceiptView receipt={receipt} feedback={<FeedbackForm token={token} action={submitFeedbackAction} />} />;
 }

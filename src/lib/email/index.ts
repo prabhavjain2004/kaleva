@@ -9,7 +9,7 @@ import { maskEmail } from "../observability/redact";
  * Email behind an interface (Tech_1.1.2, PRD_0.7.4). A real adapter (Resend) is used when
  * RESEND_API_KEY is set. Without a key a local stand-in writes each message to `.dev-emails/`
  * (git-ignored) so the whole product works with no account. Sending never blocks or breaks the
- * request that triggered it: failures are logged and retried by the outbox job (Phase 7).
+ * request that triggered it: failures are logged. Mail that must arrive goes through the email job queue (Tech_7.6).
  */
 export type EmailMessage = {
   to: string;
@@ -95,17 +95,31 @@ export function setEmailProvider(next: EmailProvider | undefined): void {
   provider = next;
 }
 
-export async function sendEmail(message: EmailMessage): Promise<void> {
+/**
+ * Best effort: used by flows where a mail failure must not break the request (sign-up, invitations).
+ * Accepts a message or a promise of one, because templates render asynchronously. Failures are
+ * logged, never thrown. Mail that must be retried goes through the email job queue instead.
+ */
+export async function sendEmail(message: EmailMessage | Promise<EmailMessage>): Promise<void> {
+  let resolved: EmailMessage | undefined;
   try {
-    await getEmailProvider().send(message);
-    logger.info("email sent", { tag: message.tag, to: maskEmail(message.to) });
+    resolved = await message;
+    await getEmailProvider().send(resolved);
+    logger.info("email sent", { tag: resolved.tag, to: maskEmail(resolved.to) });
   } catch (error) {
     logger.error("email failed", {
-      tag: message.tag,
-      to: maskEmail(message.to),
+      tag: resolved?.tag ?? "unknown",
+      to: resolved ? maskEmail(resolved.to) : "unknown",
       error: error instanceof Error ? error.message : String(error),
     });
   }
+}
+
+/** Sends once and throws on failure, so the job queue can retry with backoff (Tech_7.6.1). */
+export async function deliverEmail(message: EmailMessage): Promise<{ id: string }> {
+  const result = await getEmailProvider().send(message);
+  logger.info("email sent", { tag: message.tag, to: maskEmail(message.to) });
+  return result;
 }
 
 /** Collects messages in memory. For tests. */

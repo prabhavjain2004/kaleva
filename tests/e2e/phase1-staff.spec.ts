@@ -34,7 +34,7 @@ test("security headers are present and the camera is blocked", async ({ request 
 test("registering sends a link, and an unconfirmed account cannot sign in", async ({ page }) => {
   ownerEmail = uniqueEmail(ownerLabel);
   await page.goto("/");
-  await page.getByRole("link", { name: "Create your restaurant" }).click();
+  await page.getByRole("link", { name: "Create your restaurant" }).first().click();
   await page.getByLabel("Your name").fill("Asha Rao");
   await page.getByLabel("Email").fill(ownerEmail);
   await page.getByLabel("Password", { exact: true }).fill("short");
@@ -116,7 +116,9 @@ test("inviting a team member sends a link that works once", async ({ page, brows
   await waiter.getByLabel("Your name").fill("Ravi Kumar");
   await waiter.getByLabel("Choose a password").fill(PASSWORD);
   await waiter.getByRole("button", { name: "Accept and create account" }).click();
-  await expect(waiter).toHaveURL(/\/app\/dashboard/);
+  // A waiter lands on the first page their level allows, the order inbox, and it opens without a Settings right.
+  await expect(waiter).toHaveURL(/\/app\/orders/);
+  await expect(waiter.locator("main h1").first()).toBeVisible();
 
   // They see only what their level allows, and a clear message elsewhere.
   const nav = waiter.getByRole("navigation", { name: "Main" }).first();

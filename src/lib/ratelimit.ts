@@ -38,6 +38,8 @@ export const RULES = {
   sensitiveAction: { name: "sensitive", limit: 30, windowSec: 60 },
   upload: { name: "upload", limit: 40, windowSec: 60 },
   scan: { name: "scan", limit: 60, windowSec: 60 },
+  /** API-key requests (sales feed, print bridge), counted by caller address so a key cannot be guessed at speed. */
+  apiKey: { name: "api-key", limit: 120, windowSec: 60 },
 } as const satisfies Record<string, RateRule>;
 
 class MemoryLimiter implements RateLimiter {

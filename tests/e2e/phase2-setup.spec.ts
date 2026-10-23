@@ -141,6 +141,7 @@ test("settings, tables and QR codes work for the owner", async ({ page }) => {
 
   // Tables: add many, then QR actions.
   await page.goto("/app/tables");
+  await page.getByRole("tab", { name: /QR & Table Setup/ }).click();
   await expect(page.getByText("No tables yet")).toBeVisible();
   await page.getByRole("button", { name: "Add tables" }).first().click();
   await page.getByLabel("Last number").fill("4");

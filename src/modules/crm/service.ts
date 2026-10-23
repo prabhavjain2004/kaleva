@@ -1,0 +1,788 @@
+import { and, asc, desc, eq, gte, ilike, inArray, or, sql } from "drizzle-orm";
+import type { Tx } from "@/lib/db";
+import { withScope } from "@/lib/db/scope";
+import { AppError } from "@/lib/errors";
+import { defineService } from "@/lib/http/pipeline";
+import { can, forTenant, type TenantContext } from "@/modules/access";
+import { audit } from "@/modules/audit";
+import { billAdjustments, bills, readReceiptToken, recalculateBillTx } from "@/modules/billing";
+import {
+  decryptPhone,
+  encryptPhone,
+  maskPhoneNumber,
+  normalizeIndianPhone,
+  phoneLookupHash,
+} from "@/modules/orders";
+import { assertBranchVisible, currentBusinessDate } from "@/modules/tenancy";
+import {
+  CONSENT_PURPOSES,
+  couponRedemptions,
+  coupons,
+  customerBillLinks,
+  customerConsents,
+  guestFeedback,
+  loyaltyLedgers,
+  loyaltyRules,
+  orgCustomers,
+  type ConsentPurpose,
+} from "./schema";
+
+/**
+ * Guest records, consent, loyalty, coupons and feedback (Tech_9.4, PRD_9.4, UX_9.4).
+ *
+ * Rules that shape this file:
+ *  - A guest belongs to one restaurant.
+ *  - Visits are linked only through a *verified* phone number. Phone verification is not built
+ *    (PRD_9.8), so nothing here matches or merges guests by phone. A person at the desk attaches a
+ *    paid bill to a guest, and that is recorded as their decision.
+ *  - Phones are encrypted and shown masked. Seeing a full number needs a permission and is audited.
+ *  - Marketing consent is explicit and can be taken back. Marketing lists include only people who agreed.
+ *  - Loyalty and coupon rules are decided on the server.
+ */
+function needView(ctx: TenantContext): void {
+  if (!can(ctx, "customers.view")) throw AppError.forbidden("You do not have permission to see guests.");
+}
+function needManage(ctx: TenantContext): void {
+  if (!can(ctx, "customers.manage")) throw AppError.forbidden("You do not have permission to change guest records.");
+}
+function needAdmin(ctx: TenantContext): void {
+  if (ctx.kind !== "admin") throw AppError.forbidden("Only an Admin can change these rules.");
+}
+
+/* ---------- Guests ---------- */
+
+export type CustomerView = {
+  id: string;
+  name: string | null;
+  maskedPhone: string;
+  visitCount: number;
+  totalSpendPaise: number;
+  loyaltyBalance: number;
+  lastVisitAt: Date | null;
+  consents: Record<ConsentPurpose, boolean>;
+};
+
+async function latestConsents(tx: Tx, customerIds: string[]): Promise<Map<string, Record<ConsentPurpose, boolean>>> {
+  const out = new Map<string, Record<ConsentPurpose, boolean>>();
+  for (const id of customerIds) out.set(id, { marketing_sms: false, receipt_whatsapp: false, loyalty: false });
+  if (customerIds.length === 0) return out;
+  const rows = await tx
+    .select()
+    .from(customerConsents)
+    .where(inArray(customerConsents.customerId, customerIds))
+    .orderBy(asc(customerConsents.createdAt), asc(customerConsents.id));
+  for (const r of rows) {
+    const entry = out.get(r.customerId);
+    if (entry) entry[r.purpose as ConsentPurpose] = r.granted;
+  }
+  return out;
+}
+
+function toView(c: typeof orgCustomers.$inferSelect, consents: Record<ConsentPurpose, boolean>): CustomerView {
+  let masked = "••••";
+  try {
+    if (c.phone) masked = maskPhoneNumber(decryptPhone(c.phone));
+  } catch {
+    masked = "••••";
+  }
+  return {
+    id: c.id,
+    name: c.name,
+    maskedPhone: masked,
+    visitCount: c.visitCount,
+    totalSpendPaise: c.totalSpendPaise,
+    loyaltyBalance: c.loyaltyBalance,
+    lastVisitAt: c.lastVisitAt,
+    consents,
+  };
+}
+
+export const createCustomer = defineService(
+  "crm.createCustomer",
+  async (
+    ctx: TenantContext,
+    input: { name: string; phone: string; notes?: string; consents?: Partial<Record<ConsentPurpose, boolean>> },
+  ): Promise<{ id: string }> => {
+    needManage(ctx);
+    const name = input.name?.trim() ?? "";
+    if (name.length < 2 || name.length > 60 || /[<>\u0000-\u001F]/.test(name)) {
+      throw AppError.validation("Enter the guest's name, 2 to 60 characters.", { name: ["Enter the guest's name, 2 to 60 characters."] });
+    }
+    const phone = normalizeIndianPhone(input.phone ?? "");
+    if (!phone) throw AppError.validation("Enter a 10-digit mobile number.", { phone: ["Enter a 10-digit mobile number."] });
+    return forTenant(ctx, async (tx) => {
+      const hash = phoneLookupHash(phone);
+      const dup = await tx.select({ id: orgCustomers.id }).from(orgCustomers).where(eq(orgCustomers.phoneHash, hash)).limit(1);
+      if (dup.length > 0) {
+        throw AppError.validation("A guest with that number already exists.", { phone: ["A guest with that number already exists."] });
+      }
+      const [row] = await tx
+        .insert(orgCustomers)
+        .values({
+          organizationId: ctx.orgId,
+          name,
+          phone: encryptPhone(phone),
+          phoneHash: hash,
+          phoneLast4: phone.slice(-4),
+          notes: input.notes?.trim() || null,
+        })
+        .returning({ id: orgCustomers.id });
+      if (!row) throw new Error("Insert returned no row");
+      for (const purpose of CONSENT_PURPOSES) {
+        if (input.consents?.[purpose]) {
+          await tx.insert(customerConsents).values({
+            organizationId: ctx.orgId,
+            customerId: row.id,
+            purpose,
+            granted: true,
+            source: "staff_entry",
+            recordedById: ctx.userId,
+          });
+        }
+      }
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "customer.created",
+        entity: { type: "customer", id: row.id },
+        requestId: ctx.requestId ?? null,
+      });
+      return { id: row.id };
+    });
+  },
+);
+
+export const listCustomers = defineService(
+  "crm.listCustomers",
+  async (ctx: TenantContext, options: { search?: string; limit?: number } = {}): Promise<CustomerView[]> => {
+    needView(ctx);
+    return forTenant(ctx, async (tx) => {
+      const term = options.search?.trim();
+      const rows = await tx
+        .select()
+        .from(orgCustomers)
+        .where(term ? or(ilike(orgCustomers.name, `%${term.replace(/[%_]/g, "")}%`), eq(orgCustomers.phoneLast4, term.slice(-4))) : undefined)
+        .orderBy(desc(orgCustomers.lastVisitAt), asc(orgCustomers.name))
+        .limit(Math.min(options.limit ?? 100, 300));
+      const consents = await latestConsents(tx, rows.map((r) => r.id));
+      return rows.map((r) => toView(r, consents.get(r.id)!));
+    });
+  },
+);
+
+export const getCustomer = defineService(
+  "crm.getCustomer",
+  async (ctx: TenantContext, customerId: string) => {
+    needView(ctx);
+    return forTenant(ctx, async (tx) => {
+      const [row] = await tx.select().from(orgCustomers).where(eq(orgCustomers.id, customerId)).limit(1);
+      if (!row) throw AppError.notFound("Guest not found.");
+      const consents = await latestConsents(tx, [row.id]);
+      const ledger = await tx
+        .select()
+        .from(loyaltyLedgers)
+        .where(eq(loyaltyLedgers.customerId, customerId))
+        .orderBy(desc(loyaltyLedgers.createdAt))
+        .limit(20);
+      return {
+        ...toView(row, consents.get(row.id)!),
+        notes: row.notes,
+        ledger: ledger.map((l) => ({ id: l.id, pointsChange: l.pointsChange, reason: l.reason, note: l.note, createdAt: l.createdAt })),
+      };
+    });
+  },
+);
+
+/** The full number. A permission is needed and every view is recorded (UX_9.4.1). */
+export const revealCustomerPhone = defineService(
+  "crm.revealCustomerPhone",
+  async (ctx: TenantContext, customerId: string): Promise<string> => {
+    if (!can(ctx, "customers.view_full_phone")) {
+      throw AppError.forbidden("You do not have permission to see full phone numbers.");
+    }
+    return forTenant(ctx, async (tx) => {
+      const [row] = await tx.select({ phone: orgCustomers.phone }).from(orgCustomers).where(eq(orgCustomers.id, customerId)).limit(1);
+      if (!row?.phone) throw AppError.notFound("Guest not found.");
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "customer.phone_viewed",
+        entity: { type: "customer", id: customerId },
+        requestId: ctx.requestId ?? null,
+      });
+      return decryptPhone(row.phone);
+    });
+  },
+);
+
+export const updateCustomer = defineService(
+  "crm.updateCustomer",
+  async (ctx: TenantContext, customerId: string, patch: { name?: string; notes?: string }): Promise<void> => {
+    needManage(ctx);
+    return forTenant(ctx, async (tx) => {
+      const set: Partial<typeof orgCustomers.$inferInsert> = { updatedAt: new Date() };
+      if (patch.name !== undefined) {
+        const name = patch.name.trim();
+        if (name.length < 2 || name.length > 60 || /[<>\u0000-\u001F]/.test(name)) {
+          throw AppError.validation("Enter the guest's name, 2 to 60 characters.", { name: ["Enter the guest's name, 2 to 60 characters."] });
+        }
+        set.name = name;
+      }
+      if (patch.notes !== undefined) set.notes = patch.notes.trim().slice(0, 500) || null;
+      const updated = await tx.update(orgCustomers).set(set).where(eq(orgCustomers.id, customerId)).returning({ id: orgCustomers.id });
+      if (updated.length === 0) throw AppError.notFound("Guest not found.");
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "customer.updated",
+        entity: { type: "customer", id: customerId },
+        requestId: ctx.requestId ?? null,
+      });
+    });
+  },
+);
+
+/** Consent is explicit and can be taken back. Each change is its own row, so the history is kept. */
+export const setCustomerConsent = defineService(
+  "crm.setCustomerConsent",
+  async (ctx: TenantContext, customerId: string, purpose: ConsentPurpose, granted: boolean): Promise<void> => {
+    needManage(ctx);
+    if (!(CONSENT_PURPOSES as readonly string[]).includes(purpose)) {
+      throw AppError.validation("Choose what the guest agreed to.");
+    }
+    return forTenant(ctx, async (tx) => {
+      const [row] = await tx.select({ id: orgCustomers.id }).from(orgCustomers).where(eq(orgCustomers.id, customerId)).limit(1);
+      if (!row) throw AppError.notFound("Guest not found.");
+      await tx.insert(customerConsents).values({
+        organizationId: ctx.orgId,
+        customerId,
+        purpose,
+        granted,
+        source: "staff_entry",
+        recordedById: ctx.userId,
+      });
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "customer.consent_changed",
+        entity: { type: "customer", id: customerId },
+        after: { purpose, granted },
+        requestId: ctx.requestId ?? null,
+      });
+    });
+  },
+);
+
+/** Only guests who agreed to marketing messages (UX_9.4.1). */
+export const listMarketingAudience = defineService(
+  "crm.listMarketingAudience",
+  async (ctx: TenantContext): Promise<CustomerView[]> => {
+    needView(ctx);
+    const all = await listCustomers(ctx, { limit: 300 });
+    return all.filter((c) => c.consents.marketing_sms);
+  },
+);
+
+export type RetentionSummary = { guests: number; repeatGuests: number; activeLast30Days: number; averageSpendPaise: number };
+
+export const getRetentionSummary = defineService(
+  "crm.getRetentionSummary",
+  async (ctx: TenantContext): Promise<RetentionSummary> => {
+    needView(ctx);
+    return forTenant(ctx, async (tx) => {
+      const since = new Date(Date.now() - 30 * 86_400_000);
+      const [row] = await tx
+        .select({
+          guests: sql<number>`count(*)::int`,
+          repeat: sql<number>`count(*) filter (where ${orgCustomers.visitCount} >= 2)::int`,
+          active: sql<number>`count(*) filter (where ${orgCustomers.lastVisitAt} >= ${since})::int`,
+          spend: sql<string>`coalesce(sum(${orgCustomers.totalSpendPaise}), 0)`,
+          visits: sql<string>`coalesce(sum(${orgCustomers.visitCount}), 0)`,
+        })
+        .from(orgCustomers);
+      const visits = Number(row?.visits ?? 0);
+      return {
+        guests: row?.guests ?? 0,
+        repeatGuests: row?.repeat ?? 0,
+        activeLast30Days: row?.active ?? 0,
+        averageSpendPaise: visits > 0 ? Math.round(Number(row?.spend ?? 0) / visits) : 0,
+      };
+    });
+  },
+);
+
+/* ---------- Loyalty ---------- */
+
+export type LoyaltyRulesView = {
+  enabled: boolean;
+  pointsPerBlock: number;
+  blockPaise: number;
+  pointValuePaise: number;
+  minRedeemPoints: number;
+};
+
+const DEFAULT_RULES: LoyaltyRulesView = { enabled: false, pointsPerBlock: 1, blockPaise: 10000, pointValuePaise: 100, minRedeemPoints: 10 };
+
+async function readRules(tx: Tx, organizationId: string): Promise<LoyaltyRulesView> {
+  const [r] = await tx.select().from(loyaltyRules).where(eq(loyaltyRules.organizationId, organizationId)).limit(1);
+  return r
+    ? { enabled: r.enabled, pointsPerBlock: r.pointsPerBlock, blockPaise: r.blockPaise, pointValuePaise: r.pointValuePaise, minRedeemPoints: r.minRedeemPoints }
+    : DEFAULT_RULES;
+}
+
+/** Points for a bill: "1 point for every Rs 100" is `pointsPerBlock` per `blockPaise`, rounded down. */
+export function pointsForBill(totalPaise: number, rules: Pick<LoyaltyRulesView, "pointsPerBlock" | "blockPaise">): number {
+  if (totalPaise <= 0) return 0;
+  return Math.floor(totalPaise / rules.blockPaise) * rules.pointsPerBlock;
+}
+
+export const getLoyaltyRules = defineService(
+  "crm.getLoyaltyRules",
+  async (ctx: TenantContext): Promise<LoyaltyRulesView> => {
+    needView(ctx);
+    return forTenant(ctx, (tx) => readRules(tx, ctx.orgId));
+  },
+);
+
+export const saveLoyaltyRules = defineService(
+  "crm.saveLoyaltyRules",
+  async (ctx: TenantContext, input: LoyaltyRulesView): Promise<void> => {
+    needAdmin(ctx);
+    for (const v of [input.pointsPerBlock, input.blockPaise, input.pointValuePaise, input.minRedeemPoints]) {
+      if (!Number.isInteger(v) || v <= 0) throw AppError.validation("Every number must be a whole number above zero.");
+    }
+    await forTenant(ctx, async (tx) => {
+      await tx
+        .insert(loyaltyRules)
+        .values({ organizationId: ctx.orgId, ...input })
+        .onConflictDoUpdate({ target: loyaltyRules.organizationId, set: { ...input, updatedAt: new Date() } });
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "coupon.updated",
+        entity: { type: "loyalty_rules", id: ctx.orgId },
+        after: input,
+        requestId: ctx.requestId ?? null,
+      });
+    });
+  },
+);
+
+/**
+ * A person at the desk attaches a *paid* bill to a guest. Once per bill. It counts a visit and the
+ * spend, and awards points when the loyalty rule is on and the guest agreed to loyalty (PRD_9.4.2).
+ */
+export const linkBillToCustomer = defineService(
+  "crm.linkBillToCustomer",
+  async (ctx: TenantContext, customerId: string, billId: string): Promise<{ pointsAwarded: number }> => {
+    needManage(ctx);
+    return forTenant(ctx, async (tx) => {
+      const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).for("update");
+      if (!bill) throw AppError.notFound("Bill not found.");
+      await assertBranchVisible(tx, bill.branchId);
+      if (bill.status !== "paid") throw AppError.rule("Only a paid bill can be attached to a guest.");
+      if (bill.isTest) throw AppError.rule("A practice bill cannot be attached to a guest.");
+      const [customer] = await tx.select().from(orgCustomers).where(eq(orgCustomers.id, customerId)).for("update");
+      if (!customer) throw AppError.notFound("Guest not found.");
+
+      const already = await tx.select({ id: customerBillLinks.id }).from(customerBillLinks).where(eq(customerBillLinks.billId, billId)).limit(1);
+      if (already.length > 0) throw AppError.rule("This bill is already attached to a guest.");
+
+      const rules = await readRules(tx, ctx.orgId);
+      const consents = await latestConsents(tx, [customerId]);
+      const loyaltyOk = rules.enabled && consents.get(customerId)?.loyalty === true;
+      const points = loyaltyOk ? pointsForBill(bill.totalPaise, rules) : 0;
+      const now = new Date();
+
+      await tx.insert(customerBillLinks).values({
+        organizationId: ctx.orgId,
+        branchId: bill.branchId,
+        customerId,
+        billId,
+        spendPaise: bill.totalPaise,
+        pointsAwarded: points,
+        linkedById: ctx.userId,
+      });
+      await tx
+        .update(orgCustomers)
+        .set({
+          visitCount: sql`${orgCustomers.visitCount} + 1`,
+          totalSpendPaise: sql`${orgCustomers.totalSpendPaise} + ${bill.totalPaise}`,
+          loyaltyBalance: sql`${orgCustomers.loyaltyBalance} + ${points}`,
+          lastVisitAt: now,
+          updatedAt: now,
+        })
+        .where(eq(orgCustomers.id, customerId));
+      if (points > 0) {
+        await tx.insert(loyaltyLedgers).values({
+          organizationId: ctx.orgId,
+          customerId,
+          pointsChange: points,
+          reason: "order_earned",
+          referenceType: "bill",
+          referenceId: billId,
+          createdById: ctx.userId,
+        });
+      }
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        branchId: bill.branchId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "customer.updated",
+        entity: { type: "customer", id: customerId },
+        after: { billId, spendPaise: bill.totalPaise, pointsAwarded: points },
+        requestId: ctx.requestId ?? null,
+      });
+      return { pointsAwarded: points };
+    });
+  },
+);
+
+/** A manual change with a reason, for a mistake or a gift. The balance never goes below zero. */
+export const adjustLoyaltyPoints = defineService(
+  "crm.adjustLoyaltyPoints",
+  async (ctx: TenantContext, customerId: string, delta: number, reason: string): Promise<{ balance: number }> => {
+    needManage(ctx);
+    if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 100000) {
+      throw AppError.validation("Enter a whole number of points, more or less than zero.", { points: ["Enter a whole number of points."] });
+    }
+    const why = reason?.trim() ?? "";
+    if (why.length < 3) throw AppError.validation("Say why, in a few words.", { reason: ["Say why, in a few words."] });
+    return forTenant(ctx, async (tx) => {
+      const updated = await tx
+        .update(orgCustomers)
+        .set({ loyaltyBalance: sql`${orgCustomers.loyaltyBalance} + ${delta}`, updatedAt: new Date() })
+        .where(and(eq(orgCustomers.id, customerId), sql`${orgCustomers.loyaltyBalance} + ${delta} >= 0`))
+        .returning({ balance: orgCustomers.loyaltyBalance });
+      if (updated.length === 0) {
+        const [exists] = await tx.select({ id: orgCustomers.id }).from(orgCustomers).where(eq(orgCustomers.id, customerId)).limit(1);
+        if (!exists) throw AppError.notFound("Guest not found.");
+        throw AppError.rule("That would take the points below zero.");
+      }
+      await tx.insert(loyaltyLedgers).values({
+        organizationId: ctx.orgId,
+        customerId,
+        pointsChange: delta,
+        reason: "manual_adjustment",
+        referenceType: "manual",
+        note: why,
+        createdById: ctx.userId,
+      });
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "loyalty.adjusted",
+        entity: { type: "customer", id: customerId },
+        after: { delta },
+        reason: why,
+        requestId: ctx.requestId ?? null,
+      });
+      return { balance: updated[0]!.balance };
+    });
+  },
+);
+
+/** Spends points as a discount on an open bill. The value comes from the rule, never from the caller. */
+export const redeemLoyaltyPoints = defineService(
+  "crm.redeemLoyaltyPoints",
+  async (ctx: TenantContext, customerId: string, billId: string, points: number): Promise<{ discountPaise: number }> => {
+    needManage(ctx);
+    if (!can(ctx, "discounts.apply")) throw AppError.forbidden("You do not have permission to give discounts.");
+    if (!Number.isInteger(points) || points <= 0) throw AppError.validation("Enter the points to use.", { points: ["Enter the points to use."] });
+    return forTenant(ctx, async (tx) => {
+      const rules = await readRules(tx, ctx.orgId);
+      if (!rules.enabled) throw AppError.rule("Loyalty points are not switched on.");
+      if (points < rules.minRedeemPoints) throw AppError.rule(`The least you can use at once is ${rules.minRedeemPoints} points.`);
+
+      const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).for("update");
+      if (!bill) throw AppError.notFound("Bill not found.");
+      await assertBranchVisible(tx, bill.branchId);
+      if (bill.status === "paid" || bill.status === "void" || bill.frozenAt) {
+        throw AppError.rule("A discount cannot be added to this bill any more.");
+      }
+      const discount = Math.min(points * rules.pointValuePaise, bill.subtotalPaise);
+      if (discount <= 0) throw AppError.rule("There is nothing to take a discount from yet.");
+      const usedPoints = Math.min(points, Math.ceil(discount / rules.pointValuePaise));
+
+      const updated = await tx
+        .update(orgCustomers)
+        .set({ loyaltyBalance: sql`${orgCustomers.loyaltyBalance} - ${usedPoints}`, updatedAt: new Date() })
+        .where(and(eq(orgCustomers.id, customerId), sql`${orgCustomers.loyaltyBalance} >= ${usedPoints}`))
+        .returning({ id: orgCustomers.id });
+      if (updated.length === 0) {
+        const [exists] = await tx.select({ id: orgCustomers.id }).from(orgCustomers).where(eq(orgCustomers.id, customerId)).limit(1);
+        if (!exists) throw AppError.notFound("Guest not found.");
+        throw AppError.rule("The guest does not have that many points.");
+      }
+      await tx.insert(loyaltyLedgers).values({
+        organizationId: ctx.orgId,
+        customerId,
+        pointsChange: -usedPoints,
+        reason: "reward_redeemed",
+        referenceType: "bill",
+        referenceId: billId,
+        createdById: ctx.userId,
+      });
+      await tx.insert(billAdjustments).values({
+        organizationId: bill.organizationId,
+        branchId: bill.branchId,
+        billId: bill.id,
+        billLineId: null,
+        type: "amount_discount",
+        percentBp: null,
+        amountPaise: discount,
+        reason: `Loyalty points (${usedPoints})`,
+        appliedById: ctx.userId,
+        approvedById: null,
+      });
+      await recalculateBillTx(tx, billId);
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        branchId: bill.branchId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "loyalty.redeemed",
+        entity: { type: "customer", id: customerId },
+        after: { billId, points: usedPoints, discountPaise: discount },
+        requestId: ctx.requestId ?? null,
+      });
+      return { discountPaise: discount };
+    });
+  },
+);
+
+/* ---------- Coupons ---------- */
+
+export type CouponInput = {
+  code: string;
+  description?: string;
+  type: "percent" | "amount";
+  value: number;
+  minBillPaise?: number;
+  validFrom?: string;
+  validTo?: string;
+  maxUses?: number;
+};
+export type CouponView = CouponInput & { id: string; usedCount: number; active: boolean };
+
+export const createCoupon = defineService(
+  "crm.createCoupon",
+  async (ctx: TenantContext, input: CouponInput): Promise<{ id: string }> => {
+    needAdmin(ctx);
+    const code = input.code?.trim().toUpperCase() ?? "";
+    if (!/^[A-Z0-9_-]{3,20}$/.test(code)) {
+      throw AppError.validation("Use 3 to 20 letters, numbers or dashes for the code.", { code: ["Use 3 to 20 letters, numbers or dashes for the code."] });
+    }
+    if (input.type !== "percent" && input.type !== "amount") throw AppError.validation("Choose a percent or an amount.");
+    if (!Number.isInteger(input.value) || input.value <= 0 || (input.type === "percent" && input.value > 10000)) {
+      throw AppError.validation("Enter a valid value.", { value: ["Enter a valid value."] });
+    }
+    for (const d of [input.validFrom, input.validTo]) {
+      if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) throw AppError.validation("Enter dates as dates.");
+    }
+    if (input.validFrom && input.validTo && input.validFrom > input.validTo) {
+      throw AppError.validation("The end date is before the start date.", { validTo: ["The end date is before the start date."] });
+    }
+    if (input.maxUses !== undefined && (!Number.isInteger(input.maxUses) || input.maxUses <= 0)) {
+      throw AppError.validation("Enter how many times it can be used.", { maxUses: ["Enter how many times it can be used."] });
+    }
+    return forTenant(ctx, async (tx) => {
+      const dup = await tx.select({ id: coupons.id }).from(coupons).where(sql`upper(${coupons.code}) = ${code}`).limit(1);
+      if (dup.length > 0) throw AppError.validation("That code is already in use.", { code: ["That code is already in use."] });
+      const [row] = await tx
+        .insert(coupons)
+        .values({
+          organizationId: ctx.orgId,
+          code,
+          description: input.description?.trim() || null,
+          type: input.type,
+          value: input.value,
+          minBillPaise: input.minBillPaise ?? 0,
+          validFrom: input.validFrom ?? null,
+          validTo: input.validTo ?? null,
+          maxUses: input.maxUses ?? null,
+        })
+        .returning({ id: coupons.id });
+      if (!row) throw new Error("Insert returned no row");
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "coupon.created",
+        entity: { type: "coupon", id: row.id },
+        after: { code, type: input.type, value: input.value },
+        requestId: ctx.requestId ?? null,
+      });
+      return { id: row.id };
+    });
+  },
+);
+
+export const listCoupons = defineService(
+  "crm.listCoupons",
+  async (ctx: TenantContext): Promise<CouponView[]> => {
+    needView(ctx);
+    return forTenant(ctx, async (tx) => {
+      const rows = await tx.select().from(coupons).orderBy(desc(coupons.createdAt));
+      return rows.map((c) => ({
+        id: c.id,
+        code: c.code,
+        description: c.description ?? undefined,
+        type: c.type as "percent" | "amount",
+        value: c.value,
+        minBillPaise: c.minBillPaise,
+        validFrom: c.validFrom ?? undefined,
+        validTo: c.validTo ?? undefined,
+        maxUses: c.maxUses ?? undefined,
+        usedCount: c.usedCount,
+        active: c.active,
+      }));
+    });
+  },
+);
+
+export const setCouponActive = defineService(
+  "crm.setCouponActive",
+  async (ctx: TenantContext, couponId: string, active: boolean): Promise<void> => {
+    needAdmin(ctx);
+    await forTenant(ctx, async (tx) => {
+      const updated = await tx.update(coupons).set({ active, updatedAt: new Date() }).where(eq(coupons.id, couponId)).returning({ id: coupons.id });
+      if (updated.length === 0) throw AppError.notFound("Coupon not found.");
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "coupon.updated",
+        entity: { type: "coupon", id: couponId },
+        after: { active },
+        requestId: ctx.requestId ?? null,
+      });
+    });
+  },
+);
+
+/**
+ * Applies a coupon to an open bill. Every limit is checked here: switched on, inside its dates,
+ * not used up, the bill big enough, and a bill takes one coupon. A used-up count is taken with a
+ * guarded update, so two cashiers cannot both use the last one.
+ */
+export const applyCouponToBill = defineService(
+  "crm.applyCouponToBill",
+  async (ctx: TenantContext, billId: string, code: string): Promise<{ discountPaise: number }> => {
+    if (!can(ctx, "discounts.apply")) throw AppError.forbidden("You do not have permission to give discounts.");
+    const wanted = code?.trim().toUpperCase() ?? "";
+    if (!wanted) throw AppError.validation("Enter the coupon code.", { code: ["Enter the coupon code."] });
+    return forTenant(ctx, async (tx) => {
+      const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).for("update");
+      if (!bill) throw AppError.notFound("Bill not found.");
+      await assertBranchVisible(tx, bill.branchId);
+      if (bill.status === "paid" || bill.status === "void" || bill.frozenAt) {
+        throw AppError.rule("A coupon cannot be added to this bill any more.");
+      }
+      // The same message for a code that does not exist and one that is not allowed, so codes cannot be guessed.
+      const refuse = () => AppError.rule("That coupon cannot be used on this bill.");
+      const [coupon] = await tx.select().from(coupons).where(sql`upper(${coupons.code}) = ${wanted}`).for("update");
+      if (!coupon || !coupon.active) throw refuse();
+      const today = await currentBusinessDate(tx, bill.branchId);
+      if ((coupon.validFrom && today < coupon.validFrom) || (coupon.validTo && today > coupon.validTo)) throw refuse();
+      if (bill.subtotalPaise < coupon.minBillPaise) {
+        throw AppError.rule(`This coupon needs a bill of at least ₹${(coupon.minBillPaise / 100).toFixed(2)}.`);
+      }
+      const taken = await tx.select({ id: couponRedemptions.id }).from(couponRedemptions).where(eq(couponRedemptions.billId, billId)).limit(1);
+      if (taken.length > 0) throw AppError.rule("This bill already has a coupon.");
+
+      const used = await tx
+        .update(coupons)
+        .set({ usedCount: sql`${coupons.usedCount} + 1`, updatedAt: new Date() })
+        .where(and(eq(coupons.id, coupon.id), sql`(${coupons.maxUses} is null or ${coupons.usedCount} < ${coupons.maxUses})`))
+        .returning({ id: coupons.id });
+      if (used.length === 0) throw refuse();
+
+      const discount =
+        coupon.type === "percent"
+          ? Math.min(Math.round((bill.subtotalPaise * coupon.value) / 10000), bill.subtotalPaise)
+          : Math.min(coupon.value, bill.subtotalPaise);
+      if (discount <= 0) throw refuse();
+
+      await tx.insert(billAdjustments).values({
+        organizationId: bill.organizationId,
+        branchId: bill.branchId,
+        billId: bill.id,
+        billLineId: null,
+        type: coupon.type === "percent" ? "percent_discount" : "amount_discount",
+        percentBp: coupon.type === "percent" ? coupon.value : null,
+        amountPaise: coupon.type === "percent" ? discount : discount,
+        reason: `Coupon ${coupon.code}`,
+        appliedById: ctx.userId,
+        approvedById: null,
+      });
+      await tx.insert(couponRedemptions).values({
+        organizationId: ctx.orgId,
+        branchId: bill.branchId,
+        couponId: coupon.id,
+        billId,
+        discountPaise: discount,
+        redeemedById: ctx.userId,
+      });
+      await recalculateBillTx(tx, billId);
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        branchId: bill.branchId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "bill.discount_applied",
+        entity: { type: "bill", id: billId },
+        after: { coupon: coupon.code, discountPaise: discount },
+        requestId: ctx.requestId ?? null,
+      });
+      return { discountPaise: discount };
+    });
+  },
+);
+
+/* ---------- Feedback (UX_9.4) ---------- */
+
+/** A guest rates a visit from the receipt link. The link is the proof; one rating per bill. */
+export const submitFeedback = defineService(
+  "crm.submitFeedback",
+  async (receiptToken: string, rating: number, comment?: string): Promise<void> => {
+    const payload = readReceiptToken(receiptToken);
+    if (!payload) throw AppError.notFound("This link has expired or is not valid.");
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      throw AppError.validation("Choose 1 to 5 stars.", { rating: ["Choose 1 to 5 stars."] });
+    }
+    const text = comment?.trim().slice(0, 500) || null;
+    if (text && /[<>]/.test(text)) throw AppError.validation("Please leave out symbols like < and >.", { comment: ["Please leave out symbols like < and >."] });
+    await withScope({ orgId: payload.organizationId, branchIds: [payload.branchId] }, async (tx) => {
+      const [bill] = await tx.select({ id: bills.id, status: bills.status, branchId: bills.branchId }).from(bills).where(eq(bills.id, payload.billId)).limit(1);
+      if (!bill || bill.status !== "paid") throw AppError.notFound("This link has expired or is not valid.");
+      const inserted = await tx
+        .insert(guestFeedback)
+        .values({ organizationId: payload.organizationId, branchId: bill.branchId, billId: bill.id, rating, comment: text })
+        .onConflictDoNothing()
+        .returning({ id: guestFeedback.id });
+      if (inserted.length === 0) throw AppError.rule("Thank you. You have already rated this visit.");
+    });
+  },
+  { tenantScoped: false },
+);
+
+export type FeedbackSummary = { count: number; average: number; recent: { rating: number; comment: string | null; createdAt: Date }[] };
+
+export const getFeedbackSummary = defineService(
+  "crm.getFeedbackSummary",
+  async (ctx: TenantContext, branchId: string, sinceDays = 30): Promise<FeedbackSummary> => {
+    if (!can(ctx, "customers.view", { branchId })) throw AppError.forbidden("You do not have permission to see guests.");
+    return forTenant(ctx, async (tx) => {
+      await assertBranchVisible(tx, branchId);
+      const since = new Date(Date.now() - sinceDays * 86_400_000);
+      const where = and(eq(guestFeedback.branchId, branchId), gte(guestFeedback.createdAt, since));
+      const [agg] = await tx
+        .select({ count: sql<number>`count(*)::int`, avg: sql<string>`coalesce(avg(${guestFeedback.rating}), 0)` })
+        .from(guestFeedback)
+        .where(where);
+      const recent = await tx.select().from(guestFeedback).where(where).orderBy(desc(guestFeedback.createdAt)).limit(20);
+      return {
+        count: agg?.count ?? 0,
+        average: Math.round(Number(agg?.avg ?? 0) * 10) / 10,
+        recent: recent.map((r) => ({ rating: r.rating, comment: r.comment, createdAt: r.createdAt })),
+      };
+    });
+  },
+);

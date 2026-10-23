@@ -1,16 +1,16 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
-import { withPlatformRole } from "@/lib/db/scope";
+import { forSystem, withPlatformRole } from "@/lib/db/scope";
+import { emitEvent } from "@/lib/outbox";
+import { formatInZone } from "@/lib/time";
+import { enqueueExport } from "@/modules/exports";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { audit } from "@/modules/audit";
 import { forTenant, type TenantContext } from "@/modules/access";
 import { organizations, branches, organizationMemberships } from "@/modules/tenancy/schema";
-import { stations } from "@/modules/stations/schema";
-import { areas, tables } from "@/modules/tables/schema";
-import { menuCategories, menuItems } from "@/modules/menu/schema";
-import { bills } from "@/modules/billing/schema";
-import { orders } from "@/modules/orders/schema";
+import { getServiceInvoice, listServiceInvoices, type ServiceInvoiceView } from "./invoices";
+import { usagePeriod } from "./usage";
 import { entitlementOverrides, featureFlagOverrides, featureFlags, planPrices, plans, subscriptions, tenantDeletions, usageRecords } from "./schema";
 import type {
   BillingCycle,
@@ -18,7 +18,6 @@ import type {
   PlanView,
   SubscriptionStatus,
   SubscriptionView,
-  TenantDataExport,
   UsageMeter,
 } from "./types";
 
@@ -274,6 +273,15 @@ export const changeSubscriptionPlan = defineService(
     // from inside this one deadlocks on those uncommitted plan rows.
     const currentSub = await getTenantSubscription(ctx);
 
+    // A plan that is overdue, suspended or ended cannot be brought back by picking a plan. Only
+    // paying the open invoice (or the platform team) does that.
+    if (currentSub.status !== "trial" && currentSub.status !== "active") {
+      throw AppError.rule(
+        "Your plan needs attention before it can be changed. Pay the open invoice or contact support.",
+        { details: { status: currentSub.status } },
+      );
+    }
+
     return forTenant(ctx, async (tx) => {
       await ensureDefaultPlans(tx);
 
@@ -284,6 +292,34 @@ export const changeSubscriptionPlan = defineService(
         .limit(1);
 
       if (!targetPlan) throw AppError.notFound("Plan not found");
+
+      // A restaurant cannot move to a plan it already outgrows. It removes the extras first, so a
+      // downgrade never leaves it over a limit it cannot fix (Tech_8.2.2).
+      const [outletRow] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(branches)
+        .where(and(eq(branches.organizationId, ctx.orgId), eq(branches.status, "active")));
+      const [staffRow] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(organizationMemberships)
+        .where(
+          and(
+            eq(organizationMemberships.organizationId, ctx.orgId),
+            eq(organizationMemberships.status, "active"),
+          ),
+        );
+      if ((outletRow?.n ?? 0) > targetPlan.maxOutlets) {
+        throw AppError.rule(
+          `You have ${outletRow?.n} outlets and the ${targetPlan.name} plan includes ${targetPlan.maxOutlets}. Remove or archive outlets first.`,
+          { details: { metric: "outlets", current: outletRow?.n, limit: targetPlan.maxOutlets } },
+        );
+      }
+      if ((staffRow?.n ?? 0) > targetPlan.maxStaff) {
+        throw AppError.rule(
+          `You have ${staffRow?.n} team members and the ${targetPlan.name} plan includes ${targetPlan.maxStaff}. Deactivate some first.`,
+          { details: { metric: "staff", current: staffRow?.n, limit: targetPlan.maxStaff } },
+        );
+      }
 
       const now = new Date();
       const periodDurationDays = input.billingCycle === "annual" ? 365 : 30;
@@ -363,7 +399,7 @@ export const checkLimit = defineService(
         const [cnt] = await tx
           .select({ count: sql<number>`count(*)::int` })
           .from(branches)
-          .where(and(eq(branches.organizationId, ctx.orgId), sql`${branches.status} <> 'deleted'`));
+          .where(and(eq(branches.organizationId, ctx.orgId), eq(branches.status, "active")));
 
         const current = cnt?.count ?? 0;
         if (current >= effectiveLimit) {
@@ -393,7 +429,7 @@ export const checkLimit = defineService(
         }
       } else if (metric === "monthly_orders") {
         effectiveLimit = override?.limitValue ?? sub.limits.maxMonthlyOrders;
-        const yearMonth = new Date().toISOString().slice(0, 7);
+        const yearMonth = usagePeriod();
         const [usage] = await tx
           .select({ count: usageRecords.count })
           .from(usageRecords)
@@ -469,7 +505,7 @@ export const getUsageMeters = defineService(
       const [outletCountRow] = await tx
         .select({ count: sql<number>`count(*)::int` })
         .from(branches)
-        .where(and(eq(branches.organizationId, ctx.orgId), sql`${branches.status} <> 'deleted'`));
+        .where(and(eq(branches.organizationId, ctx.orgId), eq(branches.status, "active")));
       const outletsCurrent = outletCountRow?.count ?? 0;
       const outletsMax = sub.limits.maxOutlets;
 
@@ -487,7 +523,7 @@ export const getUsageMeters = defineService(
       const staffMax = sub.limits.maxStaff;
 
       // Orders this month
-      const yearMonth = new Date().toISOString().slice(0, 7);
+      const yearMonth = usagePeriod();
       const [ordersRow] = await tx
         .select({ count: usageRecords.count })
         .from(usageRecords)
@@ -684,7 +720,13 @@ export const suspendTenant = defineService(
 
       await tx
         .update(subscriptions)
-        .set({ status: "suspended", updatedAt: new Date() })
+        .set({
+          status: "suspended",
+          suspendedBy: "platform",
+          statusChangedAt: new Date(),
+          noticeSentFor: "suspended",
+          updatedAt: new Date(),
+        })
         .where(eq(subscriptions.organizationId, orgId));
 
       await audit(tx, {
@@ -697,6 +739,17 @@ export const suspendTenant = defineService(
         after: { status: "suspended" },
       });
     });
+    // The Owner is told. Sent through the outbox so a mail problem never blocks the action.
+    await forSystem((tx) =>
+      emitEvent(tx, {
+        organizationId: orgId,
+        type: "tenant.lifecycle",
+        aggregateType: "organization",
+        aggregateId: orgId,
+        payload: { kind: "suspended_by_platform" },
+        dedupeKey: `tenant-suspended:${orgId}:${Date.now()}`,
+      }),
+    );
   },
   { tenantScoped: false },
 );
@@ -728,7 +781,13 @@ export const reactivateTenant = defineService(
 
       await tx
         .update(subscriptions)
-        .set({ status: "active", updatedAt: new Date() })
+        .set({
+          status: "active",
+          suspendedBy: null,
+          statusChangedAt: new Date(),
+          noticeSentFor: null,
+          updatedAt: new Date(),
+        })
         .where(eq(subscriptions.organizationId, orgId));
 
       await audit(tx, {
@@ -741,6 +800,16 @@ export const reactivateTenant = defineService(
         after: { status: "active" },
       });
     });
+    await forSystem((tx) =>
+      emitEvent(tx, {
+        organizationId: orgId,
+        type: "tenant.lifecycle",
+        aggregateType: "organization",
+        aggregateId: orgId,
+        payload: { kind: "reactivated_by_platform" },
+        dedupeKey: `tenant-reactivated:${orgId}:${Date.now()}`,
+      }),
+    );
   },
   { tenantScoped: false },
 );
@@ -792,6 +861,17 @@ export const requestTenantDeletion = defineService(
         .update(organizations)
         .set({ status: "pending_deletion", updatedAt: new Date() })
         .where(eq(organizations.id, ctx.orgId));
+      await emitEvent(tx, {
+        organizationId: ctx.orgId,
+        type: "tenant.lifecycle",
+        aggregateType: "organization",
+        aggregateId: ctx.orgId,
+        payload: {
+          kind: "deletion_requested",
+          date: formatInZone(scheduledFor, "Asia/Kolkata", { dateStyle: "medium" }),
+        },
+        dedupeKey: `tenant-deletion-requested:${ctx.orgId}:${scheduledFor.toISOString()}`,
+      });
 
       await audit(tx, {
         organizationId: ctx.orgId,
@@ -826,10 +906,24 @@ export const cancelTenantDeletion = defineService(
           ),
         );
 
+      // Back to what it was before: a restaurant that was suspended stays suspended.
+      const [sub] = await tx
+        .select({ status: subscriptions.status })
+        .from(subscriptions)
+        .where(eq(subscriptions.organizationId, ctx.orgId))
+        .limit(1);
       await tx
         .update(organizations)
-        .set({ status: "active", updatedAt: new Date() })
-        .where(eq(organizations.id, ctx.orgId));
+        .set({ status: sub?.status === "suspended" ? "suspended" : "active", updatedAt: new Date() })
+        .where(and(eq(organizations.id, ctx.orgId), eq(organizations.status, "pending_deletion")));
+      await emitEvent(tx, {
+        organizationId: ctx.orgId,
+        type: "tenant.lifecycle",
+        aggregateType: "organization",
+        aggregateId: ctx.orgId,
+        payload: { kind: "deletion_cancelled" },
+        dedupeKey: `tenant-deletion-cancelled:${ctx.orgId}:${Date.now()}`,
+      });
 
       await audit(tx, {
         organizationId: ctx.orgId,
@@ -843,71 +937,34 @@ export const cancelTenantDeletion = defineService(
 );
 
 /**
- * Full data export in JSON format (Tech_8.6.2, UX_8.6.1).
+ * Asks for a full data export: a zip with JSON and CSV files, built by a job and delivered by an
+ * emailed link that works for 24 hours (Tech_8.6.2, UX_8.6.1). Only an Admin can ask.
  */
 export const exportTenantData = defineService(
   "subscriptions.exportTenantData",
-  async (ctx: TenantContext): Promise<TenantDataExport> => {
+  async (ctx: TenantContext): Promise<{ exportId: string }> => {
     if (ctx.kind !== "admin") {
       throw AppError.forbidden("Only restaurant Admins can export restaurant data.");
     }
+    return enqueueExport(ctx, { kind: "tenant_data", what: "Your full restaurant data export" });
+  },
+);
 
-    return forTenant(ctx, async (tx) => {
-      const [org] = await tx.select().from(organizations).where(eq(organizations.id, ctx.orgId));
-      if (!org) throw AppError.notFound("Organization not found");
+/** Kaleva's invoices to this restaurant, newest first. Admins only: it is a billing matter. */
+export const listMyInvoices = defineService(
+  "subscriptions.listMyInvoices",
+  async (ctx: TenantContext): Promise<ServiceInvoiceView[]> => {
+    if (ctx.kind !== "admin") throw AppError.forbidden("Only restaurant Admins can see invoices.");
+    return forTenant(ctx, (tx) => listServiceInvoices(tx));
+  },
+);
 
-      const branchList = await tx.select().from(branches).where(eq(branches.organizationId, ctx.orgId));
-      const stationList = await tx.select().from(stations).where(eq(stations.organizationId, ctx.orgId));
-      const areaList = await tx.select().from(areas).where(eq(areas.organizationId, ctx.orgId));
-      const tableList = await tx.select().from(tables).where(eq(tables.organizationId, ctx.orgId));
-      const categoryList = await tx.select().from(menuCategories).where(eq(menuCategories.organizationId, ctx.orgId));
-      const itemList = await tx.select().from(menuItems).where(eq(menuItems.organizationId, ctx.orgId));
-
-      const [billsCountRow] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(bills)
-        .where(eq(bills.organizationId, ctx.orgId));
-
-      const [ordersCountRow] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(orders)
-        .where(eq(orders.organizationId, ctx.orgId));
-
-      await audit(tx, {
-        organizationId: ctx.orgId,
-        actor: { type: "staff", id: ctx.userId },
-        action: "tenant.data_exported",
-        entity: { type: "organization", id: ctx.orgId },
-        requestId: ctx.requestId ?? null,
-      });
-
-      return {
-        exportedAt: new Date().toISOString(),
-        version: "1.0",
-        organization: {
-          id: org.id,
-          name: org.name,
-          outletMode: org.outletMode,
-          status: org.status,
-          legalName: org.legalName,
-          gstin: org.gstin,
-          createdAt: org.createdAt.toISOString(),
-        },
-        outlets: branchList.map((b) => ({
-          id: b.id,
-          name: b.name,
-          timezone: b.timezone,
-          businessDayCutoff: b.businessDayCutoff,
-          status: b.status,
-        })),
-        stations: stationList.map((s) => ({ id: s.id, name: s.name, branchId: s.branchId })),
-        areas: areaList.map((a) => ({ id: a.id, name: a.name, branchId: a.branchId })),
-        tables: tableList.map((t) => ({ id: t.id, label: t.label, branchId: t.branchId, seats: t.seats })),
-        categories: categoryList.map((c) => ({ id: c.id, name: c.name, status: c.status })),
-        items: itemList.map((i) => ({ id: i.id, name: i.name, categoryId: i.categoryId, dietaryMark: i.dietaryMark, status: i.status })),
-        billsCount: billsCountRow?.count ?? 0,
-        ordersCount: ordersCountRow?.count ?? 0,
-      };
-    });
+export const getMyInvoice = defineService(
+  "subscriptions.getMyInvoice",
+  async (ctx: TenantContext, invoiceId: string): Promise<ServiceInvoiceView> => {
+    if (ctx.kind !== "admin") throw AppError.forbidden("Only restaurant Admins can see invoices.");
+    const invoice = await forTenant(ctx, (tx) => getServiceInvoice(tx, invoiceId));
+    if (!invoice) throw AppError.notFound("Invoice not found.");
+    return invoice;
   },
 );

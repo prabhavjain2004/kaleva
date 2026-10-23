@@ -4,6 +4,7 @@ import {
   IBM_Plex_Mono,
   IBM_Plex_Sans,
   Karla,
+  Noto_Sans_Devanagari,
   Playfair_Display_SC,
 } from "next/font/google";
 
@@ -56,6 +57,15 @@ export const archivo = Archivo({
   display: "swap",
   preload: false,
   variable: "--font-archivo",
+});
+
+/** Hindi text on the guest screens (UX_9.7.1). Loaded only where it is used. */
+export const notoDevanagari = Noto_Sans_Devanagari({
+  subsets: ["devanagari", "latin"],
+  weight: ["400", "500", "600"],
+  display: "swap",
+  preload: false,
+  variable: "--font-devanagari",
 });
 
 export const interfaceFontClasses = `${plexSans.variable} ${plexMono.variable} ${bricolage.variable}`;

@@ -5,16 +5,20 @@ import { usePathname } from "next/navigation";
 import { Fragment } from "react";
 import {
   BarChart3,
+  Boxes,
   ChefHat,
+  Contact,
   ClipboardList,
   History,
   LayoutDashboard,
   Receipt,
   Settings,
   ShieldCheck,
+  ShoppingCart,
   Table2,
   UtensilsCrossed,
   Users,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -33,6 +37,10 @@ const ICONS: Record<string, LucideIcon> = {
   team: Users,
   access: ShieldCheck,
   activity: History,
+  inventory: Boxes,
+  purchases: ShoppingCart,
+  expenses: Wallet,
+  guests: Contact,
 };
 
 function isActive(pathname: string, href: string): boolean {

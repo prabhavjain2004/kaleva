@@ -56,7 +56,7 @@ export const organizations = pgTable(
     check("organizations_outlet_mode_chk", sql`${t.outletMode} in ('single', 'multi')`),
     check(
       "organizations_status_chk",
-      sql`${t.status} in ('active', 'suspended', 'pending_deletion')`,
+      sql`${t.status} in ('active', 'suspended', 'pending_deletion', 'deleted')`,
     ),
     // The organisation is visible only as itself. Creation sets app.org_id to the new id first.
     pgPolicy("organizations_self", {

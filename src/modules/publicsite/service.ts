@@ -1,3 +1,5 @@
+import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n";
+import { translateMenu } from "@/modules/translations";
 import type { Tx } from "@/lib/db";
 import { forPublicReader } from "@/lib/db/scope";
 import {
@@ -112,9 +114,15 @@ async function buildOutlet(
 }
 
 /** The menu a guest can read for one outlet right now: published, not hidden, inside its times. Sold-out dishes stay, marked. */
-export async function loadPublicMenu(tx: Tx, branchId: string, now: Date): Promise<PublicMenu> {
+export async function loadPublicMenu(
+  tx: Tx,
+  branchId: string,
+  now: Date,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<PublicMenu> {
   const effective = await loadEffectiveMenu(tx, branchId, now);
-  const visible = guestVisible(effective);
+  // Names and descriptions in the guest's language where the restaurant has written them (Tech_9.7.2).
+  const visible = await translateMenu(tx, locale, guestVisible(effective));
   const media = await getMediaViews(tx, visible.items.map((i) => i.imageAssetId));
   const featured = await getFeaturedForGuests(tx, branchId, now);
   const settings = await getBranchSettingsValues(tx, branchId);
@@ -197,7 +205,11 @@ export type TableMenu = {
  * The menu for a scanned table. Like the public page, but for one table: it carries the table's name and whether ordering is
  * open right now. The page is never cached (Tech_4.1.3).
  */
-export async function loadTableMenu(scanned: ScannedTable, now: Date = new Date()): Promise<TableMenu | null> {
+export async function loadTableMenu(
+  scanned: ScannedTable,
+  now: Date = new Date(),
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<TableMenu | null> {
   const org = await readOrganization({ orgId: scanned.organizationId });
   if (!org || org.status !== "active") return null;
   return forPublicReader(scanned.organizationId, async (tx) => {
@@ -208,7 +220,7 @@ export async function loadTableMenu(scanned: ScannedTable, now: Date = new Date(
     if (!branch) return null;
     const handlesByBranch = await readOutletHandles(tx);
     const outlet = await buildOutlet(tx, branch, handlesByBranch, now);
-    const menu = await loadPublicMenu(tx, branch.id, now);
+    const menu = await loadPublicMenu(tx, branch.id, now, locale);
     const handle = (await readCurrentHandle(tx, scanned.organizationId)) ?? "";
     const brand = await loadBrand(tx, scanned.organizationId, org.name, handle, page);
     const reason = !outlet.orderingEnabled ? "off" : !outlet.open ? "closed" : null;

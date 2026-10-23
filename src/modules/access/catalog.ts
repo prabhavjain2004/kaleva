@@ -19,7 +19,8 @@ export type PermissionArea =
   | "reports"
   | "staff"
   | "settings"
-  | "inventory";
+  | "inventory"
+  | "expenses";
 
 export const AREA_LABELS: Record<PermissionArea, string> = {
   menu: "Menu",
@@ -35,6 +36,7 @@ export const AREA_LABELS: Record<PermissionArea, string> = {
   staff: "Team",
   settings: "Settings and public page",
   inventory: "Inventory",
+  expenses: "Expenses",
 };
 
 /** Display order of the areas in the access-level editor. */
@@ -52,6 +54,7 @@ export const AREA_ORDER: PermissionArea[] = [
   "staff",
   "settings",
   "inventory",
+  "expenses",
 ];
 
 type PermissionDef = {
@@ -347,6 +350,27 @@ export const PERMISSIONS = {
     module: "inventory",
     requires: ["inventory.view"],
   },
+  "expenses.view": {
+    area: "expenses",
+    label: "See expenses",
+    summary: "See expenses",
+    description: "See the expenses of the outlets they work in. Expenses are never part of sales.",
+  },
+  "expenses.manage": {
+    area: "expenses",
+    label: "Record expenses",
+    summary: "Record and change expenses",
+    description: "Add expenses, attach receipts and mark them paid.",
+    requires: ["expenses.view"],
+  },
+  "expenses.approve": {
+    area: "expenses",
+    label: "Approve expenses",
+    summary: "Approve large expenses",
+    description: "Decide expenses above the limit. Nobody approves their own.",
+    sensitive: true,
+    requires: ["expenses.view"],
+  },
   "purchases.manage": {
     area: "inventory",
     label: "Manage purchases",
@@ -372,6 +396,7 @@ export const ADMIN_ONLY_ACTIONS = [
   "organization.delete",
   "audit.view",
   "ownership.transfer",
+  "integrations.manage",
 ] as const;
 export type AdminOnlyAction = (typeof ADMIN_ONLY_ACTIONS)[number];
 

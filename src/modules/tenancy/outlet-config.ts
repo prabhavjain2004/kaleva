@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { isUuid } from "@/lib/id";
+import { businessDate, DEFAULT_CUTOFF, DEFAULT_TIMEZONE } from "@/lib/time";
 import { branchHours, branchSettings, branches, organizations } from "./schema";
 import type { HoursInterval } from "./hours";
 
@@ -65,6 +66,16 @@ export async function getBranchDetails(tx: Tx, branchId: string): Promise<Branch
   if (!isUuid(branchId)) return null;
   const [row] = await tx.select().from(branches).where(eq(branches.id, branchId)).limit(1);
   return row ? toDetails(row) : null;
+}
+
+/**
+ * The business date (YYYY-MM-DD) an instant belongs to for an outlet: its own time zone and its
+ * day cut-off. Everything that stamps a business date uses this, so an order, its payment and its
+ * refund always land on the same day (Tech_7.1.3).
+ */
+export async function currentBusinessDate(tx: Tx, branchId: string, at: Date = new Date()): Promise<string> {
+  const details = await getBranchDetails(tx, branchId);
+  return businessDate(at, details?.timezone ?? DEFAULT_TIMEZONE, details?.businessDayCutoff ?? DEFAULT_CUTOFF);
 }
 
 export async function listBranchDetails(tx: Tx): Promise<BranchDetails[]> {

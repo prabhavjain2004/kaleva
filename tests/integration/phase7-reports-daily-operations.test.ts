@@ -19,6 +19,7 @@ import {
 import {
   closeDay,
   exportReportCsv,
+  type ReportExportResult,
   getDailyCloseStatus,
   getDiscountsAndVoidsReport,
   getItemPerformanceReport,
@@ -91,6 +92,12 @@ beforeAll(async () => {
 
   table1 = await setupTable(A, "R-01");
 });
+
+/** These reports are far below the row limit, so they come back at once rather than as a job. */
+function direct(result: ReportExportResult): { filename: string; csv: string } {
+  if (result.queued) throw new Error("Expected the export to be returned directly");
+  return result;
+}
 
 describe("Phase 7 — Reports & Daily Operations", () => {
   const today = new Date().toISOString().split("T")[0]!;
@@ -319,11 +326,11 @@ describe("Phase 7 — Reports & Daily Operations", () => {
 
   it("7.4: exports CSV streams for sales, items, payments, and discounts", async () => {
     // 1. Sales CSV
-    const salesExport = await exportReportCsv(A.ownerCtx, "sales", {
+    const salesExport = direct(await exportReportCsv(A.ownerCtx, "sales", {
       branchId: A.branchId,
       from: today,
       to: today,
-    });
+    }));
     expect(salesExport.filename).toMatch(/kaleva-sales-.*\.csv/);
     expect(salesExport.csv).toContain(
       "Date,Bills Count,Net Sales (₹),Total Billed (₹),Collected (₹)",
@@ -331,11 +338,11 @@ describe("Phase 7 — Reports & Daily Operations", () => {
     expect(salesExport.csv).toContain(today);
 
     // 2. Items CSV
-    const itemsExport = await exportReportCsv(A.ownerCtx, "items", {
+    const itemsExport = direct(await exportReportCsv(A.ownerCtx, "items", {
       branchId: A.branchId,
       from: today,
       to: today,
-    });
+    }));
     expect(itemsExport.filename).toMatch(/kaleva-items-.*\.csv/);
     expect(itemsExport.csv).toContain(
       "Item Name,Variant,Quantity Sold,Gross (₹),Discount (₹),Net (₹)",
@@ -344,11 +351,11 @@ describe("Phase 7 — Reports & Daily Operations", () => {
     expect(itemsExport.csv).toContain("Dum Biryani");
 
     // 3. Payments CSV
-    const paymentsExport = await exportReportCsv(A.ownerCtx, "payments", {
+    const paymentsExport = direct(await exportReportCsv(A.ownerCtx, "payments", {
       branchId: A.branchId,
       from: today,
       to: today,
-    });
+    }));
     expect(paymentsExport.filename).toMatch(/kaleva-payments-.*\.csv/);
     expect(paymentsExport.csv).toContain(
       "Payment Method,Transactions Count,Amount Collected (₹),Share (%)",
@@ -357,11 +364,11 @@ describe("Phase 7 — Reports & Daily Operations", () => {
     expect(paymentsExport.csv).toContain("UPI");
 
     // 4. Discounts CSV
-    const discountsExport = await exportReportCsv(A.ownerCtx, "discounts", {
+    const discountsExport = direct(await exportReportCsv(A.ownerCtx, "discounts", {
       branchId: A.branchId,
       from: today,
       to: today,
-    });
+    }));
     expect(discountsExport.filename).toMatch(/kaleva-discounts-.*\.csv/);
     expect(discountsExport.csv).toContain("Date,Adjustment Type,Amount (₹),Reason,Bill ID");
     expect(discountsExport.csv).toContain("Guest Courtesy");

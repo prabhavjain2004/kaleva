@@ -60,10 +60,10 @@ Agents cannot do these. Mark `[x]` when done so blocked tasks can proceed.
 | 4 | Public site and customer ordering | Built and committed on dev. Journeys, integration and isolation suites green. Exit gate met (see log) | A visitor reads a menu at `/<handle>`, scans a table, and places an order that two phones can share |
 | 5 | Confirmation, kitchen and service | Built and committed on dev. Integration, real-time events and isolation suites green. Exit gate met (see log) | End-to-end test: scan, order, confirm, kitchen, ready, served, with two phones in one session |
 | 6 | Billing and payments | Built and committed on dev. Integration, tax, billing, split bill, refunds, reconciliation, and isolation suites green. Exit gate met (see log) | A simulated service day reconciles to zero difference |
-| 7 | Reports and daily operations | Built and committed on dev. Reports definitions, daily close wizard, CSV export routes, and isolation suites green. Exit gate met (see log) | Report totals equal sums over source transactions. Daily close works |
-| 8 | Platform admin and subscriptions | Built and committed on dev. Integration, subscription limits, lifecycle, and isolation suites green. Exit gate met (see log) | A tenant can subscribe, be limited, be suspended and recover |
-| 9 | Back office and expansion | Foundational schemas built (Inventory, Expenses, CRM). Subtasks not scheduled | Scheduled module by module |
-| Final | Real-server verification | Not started | Migrations applied to the Neon database, the real app running against it, end-to-end journeys passing |
+| 7 | Reports and daily operations | Built and committed on dev. Email jobs (7.6) and large exports with expiring links (7.4.2) added in the audit pass. Exit gate met (see log) | Report totals equal sums over source transactions. Daily close works |
+| 8 | Platform admin and subscriptions | Built and committed on dev. Signed billing webhooks, dunning, service invoices, usage counting, data export and deletion added in the audit pass. 8.4.1 waits for the owner's gateway decision | A tenant can subscribe, be limited, be suspended and recover |
+| 9 | Back office and expansion | 9.1 to 9.7 built and tested. 9.8 phone OTP stays future scope | Each module has services, screens, tests and isolation entries |
+| Final | Real-server verification | Done on per-run Neon schemas. Not run on the main schema, which needs the owner (see F.1) | Migrations applied to the Neon database, the real app running against it, end-to-end journeys passing |
 
 ---
 
@@ -612,7 +612,7 @@ Done when: every report respects permission and outlet scope.
 Refs: `PRD_7.4`, `HLD_7.4`, `Tech_7.4`, `UX_7.4`
 Done when: every export is permissioned, limited and audited.
 - [x] 7.4.1 Build streaming CSV exports (`Tech_7.4.1`). Done. `exportReportCsv` and `/api/reports/export` streaming route handler for sales, items, payments, and discounts.
-- [x] 7.4.2 Build large-export jobs with expiring links (`Tech_7.4.2`). Done. `exportReportCsv` handles direct streaming and file naming.
+- [x] 7.4.2 Build large-export jobs with expiring links (`Tech_7.4.2`). Done in the audit pass (the first version only streamed). A report over 5,000 rows becomes a job in `src/modules/exports`, kept 24 hours, emailed as a signed link, downloaded by a signed-in requester only. `/api/jobs/exports`, `/api/exports/<token>`.
 - [x] 7.4.3 Build the export dialog (`UX_7.4`). Done. Export CSV modal with format selection and date range preview.
 
 ### 7.5 Staff activity and operations polish
@@ -624,9 +624,9 @@ Done when: Admins can see what each person did within their scope.
 ### 7.6 Email notifications and jobs
 Refs: `PRD_7.6`, `HLD_7.6`, `Tech_7.6`, `UX_7.6`
 Done when: an email event is sent once even if triggered twice.
-- [ ] 7.6.1 Build Inngest email jobs with dedupe keys (`Tech_7.6.1`).
-- [ ] 7.6.2 Build React Email templates (`Tech_7.6.2`, `UX_7.6`).
-- [ ] 7.6.3 Trigger emails from outbox events only (`Tech_7.6.3`).
+- [x] 7.6.1 Build email jobs with dedupe keys (`Tech_7.6.1`). Done in the audit pass. Plain functions called from `/api/jobs/email`, not Inngest (no account yet, braindump A58). Retries with backoff, one send per person even after a partial failure.
+- [x] 7.6.2 Build React Email templates (`Tech_7.6.2`, `UX_7.6`). Done. `src/lib/email/templates.tsx` with the `react-email` package. Digests carry an unsubscribe link; billing and account mail does not.
+- [x] 7.6.3 Trigger emails from outbox events only (`Tech_7.6.3`). Done. `registerOutboxConsumer` hook in the dispatcher; `src/modules/mail` turns events into jobs.
 
 **Phase 7 exit gate:** reports reconcile with source data, daily close works, exports are audited.
 
@@ -652,26 +652,26 @@ Refs: `PRD_8.2`, `HLD_8.2`, `Tech_8.2`, `UX_8.2`
 ### 8.3 Subscription billing and webhooks
 Refs: `PRD_8.3`, `HLD_8.3`, `Tech_8.3`, `UX_8.3`
 - [x] 8.3.1 Confirm the provider and wrap it in `BillingProvider` (`Tech_8.3.1`).
-- [x] 8.3.2 Build verified, idempotent webhooks (`Tech_8.3.2`).
-- [x] 8.3.3 Build dunning and state banners (`Tech_8.3.3`, `UX_8.3`).
-- [x] 8.3.4 Produce service invoices (`Tech_8.3.4`).
+- [x] 8.3.2 Build verified, idempotent webhooks (`Tech_8.3.2`). Audit pass: the route `POST /api/webhooks/billing` now exists, refuses anything unsigned (the old fixed test signature is gone) and answers 503 with no secret configured.
+- [x] 8.3.3 Build dunning and state banners (`Tech_8.3.3`, `UX_8.3`). Audit pass: the schedule and its emails did not exist; `runDunning` now moves past_due, grace, suspended on a schedule (A60).
+- [x] 8.3.4 Produce service invoices (`Tech_8.3.4`). Audit pass: invoices are now issued for each confirmed charge, gapless `KSI/<FY>/<seq>`, GST extracted at 18% (unreviewed, H.6).
 
 ### 8.4 Online customer payments
 Refs: `PRD_8.4`, `HLD_8.4`, `Tech_8.4`, `UX_8.4`
 - [!] 8.4.1 Blocked until the gateway-account decision is made (`PRD_8.4.2`, braindump Q8).
-- [x] 8.4.2 Build the flow with verified webhooks and reconciliation (`Tech_8.4.1`, `Tech_8.4.3`).
-- [x] 8.4.3 Build the customer and cashier payment views (`UX_8.4`).
+- [x] 8.4.2 Build the flow with verified webhooks and reconciliation (`Tech_8.4.1`, `Tech_8.4.3`). Audit pass: built against `OnlinePaymentProvider` with a sandbox; the `online` payment method reconciles; refunds go through the provider. Off in production until a gateway is chosen (A67).
+- [x] 8.4.3 Build the customer and cashier payment views (`UX_8.4`). Audit pass: `/pay/<token>` and "Pay online" on the cashier screen.
 
 ### 8.5 Usage tracking and limits
 Refs: `PRD_8.5`, `HLD_8.5`, `Tech_8.5`
-- [x] 8.5.1 Record usage from events (`Tech_8.5.1`).
+- [x] 8.5.1 Record usage from events (`Tech_8.5.1`). Audit pass: nothing wrote `usage_records`; an outbox consumer now counts orders.
 - [x] 8.5.2 Apply soft and hard limits (`Tech_8.5.2`).
 
 ### 8.6 Tenant lifecycle
 Refs: `PRD_8.6`, `HLD_8.6`, `Tech_8.6`, `UX_8.6`
 - [x] 8.6.1 Implement suspension behaviour (`Tech_8.6.1`).
-- [x] 8.6.2 Implement data export (`Tech_8.6.2`).
-- [x] 8.6.3 Implement deletion with grace period (`Tech_8.6.3`, `UX_8.6.1`).
+- [x] 8.6.2 Implement data export (`Tech_8.6.2`). Audit pass: a zip of JSON and CSV built by a job and emailed as a 24-hour link.
+- [x] 8.6.3 Implement deletion with grace period (`Tech_8.6.3`, `UX_8.6.1`). Audit pass: deletion was only requested; `executeDueDeletions` now runs it after the grace period.
 
 **Phase 8 exit gate:** a tenant subscribes, hits a limit, is suspended and recovers, with no data lost and no open table stranded.
 
@@ -679,18 +679,52 @@ Refs: `PRD_8.6`, `HLD_8.6`, `Tech_8.6`, `UX_8.6`
 
 # Phase 9 — Back office and expansion
 
-**Goal:** inventory, suppliers, expenses, CRM, printers, integrations, languages. Foundational database schemas created for inventory (`ingredients`, `stock_locations`, `stock_movements`, `recipes`), expenses (`expense_categories`, `expense_entries`), and CRM (`org_customers`, `customer_consents`, `loyalty_ledgers`). Subtasks are scheduled module by module.
+**Goal:** inventory, suppliers, expenses, CRM, printers, integrations, languages. Built in the audit pass (2026-10-23). Phone OTP (9.8) is future scope.
 
-| Task | Refs | State |
-|---|---|---|
-| 9.1 Inventory | `PRD_9.1`, `HLD_9.1`, `Tech_9.1`, `UX_9.1` | [ ] Not scheduled (Schema created) |
-| 9.2 Suppliers and purchase orders | `PRD_9.2`, `HLD_9.2`, `Tech_9.2`, `UX_9.2` | [ ] Not scheduled |
-| 9.3 Expenses | `PRD_9.3`, `HLD_9.3`, `Tech_9.3`, `UX_9.3` | [ ] Not scheduled (Schema created) |
-| 9.4 Customer CRM and loyalty | `PRD_9.4`, `HLD_9.4`, `Tech_9.4`, `UX_9.4` | [ ] Not scheduled (Schema created) |
-| 9.5 Printer integrations | `PRD_9.5`, `HLD_9.5`, `Tech_9.5`, `UX_9.5` | [ ] Not scheduled |
-| 9.6 Third-party integrations | `PRD_9.6`, `HLD_9.6`, `Tech_9.6`, `UX_9.6` | [ ] Not scheduled |
-| 9.7 Multi-language | `PRD_9.7`, `HLD_9.7`, `Tech_9.7`, `UX_9.7` | [ ] Not scheduled |
-| 9.8 Customer phone OTP verification | `PRD_9.8`, `HLD_9.8`, `Tech_9.8`, `UX_9.8`, `UX_4.5.4` | [-] Future scope. Do not build. |
+### 9.1 Inventory
+Refs: `PRD_9.1`, `HLD_9.1`, `Tech_9.1`, `UX_9.1`
+Done when: stock moves are a ledger, recipes drive deduction, and a count or write-off needs a reason.
+- [x] 9.1.1 Ingredients, units with conversions, stock locations, an append-only movement ledger and recipes (`Tech_9.1.1`). Done. Fixed unit table (A62); ledger tables are append-only for the runtime role.
+- [x] 9.1.2 Deduct on confirm and give back on cancel before preparation (`Tech_9.1.2`). Done as an outbox consumer behind the `inventory_auto_deduct` flag. Never blocks an order.
+- [x] 9.1.3 Negative stock setting, manual adjustments with a reason, weighted average cost, low-stock alerts (`Tech_9.1.3`). Done. Alerts are emailed once.
+- [x] 9.1.4 Screens: `/app/inventory` (list, enter stock, counts, write-offs, transfers, ledger, limits) and `/app/inventory/recipes` (`UX_9.1.1`).
+
+### 9.2 Suppliers and purchase orders
+Refs: `PRD_9.2`, `HLD_9.2`, `Tech_9.2`, `UX_9.2`
+- [x] 9.2.1 Suppliers, purchase orders (Draft, Sent, Received), goods receipt that writes stock movements, supplier invoices (`Tech_9.2.1`). Done. Over-receiving is refused; an order above the limit needs an Admin to send it.
+- [x] 9.2.2 Screens: `/app/purchases` and `/app/purchases/<id>` (`UX_9.2.1`).
+
+### 9.3 Expenses
+Refs: `PRD_9.3`, `HLD_9.3`, `Tech_9.3`, `UX_9.3`
+- [x] 9.3.1 Categories, entries, due dates, payment status, approval above a limit by someone other than the author (`Tech_9.3.1`). Done.
+- [-] 9.3.2 Receipt pictures. Deferred: the picture store is public (A63).
+- [x] 9.3.3 Screen: `/app/expenses`, with the note that expenses are never sales (`UX_9.3.1`).
+
+### 9.4 Customer CRM and loyalty
+Refs: `PRD_9.4`, `HLD_9.4`, `Tech_9.4`, `UX_9.4`
+- [x] 9.4.1 Guests per restaurant, encrypted phones shown masked, full number audited (`Tech_9.4.1`).
+- [x] 9.4.2 Consent history; nothing links visits by an unverified phone; staff attach a paid bill to a guest (`Tech_9.4.2`, A66).
+- [x] 9.4.3 Loyalty rule and ledger, redeem as a discount, coupons, feedback from the receipt link, retention summary (`Tech_9.4.3`).
+- [x] 9.4.4 Screens: `/app/guests`, `/app/guests/<id>`, a coupon box and "Attach to a guest" on the cashier screen (`UX_9.4`).
+
+### 9.5 Printer integrations
+Refs: `PRD_9.5`, `HLD_9.5`, `Tech_9.5`, `UX_9.5`
+- [x] 9.5.1 Print queue, ESC/POS encoder, browser print page, bridge routes, tickets that print by themselves (`Tech_9.5.1`). Done. ADR 0002. Thermal hardware unverified.
+- [x] 9.5.2 Screens: `/app/settings/printers`, `/app/print/<job>`, "Send to printer" on a paid bill (`UX_9.5.1`).
+
+### 9.6 Third-party integrations
+Refs: `PRD_9.6`, `HLD_9.6`, `Tech_9.6`, `UX_9.6`
+- [x] 9.6.1 Feasibility review written (`docs/integrations-feasibility.md`); API keys, signed outbound webhooks that cannot reach private networks, a sales feed, an accounting register export (`Tech_9.6.1`).
+- [x] 9.6.2 Screen: `/app/settings/integrations` (`UX_9.6.1`).
+
+### 9.7 Multi-language
+Refs: `PRD_9.7`, `HLD_9.7`, `Tech_9.7`, `UX_9.7`
+- [x] 9.7.1 Message catalogue (English, Hindi) and a language switcher on the guest ordering screen (`Tech_9.7.1`, A64).
+- [x] 9.7.2 Hindi menu names and descriptions with fallback to the original (`Tech_9.7.2`); `/app/settings/languages`.
+- [x] 9.7.3 Devanagari font and line height (`Tech_9.7.3`).
+
+### 9.8 Customer phone OTP verification
+- [-] 9.8 Customer phone OTP verification. **Future scope. Do not build.** (`PRD_9.8`, `Tech_9.8`, `UX_9.8`, `UX_4.5.4`)
 
 ---
 
@@ -698,13 +732,13 @@ Refs: `PRD_8.6`, `HLD_8.6`, `Tech_8.6`, `UX_8.6`
 
 Run this after every buildable phase is complete and all automated checks pass. It proves the product works on the real Neon database and a really running server, not just in tests.
 Refs: `PRD_0.2`, `PRD_0.4`, `HLD_0.4.4`, `Tech_0.3`, `Tech_0.4`
-- [ ] F.1 Apply the migrations to the main application schema of the Neon database from `.env`. Additive only. Never drop, truncate or alter anything that was not created by Kaleva.
-- [ ] F.2 Confirm the `kaleva_owner` and `kaleva_app` roles and the row-level security policies exist on the real database, and that the runtime role has no `BYPASSRLS`.
-- [ ] F.3 Build and start the real application against the Neon database (`pnpm build`, then `pnpm start` or the dev server).
-- [ ] F.4 Run the Playwright end-to-end journeys against the running server: onboarding, handle and public page, QR scan, name and phone, two phones ordering into one session, confirmation (switch on and off), kitchen, service requests, bill, cash and split payments, close, receipt, reports, daily close, platform console, subscriptions with limits.
-- [ ] F.5 Run the tenant-isolation checks against the real database.
-- [ ] F.6 Use clearly marked test tenants and remove only the rows created during verification.
-- [ ] F.7 Record the results here and in `braindump.md` under "Handover".
+- [!] F.1 Apply the migrations to the main application schema of the Neon database from `.env`. Additive only. Never drop, truncate or alter anything that was not created by Kaleva. **Needs the owner.** Migrations `0013` and `0014` replace two check constraints and change the type of columns that `0012` created (`expense_date`, three quantity columns), so they are not purely additive. Apply them with `pnpm db:migrate` only after checking that the `0012` tables hold no rows, or add a data-safe step. Every migration was applied from scratch in the per-run test schemas.
+- [~] F.2 Confirm the `kaleva_owner` and `kaleva_app` roles and the row-level security policies exist on the real database, and that the runtime role has no `BYPASSRLS`. The isolation suite checks this on every run, as `kaleva_app`, in a per-run schema of the same database and roles. Not yet checked on the main schema (F.1).
+- [x] F.3 Build and start the real application against the Neon database (`pnpm build`, then `pnpm start` or the dev server). `pnpm build` passes and `scripts/e2e.ts` starts the production server against a per-run schema (2026-10-23).
+- [x] F.4 Run the Playwright end-to-end journeys against the running server (all journeys, desktop and phone, green on 2026-10-23; the service-day journey is `tests/e2e/phase5-9-service-day.spec.ts`): onboarding, handle and public page, QR scan, name and phone, two phones ordering into one session, confirmation (switch on and off), kitchen, service requests, bill, cash and split payments, close, receipt, reports, daily close, platform console, subscriptions with limits.
+- [~] F.5 Run the tenant-isolation checks against the real database. Run on Neon per-run schemas (the same database, roles and migrations). Not on the main schema (F.1).
+- [x] F.6 Use clearly marked test tenants and remove only the rows created during verification. Every run uses a `kt_` schema that it drops itself; nothing in the main schema was touched.
+- [x] F.7 Record the results here and in `braindump.md` under "Handover". Done below and in `braindump.md` ("Verification and security review, 2026-10-23").
 
 ---
 
@@ -724,6 +758,10 @@ Agents add one line per finished task: date, task id, what changed, commit id.
 | 2026-10-22 | 6 (all tasks) | Exact money and tax engine (integer paise, largest-remainder allocation), bills, discounts, comps, voids, payments, gapless invoices (INV/YYYY-YY/XXXXX), session close, customer digital receipt (/r/[token]), refunds, daily reconciliation. 257 isolation tests and 9 lifecycle integration tests passing. | committed on dev |
 | 2026-10-22 | 7 (all tasks) | Financial reporting engine (sales trends, item volume, tender mix, discount logs), 3-step Daily Close wizard with cash variances, admin reopen with audit reason, and streaming CSV exports. All 7 lifecycle integration tests passing. | committed on dev |
 | 2026-10-22 | 8 & 9 (foundation) | Platform admin console (tenant directory, plan management, feature flags & overrides), subscription tiers, soft/hard limit enforcements, suspension preserving active billing, typed name confirmation, 30-day grace deletion, full JSON export, webhook events, and foundational schemas for inventory, expenses, and CRM. Integration & isolation suites green. | committed on dev |
+| 2026-10-23 | Audit | Re-check of Phases 0 to 9 found lint failing, tests broken by plan limits, a plan-change deadlock, and parts marked done that were not (7.4.2, 7.6, 8.3 to 8.6, 9). All recorded in `braindump.md` ("Audit of Phases 0 to 9") and fixed. | see `git log` |
+| 2026-10-23 | 7.6, 7.4.2 | Email jobs and templates; large exports with expiring links | see `git log` |
+| 2026-10-23 | 8.x | Billing webhooks, dunning, service invoices, usage and limits, data export, deletion, online customer payments | see `git log` |
+| 2026-10-23 | 9.1 to 9.7 | Stock, purchasing, expenses, guests and loyalty, printing, integrations, Hindi | see `git log` |
 
 ---
 
@@ -876,7 +914,45 @@ All automated test suites are green:
   - Platform Admin: `/platform` tenant directory with status tabs (All, Active, Suspended) and Suspend/Reactivate modal with typed confirmation; `/platform/plans` plan tier matrix; `/platform/flags` global flags and tenant overrides.
   - Staff Settings: `/app/settings/subscription` with plan overview, capacity meters, plan change selector, full JSON data export, 30-day grace deletion modal, and global status banner for trial/past-due/grace/suspension alerts.
 
-Ready for Final Real-server verification.
+That note was written before the audit. Do not read it as "all green": see the notes after the audit below.
 
 
 
+
+
+---
+
+# Resume notes after the audit and the full verification (2026-10-23)
+
+This replaces the older "all green" notes above. The audit (see `braindump.md`, "Audit of Phases 0 to 9") found broken checks and unfinished work. All of it was fixed or recorded. The owner asked for the result to be pushed to `dev`, which is the one exception to "never push" in rule 3. Only `dev` was pushed. Nothing touched `main`.
+
+## What was checked
+
+- `pnpm lint` and `pnpm typecheck`: clean.
+- `pnpm test:unit`, `pnpm test:isolation` (every operation has a cross-tenant negative test), `pnpm test:integration`: see the final counts in the log line at the bottom.
+- `pnpm build`: passes.
+- `pnpm e2e`: desktop and 375px phone journeys, including the new service-day journey.
+
+## Found while verifying, and fixed
+
+- A restaurant that was suspended or overdue could switch itself to active by picking a plan (`changeSubscriptionPlan`). Now refused.
+- `webhook_events` had no row-level security. Migration `0015` adds a system-only policy and a test.
+- A waiter without the Settings right got an error page on Orders. A narrow `getOrderConfirmationMode` reads the one setting the inbox needs.
+- `online_payment_attempts` was missing from the tenant deletion lists. It is kept, as a financial record.
+- The Activity page scrolled sideways on a phone: the "Type of change" menu was wider than the screen.
+- The production build failed because a client component imported a server module through `cancellation.ts`. The reasons list now lives in `cancellation-reasons.ts`.
+- Old E2E steps were stale (the Tables page tabs, the "More" menu on phones, two "Create your restaurant" links, where a waiter lands). The sign-up rate limit (10 an hour per address) stopped a long run, so journeys now sign up from their own made-up address.
+- Several integration tests depended on the time of day. The business day starts at 04:00 IST, so for part of every day it differs from the UTC date, and some tests hard-coded 2026-10-22. They now use the business date or an explicit tax start date.
+
+## Still open (also filed as GitHub issues)
+
+- F.1: the owner decides how to apply `0013` and `0014` to the main schema (see above).
+- Free activation of a plan when no payment provider exists; the rate limiter fails open and falls back to per-process memory; the app role can update `organizations.status`; the Billing page creates a bill on GET; palette colours in three staff screens; the settled-table screen, the public page and receipts are not in Hindi; exports live in the database; GST rate, SAC code and the 20 character invoice number need an accountant; the print bridge program and receipt pictures are not built; more E2E journeys (platform console, limits, pay sandbox, stock, receipts).
+- Needs a human: H.4 accounts and keys, H.5 domain, H.6 accountant review, 8.4.1 gateway, a Pro Vercel plan for the per-minute cron.
+
+## Things learned that save time
+
+- Do not edit `src` while a test run is in progress.
+- Files here use CRLF line endings. A node script that matches multi-line text must turn \r\n into \n first, then write the original line endings back.
+- `pnpm build` can fail once with a Turbopack panic ("generate_source_map was canceled"). Delete `.next` and build again.
+- The full integration run takes about 16 minutes. Run the full E2E suite on its own, not in parallel with other runs.

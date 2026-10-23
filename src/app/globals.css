@@ -399,3 +399,9 @@
   .demo-run .demo-button { animation: none; }
   .demo-run .demo-slip { animation: none; transform: none; opacity: 1; }
 }
+
+/* Hindi on the guest screens: a matching Devanagari family and a taller line, so the marks above and below the line do not collide (UX_9.7.1). */
+[lang="hi"] {
+  font-family: var(--font-devanagari), var(--font-sans);
+  line-height: 1.7;
+}

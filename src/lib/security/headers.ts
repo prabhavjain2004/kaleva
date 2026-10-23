@@ -76,5 +76,5 @@ export function securityHeaders(options: { pathname: string; nonce: string; dev:
 
 /** Pages that carry a secret in their address must not leak it in the Referer header (Tech_4.1.5). */
 export function isNoReferrerPath(pathname: string): boolean {
-  return pathname.startsWith("/t/") || pathname.startsWith("/r/") || pathname.startsWith("/accept/") || pathname.startsWith("/reset-password");
+  return pathname.startsWith("/t/") || pathname.startsWith("/r/") || pathname.startsWith("/accept/") || pathname.startsWith("/pay/") || pathname.startsWith("/unsubscribe/") || pathname.startsWith("/api/exports/") || pathname.startsWith("/reset-password");
 }

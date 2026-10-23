@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { withScope } from "@/lib/db/scope";
+import { currentBusinessDate } from "@/modules/tenancy";
 import {
   createCategory,
   createItem,
@@ -269,7 +270,7 @@ describe("Phase 6 — Billing & Payments Integration", () => {
     expect(finalPayment.duePaise).toBe(0);
     expect(finalPayment.billStatus).toBe("paid");
     expect(finalPayment.sessionClosed).toBe(true);
-    expect(finalPayment.invoiceNumber).toMatch(/^INV\/\d{4}-\d{2}\/\d{5}$/);
+    expect(finalPayment.invoiceNumber).toMatch(/^INV\/B\d+\/\d{4}-\d{2}\/\d{5}$/);
 
     // Verify session closed in database
     await withScope({ orgId: A.orgId, branchIds: [A.branchId] }, async (tx) => {
@@ -375,7 +376,8 @@ describe("Phase 6 — Billing & Payments Integration", () => {
   });
 
   it("generates daily reconciliation and records cash variances", async () => {
-    const today = new Date().toISOString().split("T")[0]!;
+    // The business day, not the calendar date in UTC: the two differ for a few hours every day.
+    const today = await withScope({ orgId: A.orgId, branchIds: [A.branchId] }, (tx) => currentBusinessDate(tx, A.branchId));
     const report = await getDailyReconciliation(A.ownerCtx, A.branchId, today);
 
     expect(report.totalBillsCount).toBeGreaterThan(0);

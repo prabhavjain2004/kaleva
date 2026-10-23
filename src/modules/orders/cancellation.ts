@@ -4,19 +4,10 @@ import { defineService } from "@/lib/http/pipeline";
 import { emitEvent } from "@/lib/outbox";
 import { can, forTenant, type TenantContext } from "@/modules/access";
 import { orders, preparationTickets, ticketStatusHistory, type OrderStatus } from "./schema";
+import { CANCELLATION_REASONS } from "./cancellation-reasons";
 import { transitionOrder } from "./transition";
 
-/**
- * Standard cancellation reasons (Tech_5.7.3, UX_5.2.5).
- */
-export const CANCELLATION_REASONS = [
-  "Item unavailable",
-  "Kitchen closed",
-  "Table problem",
-  "Guest changed mind",
-  "Customer walked out",
-  "Other",
-] as const;
+export { CANCELLATION_REASONS };
 
 /**
  * Cancels an order following the preparation cutoff rule (Tech_5.7.1, HLD_5.7.1, UX_5.7.1):

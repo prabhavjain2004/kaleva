@@ -29,6 +29,15 @@ import {
 import { getOrCreateBillForSession, recordPayment } from "@/modules/billing";
 import { getPublicPageSettings, savePublicPageSettings, setHandle } from "@/modules/publicpage";
 import { operationRegistry } from "@/lib/http/pipeline";
+import { withScope } from "@/lib/db/scope";
+import { issueServiceInvoice } from "@/modules/subscriptions";
+import { enqueueExport } from "@/modules/exports";
+import { createIngredient } from "@/modules/inventory";
+import { createPurchaseOrder, createSupplier, recordSupplierInvoice } from "@/modules/purchasing";
+import { createExpense, createExpenseCategory } from "@/modules/expenses";
+import { createCoupon, createCustomer } from "@/modules/crm";
+import { createApiKey, createWebhookEndpoint } from "@/modules/integrations";
+import { printTestPage, savePrinter } from "@/modules/printing";
 import { MemoryFileStore, overrideFileStore } from "@/lib/storage";
 import { REGISTRY, type Fixture } from "./registry";
 import { makeTenant, uniqueEmail } from "../support/fixtures";
@@ -61,6 +70,15 @@ beforeAll(async () => {
   await import("@/modules/reports");
   await import("@/modules/platform");
   await import("@/modules/subscriptions");
+  await import("@/modules/exports");
+  await import("@/modules/mail");
+  await import("@/modules/inventory");
+  await import("@/modules/purchasing");
+  await import("@/modules/expenses");
+  await import("@/modules/crm");
+  await import("@/modules/integrations");
+  await import("@/modules/printing");
+  await import("@/modules/translations");
   await loadAppOperations();
   const A = await makeTenant("isoa");
   const B = await makeTenant("isob");
@@ -145,7 +163,74 @@ beforeAll(async () => {
     idempotencyKey: "iso-seed-pay-1",
   });
 
+  // A service invoice and a queued export that belong to A.
+  const aInvoice = await withScope({ orgId: A.orgId, branchIds: "*", system: true }, (tx) =>
+    issueServiceInvoice(tx, {
+      organizationId: A.orgId,
+      subscriptionId: null,
+      description: "Isolation plan, monthly",
+      totalPaise: 118000,
+      periodStart: new Date(),
+      periodEnd: new Date(Date.now() + 30 * 86_400_000),
+      providerPaymentId: `iso-pay-${Date.now()}`,
+    }),
+  );
+  const aExport = await enqueueExport(A.ownerCtx, { kind: "tenant_data", what: "Isolation export" });
+
+  // Phase 9 rows that belong to A.
+  const aIngredient = await createIngredient(A.ownerCtx, A.branchId, {
+    name: "Iso flour",
+    unit: "kg",
+    openingQuantity: 10,
+    costPaisePerUnit: 5000,
+  });
+  const aSupplier = await createSupplier(A.ownerCtx, { name: "Iso supplier" });
+  const aPo = await createPurchaseOrder(A.ownerCtx, A.branchId, {
+    supplierId: aSupplier.id,
+    lines: [{ ingredientId: aIngredient.id, quantity: 5, unitCostPaise: 5000 }],
+  });
+  const aSupplierInvoice = await recordSupplierInvoice(A.ownerCtx, A.branchId, {
+    supplierId: aSupplier.id,
+    invoiceNumber: "ISO-1",
+    invoiceDate: "2026-10-22",
+    amountPaise: 25000,
+  });
+  const aExpenseCategory = await createExpenseCategory(A.ownerCtx, { name: "Iso rent" });
+  const aExpense = await createExpense(A.ownerCtx, A.branchId, {
+    categoryId: aExpenseCategory.id,
+    amountPaise: 50000,
+    expenseDate: "2026-10-22",
+    paymentStatus: "pending",
+  });
+  const aCustomer = await createCustomer(A.ownerCtx, { name: "Iso Guest", phone: "9876500001" });
+  const aCoupon = await createCoupon(A.ownerCtx, { code: "ISOCOUP", type: "percent", value: 1000 });
+  const aPrinter = await savePrinter(A.ownerCtx, A.branchId, {
+    name: "Iso printer",
+    kind: "bridge",
+    paperWidthMm: 80,
+    autoPrintTickets: false,
+    active: true,
+  });
+  const aPrintJob = await printTestPage(A.ownerCtx, A.branchId, aPrinter.id);
+  const aApiKey = await createApiKey(A.ownerCtx, { name: "Iso key", scopes: ["read:sales"] });
+  const aWebhook = await createWebhookEndpoint(A.ownerCtx, { url: "https://example.com/hook", events: ["bill.paid"] });
+
   fixture = {
+    aIngredientId: aIngredient.id,
+    aSupplierId: aSupplier.id,
+    aPoId: aPo.id,
+    aSupplierInvoiceId: aSupplierInvoice.id,
+    aExpenseCategoryId: aExpenseCategory.id,
+    aExpenseId: aExpense.id,
+    aCustomerId: aCustomer.id,
+    aCouponId: aCoupon.id,
+    aPrinterId: aPrinter.id,
+    aPrintJobId: aPrintJob.jobId,
+    aApiKeyId: aApiKey.id,
+    aApiKeySecret: aApiKey.secret,
+    aWebhookId: aWebhook.id,
+    aInvoiceId: aInvoice.id,
+    aExportId: aExport.exportId,
     aCategoryId: aCategory.id,
     aItemId: aItem.id,
     aGroupId: aGroup.id,

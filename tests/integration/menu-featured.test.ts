@@ -44,7 +44,7 @@ beforeAll(async () => {
   harness.db();
   A = await makeTenant("featured-a");
   cashier = await A.cashierCtx();
-  await addTaxRate(A.ownerCtx, { name: "GST 5%", ratePercent: 5 });
+  await addTaxRate(A.ownerCtx, { name: "GST 5%", ratePercent: 5, validFrom: "2020-01-01" });
   const cat = await createCategory(A.ownerCtx, { name: "Specials" });
   await setCategoryStatus(A.ownerCtx, cat.id, "published");
   for (let i = 1; i <= 10; i += 1) {
