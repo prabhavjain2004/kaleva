@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
+import { matchIndianState } from "@/lib/indian-states";
 import { isValidTimezone } from "@/lib/time";
 import { can, canAdminOnly, forTenant, reachableBranchIds, type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
@@ -187,7 +188,14 @@ export const outletDetailsSchema = z.object({
   addressLine1: z.string().trim().max(120).nullable().optional(),
   addressLine2: z.string().trim().max(120).nullable().optional(),
   city: z.string().trim().max(60).nullable().optional(),
-  state: z.string().trim().max(60).nullable().optional(),
+  state: z
+    .string()
+    .trim()
+    .max(60)
+    .refine((v) => v === "" || matchIndianState(v) !== null, "Choose a state from the list.")
+    .transform((v) => matchIndianState(v) ?? v)
+    .nullable()
+    .optional(),
   postalCode: z.string().trim().max(12).nullable().optional(),
 });
 

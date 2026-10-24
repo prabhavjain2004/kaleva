@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { ActionForm, SelectField, TextField } from "@/components/shared/action-form";
 import { EmptyState } from "@/components/shared/state-panels";
 import { HoursEditor } from "@/components/staff/hours-editor";
+import { INDIAN_STATE_OPTIONS, matchIndianState } from "@/lib/indian-states";
 import { requireTenantContext } from "@/modules/access";
 import { getOutletSettings } from "@/modules/outlets";
 import { resolveActiveOutlet } from "../../../active-outlet";
@@ -43,7 +44,7 @@ export default async function OutletSettingsPage() {
               <TextField name="addressLine2" label="Address, second line" defaultValue={d.addressLine2} autoComplete="address-line2" />
               <div className="grid gap-4 sm:grid-cols-3">
                 <TextField name="city" label="City" defaultValue={d.city} autoComplete="address-level2" />
-                <TextField name="state" label="State" defaultValue={d.state} autoComplete="address-level1" />
+                <SelectField name="state" label="State" defaultValue={matchIndianState(d.state) ?? ""} options={INDIAN_STATE_OPTIONS} autoComplete="address-level1" />
                 <TextField name="postalCode" label="PIN code" defaultValue={d.postalCode} autoComplete="postal-code" inputMode="numeric" />
               </div>
               <SelectField name="timezone" label="Time zone" defaultValue={d.timezone} options={timezoneOptions(d.timezone)} hint="Opening times and each business day follow this time zone." />

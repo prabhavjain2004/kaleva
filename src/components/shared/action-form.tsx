@@ -191,10 +191,12 @@ export function SelectField({
   defaultValue,
   options,
   disabled,
+  autoComplete,
 }: FieldProps & {
   defaultValue?: string;
   options: ReadonlyArray<{ value: string; label: string }>;
   disabled?: boolean;
+  autoComplete?: string;
 }) {
   const state = useFormState();
   const id = useId();
@@ -210,6 +212,7 @@ export function SelectField({
         id={id}
         name={name}
         disabled={disabled}
+        autoComplete={autoComplete}
         defaultValue={fieldValue(state, name) ?? defaultValue ?? options[0]?.value}
         aria-invalid={fieldError(state, name) ? true : undefined}
         aria-describedby={describedBy(id, state, name, hint)}
