@@ -9,6 +9,7 @@ import { MenuBuilder } from "@/components/menu/menu-builder";
 import type { OutletRow } from "@/components/menu/outlets-tab";
 import { MenuRunnerProvider } from "@/components/menu/use-menu-run";
 import { can, requireTenantContext } from "@/modules/access";
+import { getOnboarding } from "@/modules/onboarding";
 import {
   canCatalogue,
   getBuilderMenu,
@@ -33,6 +34,8 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
   const [menu, lookups] = await Promise.all([getBuilderMenu(ctx), getMenuLookups(ctx)]);
   const preview = active ? await getPreviewMenu(ctx, active.id) : null;
   const counters = active ? await listStations(ctx, active.id) : [];
+  // An Admin who is still setting up gets a way back to the setup steps from here.
+  const settingUp = ctx.kind === "admin" && !(await getOnboarding(ctx)).completed;
 
   const perms = {
     manage: canCatalogue(ctx, "menu.manage"),
@@ -110,6 +113,11 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
           }
           actions={
             <>
+              {settingUp ? (
+                <Button asChild size="sm">
+                  <Link href="/app/setup?step=menu">Back to setup</Link>
+                </Button>
+              ) : null}
               <HistoryDrawer />
               {active ? (
                 <Button asChild variant="outline" size="sm">

@@ -18,6 +18,7 @@ import {
   updateOrganizationProfile,
   type OrganizationProfile,
 } from "@/modules/tenancy";
+import { hasPublishedMenu } from "./checklist";
 import { onboardingEvents, onboardingProgress } from "./schema";
 import {
   MENU_SAMENESS_VALUES,
@@ -27,6 +28,7 @@ import {
   TEAM_SIZE_VALUES,
   VENUE_TYPE_VALUES,
   describeMinutesLeft,
+  isStepComplete,
   minutesLeft,
   nextStep,
   stepDefinition,
@@ -115,12 +117,18 @@ async function loadProgress(tx: Tx, organizationId: string) {
   return row;
 }
 
+/** A restaurant that already has a published dish has done the menu step, whatever the saved row says. */
+async function withMenuDone(tx: Tx, statuses: Record<string, StepStatus>): Promise<Record<string, StepStatus>> {
+  if (isStepComplete(statuses, "menu")) return statuses;
+  return (await hasPublishedMenu(tx)) ? { ...statuses, menu: "done" } : statuses;
+}
+
 export const getOnboarding = defineService("onboarding.getOnboarding", async (ctx: TenantContext): Promise<OnboardingState> => {
   requireAdmin(ctx);
   return forTenant(ctx, async (tx) => {
     const [progress, profile] = await Promise.all([loadProgress(tx, ctx.orgId), getOrganizationProfile(tx, ctx.orgId)]);
     if (!profile) throw AppError.notFound("We could not find that restaurant.");
-    const statuses = progress.steps as Record<string, StepStatus>;
+    const statuses = await withMenuDone(tx, progress.steps as Record<string, StepStatus>);
     const next = nextStep(statuses, profile);
     const steps = visibleSteps(profile).map((s) => ({
       id: s.id,
@@ -182,7 +190,10 @@ export const completeStep = defineService(
       if (!row) throw new Error("Onboarding progress row is missing");
       const profile = await getOrganizationProfile(tx, ctx.orgId);
       if (!profile) throw AppError.notFound("We could not find that restaurant.");
-      const steps = { ...(row.steps as Record<string, StepStatus>), [step]: status };
+      if (step === "menu" && status === "done" && !(await hasPublishedMenu(tx))) {
+        throw AppError.validation("Publish at least one menu item before you continue.");
+      }
+      const steps = { ...(await withMenuDone(tx, row.steps as Record<string, StepStatus>)), [step]: status };
       const next = nextStep(steps, profile);
       await tx
         .update(onboardingProgress)

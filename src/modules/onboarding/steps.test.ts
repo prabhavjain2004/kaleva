@@ -4,8 +4,8 @@ import { STEPS, describeMinutesLeft, minutesLeft, nextStep, stepDefinition, sugg
 describe("onboarding steps (onboarding-ux.md, Tech_2.1.1)", () => {
   it("lists only steps whose screens exist", () => {
     const ids = visibleSteps({ teamSize: null }).map((s) => s.id);
-    expect(ids).toEqual(["about", "outlet", "kitchen", "tables", "taxes", "team"]);
-    expect(STEPS.find((s) => s.id === "menu")?.shipped).toBe(false);
+    expect(ids).toEqual(["about", "outlet", "kitchen", "tables", "taxes", "menu", "team"]);
+    expect(STEPS.find((s) => s.id === "menu")?.shipped).toBe(true);
     expect(STEPS.find((s) => s.id === "test")?.shipped).toBe(false);
   });
 
@@ -18,7 +18,8 @@ describe("onboarding steps (onboarding-ux.md, Tech_2.1.1)", () => {
     const profile = { teamSize: "just_me" };
     expect(nextStep({}, profile)).toBe("about");
     expect(nextStep({ about: "done", outlet: "skipped" }, profile)).toBe("kitchen");
-    expect(nextStep({ about: "done", outlet: "done", kitchen: "done", tables: "done", taxes: "done" }, profile)).toBeNull();
+    expect(nextStep({ about: "done", outlet: "done", kitchen: "done", tables: "done", taxes: "done" }, profile)).toBe("menu");
+    expect(nextStep({ about: "done", outlet: "done", kitchen: "done", tables: "done", taxes: "done", menu: "done" }, profile)).toBeNull();
   });
 
   it("counts the minutes still to do", () => {
