@@ -72,6 +72,7 @@ Answer when you can. The default in brackets is what the docs assume.
 | Q14 | Is Hindi needed soon after launch? Affects menu storage and fonts early. | later (`PRD_9.7`) |
 | Q15 | Plans and pricing: any early idea of limits (outlets, staff, orders)? | not defined |
 | Q16 | Should customers see a running total of what the whole table has ordered, or only their own orders and the bill later? | whole table's orders, names only |
+| Q17 | The owner asked for "Continue with Google" for customers too. Customers have no accounts: they scan, give a name and an unverified phone, and are never recognised across visits (HLD_4.5.3). A customer login would be a new account system with its own cookie, store and privacy rules. Is that wanted, and what should it give a customer (saved orders, loyalty, faster checkout)? | not built; staff only (A72) |
 
 ---
 
@@ -431,3 +432,7 @@ An independent re-check of `dev` against `progress.md` found that several phases
 | A69 | The owner explicitly asked for the work to be pushed to `dev` and for issues to be filed on GitHub. Only `dev` is pushed, without force. | One-off permission that overrides rule 3 for this run. |
 | A70 | E2E journeys sign up from a made-up client address (`x-forwarded-for`), which the server trusts only when no platform header exists. | Sign-up is limited to ten an hour per address. A long run is one laptop talking to one server. |
 | A71 | `getOrderConfirmationMode` needs an order permission, or Settings view, and returns one boolean. | The inbox does not need the right to see every setting. |
+| A72 | "Continue with Google" is built for restaurant staff only, on the sign-in and sign-up pages. It shows only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are both set. Requested by the owner on 2026-10-24. | Staff are the only people with accounts (Tech_1.1.1). |
+| A73 | Google account linking is **off**. A Google sign-in for an address that already has a Kaleva account is refused with "That email already has a Kaleva account. Sign in with your email and password instead." | Someone could register an address with a password of their own before the real owner arrives. Linking would let Google mark the address verified while that password still works. Easy to reverse (`accountLinking` in `src/modules/identity/auth.ts`) once there is a safe merge flow, for example "sign in with your password once, then link Google". |
+| A74 | A Google account is created already verified, because Google confirms the address. The person is not asked for a password. | Google reports `email_verified`; the staff session still requires a verified address. |
+| A75 | The Google "G" on the button is a single-colour glyph that follows the text colour. | Components may not contain raw hex colours. Google's own multi-colour button style would need brand colours; switch to it only if the owner wants the official look. |

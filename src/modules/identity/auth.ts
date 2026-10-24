@@ -15,9 +15,20 @@ import { accounts, sessions, users, verifications } from "./schema";
  * (Tech_1.1.2). The organisation plugin is not used (see docs/adr/0001-tenancy-without-better-auth-plugin.md).
  *
  * Staff only. Super Admin and guests are separate realms with their own cookies and stores.
+ *
+ * "Continue with Google" is on only when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are both set. Google confirms the
+ * email address, so a Google account starts verified. Linking is switched off: a Google sign-in never attaches itself
+ * to an account that already exists for the same address (that would let someone who pre-registered an address with
+ * a password of their own keep access after the real owner signs in with Google).
  */
 export const STAFF_COOKIE_PREFIX = "kaleva";
 export const SESSION_MAX_AGE_SECONDS = 90 * 24 * 60 * 60;
+
+/** Whether "Continue with Google" is configured, so pages know whether to show the button. */
+export function googleSignInEnabled(): boolean {
+  const env = serverEnv();
+  return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+}
 
 function build(handle: DbHandle) {
   const env = serverEnv();
@@ -52,6 +63,21 @@ function build(handle: DbHandle) {
         await sendEmail(verifyEmailMessage({ to: user.email, name: user.name, url }));
       },
     },
+    ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+      ? {
+          socialProviders: {
+            google: {
+              clientId: env.GOOGLE_CLIENT_ID,
+              clientSecret: env.GOOGLE_CLIENT_SECRET,
+              // Always offer the account picker, so a shared computer does not silently reuse the last account.
+              prompt: "select_account" as const,
+            },
+          },
+        }
+      : {}),
+    account: { accountLinking: { enabled: false }, encryptOAuthTokens: true },
+    // A return from Google that cannot be matched to a start (expired, forged) ends on the sign-in page, not a bare 404.
+    onAPIError: { errorURL: "/sign-in" },
     verification: { storeIdentifier: "hashed" },
     session: {
       expiresIn: SESSION_MAX_AGE_SECONDS,

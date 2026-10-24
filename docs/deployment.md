@@ -39,6 +39,26 @@ lint · typecheck · unit · integration · isolation suite · migration check �
 - Production: choose a region close to India (Mumbai if the plan offers it) and turn off scale-to-zero.
 - **Optional, needs a human:** a Neon API key lets CI use a throwaway branch per run instead of per-run schemas in the shared development database. Add the secret `NEON_API_KEY` and the variable `NEON_PROJECT_ID` in GitHub. The workflow steps exist and skip themselves when the key is missing. They are **not verified** without a key.
 
+## Sign in with Google (staff)
+
+Optional. The "Continue with Google" button appears on the sign-in and sign-up pages only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are both set.
+
+1. In Google Cloud Console, open **APIs & Services > OAuth consent screen** and set the app name, support email and (for production) the authorised domain. Add the scopes `openid`, `email` and `profile` (no sensitive scopes are needed).
+2. Open **APIs & Services > Credentials > Create credentials > OAuth client ID**, application type **Web application**.
+3. Fill the two lists, one entry per environment, with no trailing slash and no path in the origin:
+
+   | Environment | Authorised JavaScript origin | Authorised redirect URI |
+   |---|---|---|
+   | Local | `http://localhost:3000` | `http://localhost:3000/api/auth/callback/google` |
+   | Dev deployment | `https://<dev alias>` | `https://<dev alias>/api/auth/callback/google` |
+   | Production | `https://<domain>` | `https://<domain>/api/auth/callback/google` |
+
+   The redirect URI is `APP_URL` followed by `/api/auth/callback/google`, so it must match each environment's `APP_URL` exactly (scheme, host and port).
+4. Copy the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (`.env` locally, Vercel for deployments). Google can take from five minutes to a few hours to accept new settings.
+5. While the consent screen is in **Testing**, only the test users you add can sign in. Publish it before real use.
+
+A Google sign-in never attaches itself to an existing password account (`docs/braindump.md`, A73).
+
 ## GitHub secrets for CI
 
 `NEON_DB`, `KALEVA_APP_PASSWORD`, `KALEVA_OWNER_PASSWORD` (for the development database). Optional: `NEON_API_KEY`, and the variables `NEON_PROJECT_ID` and `E2E_BASE_URL` (the dev deployment URL for the smoke test).

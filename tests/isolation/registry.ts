@@ -714,6 +714,10 @@ export const REGISTRY: Record<string, Entry> = {
     exempt:
       "Authentication of one person. Touches no tenant data. Covered by tests/integration/identity.test.ts.",
   },
+  "auth.google": {
+    exempt:
+      "Starts a Google sign-in for one person. Touches no tenant data. Covered by tests/integration/identity.test.ts.",
+  },
   "auth.resendVerification": { exempt: "Authentication of one person. Touches no tenant data." },
   "auth.forgotPassword": { exempt: "Authentication of one person. Touches no tenant data." },
   "auth.resetPassword": { exempt: "Authentication of one person. Touches no tenant data." },
@@ -721,7 +725,7 @@ export const REGISTRY: Record<string, Entry> = {
   "auth.signOutNow": { exempt: "Ends the caller's own session." },
   "route:auth.emailLinks": {
     exempt:
-      "Opens the single-use confirmation and reset links from an email. Touches no tenant data.",
+      "Opens the single-use confirmation and reset links from an email, and receives the browser coming back from Google. Touches no tenant data.",
   },
   "platform.signInPassword": {
     exempt:

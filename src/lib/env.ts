@@ -36,6 +36,10 @@ const serverSchema = z
     DATA_ENCRYPTION_KEY: optionalString,
     QR_PEPPER: optionalString,
 
+    /** "Continue with Google" for staff. Both set turns it on; both absent hides the button. */
+    GOOGLE_CLIENT_ID: optionalString,
+    GOOGLE_CLIENT_SECRET: optionalString,
+
     // Optional third-party services. Absent means the local stand-in is used.
     RESEND_API_KEY: optionalString,
     EMAIL_FROM: optionalString,
@@ -91,6 +95,13 @@ const serverSchema = z
         code: "custom",
         path: [env.SMTP_USER ? "SMTP_PASS" : "SMTP_USER"],
         message: "Set both SMTP_USER and SMTP_PASS, or neither.",
+      });
+    }
+    if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(env.GOOGLE_CLIENT_SECRET)) {
+      ctx.addIssue({
+        code: "custom",
+        path: [env.GOOGLE_CLIENT_ID ? "GOOGLE_CLIENT_SECRET" : "GOOGLE_CLIENT_ID"],
+        message: "Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither.",
       });
     }
     if (env.NODE_ENV === "production" && env.PHONE_VERIFIER === "dev") {

@@ -14,6 +14,7 @@ import {
   signInStaff,
   signOutStaff,
   signUpStaff,
+  startGoogleSignIn,
 } from "@/modules/identity";
 
 /** Only same-site paths inside the staff app are accepted as a place to return to. */
@@ -51,6 +52,12 @@ export const signUpAction = publicFormAction("auth.signUp", async (fd) => {
     await context(),
   );
   redirect(`/check-email?email=${encodeURIComponent(email)}`);
+});
+
+/** "Continue with Google", on both the sign-in and the sign-up page. A new person gets an account on the way back. */
+export const googleAction = publicFormAction("auth.google", async (fd) => {
+  const { url } = await startGoogleSignIn(safeNext(fd.get("next")), await context());
+  redirect(url);
 });
 
 export const resendVerificationAction = publicFormAction("auth.resendVerification", async (fd) => {

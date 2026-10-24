@@ -1,4 +1,4 @@
-export { getAuth, STAFF_COOKIE_PREFIX, SESSION_MAX_AGE_SECONDS } from "./auth";
+export { getAuth, googleSignInEnabled, STAFF_COOKIE_PREFIX, SESSION_MAX_AGE_SECONDS } from "./auth";
 export {
   createVerifiedAccount,
   emailSchema,
@@ -15,6 +15,7 @@ export {
   signInStaff,
   signOutStaff,
   signUpStaff,
+  startGoogleSignIn,
   validationError,
   type StaffSession,
 } from "./service";

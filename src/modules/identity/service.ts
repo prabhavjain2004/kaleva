@@ -6,7 +6,7 @@ import { AppError } from "@/lib/errors";
 import { enforceRateLimit, RULES } from "@/lib/ratelimit";
 import { logger } from "@/lib/observability/logger";
 import { maskEmail } from "@/lib/observability/redact";
-import { getAuth } from "./auth";
+import { getAuth, googleSignInEnabled } from "./auth";
 import { accounts, sessions, users } from "./schema";
 
 /**
@@ -106,6 +106,34 @@ export async function signInStaff(input: unknown, ctx: Ctx): Promise<{ ok: true 
       "unauthenticated",
       "The email or password is not right. Try again or reset your password.",
     );
+  }
+}
+
+/**
+ * The address to send the browser to so the person can choose a Google account. Returning from Google lands on
+ * `/api/auth/callback/google`, which signs in (or creates the account) and then opens `next`. `next` must already be a
+ * safe same-site path. Any problem on the way back is shown on the sign-in page.
+ */
+export async function startGoogleSignIn(next: string, ctx: Ctx): Promise<{ url: string }> {
+  if (!googleSignInEnabled()) {
+    throw AppError.validation("Sign in with Google is not available right now. Use your email and password.");
+  }
+  await enforceRateLimit(RULES.googleStartByIp, ctx.ip ?? "unknown");
+  try {
+    const result = await getAuth().api.signInSocial({
+      body: {
+        provider: "google",
+        callbackURL: next,
+        newUserCallbackURL: next,
+        errorCallbackURL: "/sign-in",
+      },
+      headers: ctx.headers,
+    });
+    if (!result.url) throw new Error("no redirect address");
+    return { url: result.url };
+  } catch (error) {
+    logger.warn("google sign-in could not start", authError(error));
+    throw AppError.validation("We could not reach Google. Try again, or use your email and password.");
   }
 }
 
