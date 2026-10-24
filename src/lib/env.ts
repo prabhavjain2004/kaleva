@@ -56,6 +56,10 @@ const serverSchema = z
     INNGEST_EVENT_KEY: optionalString,
     INNGEST_SIGNING_KEY: optionalString,
     BLOB_READ_WRITE_TOKEN: optionalString,
+    /** Reads menu pictures and PDFs (Tech_3.5.4). Absent means the screen says it is not switched on. */
+    OPENROUTER_API_KEY: optionalString,
+    /** Comma-separated model names, tried in order. Absent uses the built-in list of free vision models. */
+    OPENROUTER_MODEL: optionalString,
     /** Folder the local file store writes to when no Blob token is set. Defaults to .data/media. */
     MEDIA_DIR: optionalString,
     SENTRY_DSN: optionalString,

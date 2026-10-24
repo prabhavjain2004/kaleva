@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Download, Eye, Upload } from "lucide-react";
+import { Camera, Download, Eye, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NoAccess, PageHeader } from "@/components/shared/page";
 import { HistoryDrawer } from "@/components/menu/history-drawer";
@@ -116,6 +116,14 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
                   <Link href="/app/menu/preview">
                     <Eye aria-hidden="true" />
                     Preview
+                  </Link>
+                </Button>
+              ) : null}
+              {perms.manage ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/app/menu/import/photo">
+                    <Camera aria-hidden="true" />
+                    From photos
                   </Link>
                 </Button>
               ) : null}

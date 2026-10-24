@@ -38,6 +38,9 @@ export const RULES = {
   publicRead: { name: "public-read", limit: 240, windowSec: 60 },
   sensitiveAction: { name: "sensitive", limit: 30, windowSec: 60 },
   upload: { name: "upload", limit: 40, windowSec: 60 },
+  /** Menu pages read by the model. The day limit is per restaurant (about five uploads of ten pages). */
+  menuReadByPerson: { name: "menu-read-person", limit: 12, windowSec: 60 },
+  menuReadByRestaurant: { name: "menu-read-restaurant", limit: 60, windowSec: 24 * 60 * 60 },
   scan: { name: "scan", limit: 60, windowSec: 60 },
   /** API-key requests (sales feed, print bridge), counted by caller address so a key cannot be guessed at speed. */
   apiKey: { name: "api-key", limit: 120, windowSec: 60 },

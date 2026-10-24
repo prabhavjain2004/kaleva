@@ -200,6 +200,7 @@ import {
   updateItem,
 } from "@/modules/menu";
 import { uploadImage } from "@/modules/media";
+import { extractMenuPage } from "@/modules/menu-extract";
 import {
   acknowledgeServiceRequest,
   callWaiter,
@@ -1032,6 +1033,16 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
     },
   },
   "route:media.upload": { coveredBy: "media.uploadImage" },
+
+  // Menu from photos or a PDF (Tech_3.5.4). The service reads no restaurant data; what it guards is who may use it.
+  "menu.extractMenuPage": {
+    negative: async (f) => {
+      // Someone in restaurant B with no menu access is refused before any picture is looked at or any key is read.
+      const nobody = { ...f.bCtx, kind: "staff" as const, isOwner: false, assignments: [] };
+      await refused(extractMenuPage(nobody, Buffer.from("not a picture")), ["forbidden"]);
+    },
+  },
+  "route:menu.extract": { coveredBy: "menu.extractMenuPage" },
   "route:media.file": {
     exempt:
       "Serves public pictures by an unguessable content-hash path, like the Blob store. Takes no tenant input.",

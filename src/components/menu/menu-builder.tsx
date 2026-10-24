@@ -96,11 +96,14 @@ export function MenuBuilder(props: Props) {
             <EmptyState
               icon={UtensilsCrossed}
               title="Your menu is empty"
-              body="Start with a category such as Starters or Mains, then add dishes. Or bring a menu in from a spreadsheet."
+              body="Start with a category such as Starters or Mains, then add dishes. Or bring your menu in from photos, a PDF or a spreadsheet."
               action={
                 props.perms.manage ? (
                   <div className="flex flex-wrap justify-center gap-2">
                     <AddCategoryDialog categories={top} primary />
+                    <Button asChild variant="outline">
+                      <Link href="/app/menu/import/photo">From photos or a PDF</Link>
+                    </Button>
                     <Button asChild variant="outline">
                       <Link href="/app/menu/import">Import from a file</Link>
                     </Button>

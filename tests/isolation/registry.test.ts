@@ -65,6 +65,7 @@ beforeAll(async () => {
   await import("@/modules/taxes");
   await import("@/modules/publicpage");
   await import("@/modules/menu");
+  await import("@/modules/menu-extract");
   await import("@/modules/orders");
   await import("@/modules/billing");
   await import("@/modules/reports");
