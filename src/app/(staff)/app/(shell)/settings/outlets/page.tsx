@@ -4,11 +4,21 @@ import { Badge } from "@/components/ui/badge";
 import { ActionForm, SelectField, TextField } from "@/components/shared/action-form";
 import { EmptyState } from "@/components/shared/state-panels";
 import { HoursEditor } from "@/components/staff/hours-editor";
+import { OpenNowCard } from "@/components/staff/open-now-card";
+import { SpecialHoursCard } from "@/components/staff/special-hours-card";
 import { INDIAN_STATE_OPTIONS, matchIndianState } from "@/lib/indian-states";
+import { localDate } from "@/lib/time";
 import { requireTenantContext } from "@/modules/access";
-import { getOutletSettings } from "@/modules/outlets";
+import { canChangeHours, getOutletSettings } from "@/modules/outlets";
 import { resolveActiveOutlet } from "../../../active-outlet";
-import { addOutletAction, saveHoursAction, saveOutletDetailsAction } from "../actions";
+import {
+  addOutletAction,
+  removeSpecialHoursAction,
+  saveHoursAction,
+  saveOutletDetailsAction,
+  saveSpecialHoursAction,
+  setOpenNowAction,
+} from "../actions";
 
 export const metadata: Metadata = { title: "Outlet settings" };
 export const dynamic = "force-dynamic";
@@ -28,8 +38,13 @@ export default async function OutletSettingsPage() {
   const multi = outlets.length > 1;
   const canEdit = ctx.kind === "admin" || ctx.assignments.some((a) => a.permissions.has("settings.manage"));
   const d = view.details;
+  const canHours = canChangeHours(ctx, d.id);
   return (
     <>
+      {canHours ? (
+        <OpenNowCard branchId={d.id} outletName={multi ? d.name : undefined} state={view.openNow} action={setOpenNowAction} />
+      ) : null}
+
       <Card>
         <CardHeader>
           <CardTitle>{multi ? `Outlet: ${d.name}` : "Your outlet"}</CardTitle>
@@ -77,6 +92,15 @@ export default async function OutletSettingsPage() {
           )}
         </CardContent>
       </Card>
+
+      <SpecialHoursCard
+        branchId={d.id}
+        today={localDate(new Date(), d.timezone)}
+        days={view.special}
+        canEdit={canHours}
+        saveAction={saveSpecialHoursAction}
+        removeAction={removeSpecialHoursAction}
+      />
 
       {ctx.kind === "admin" ? (
         <Card>

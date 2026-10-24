@@ -379,7 +379,7 @@ Permissions are grouped by area and split into view and manage where read-only a
 | Customers | `customers.view`, `customers.view_full_phone`, `customers.manage` |
 | Reports | `reports.view`, `reports.export` |
 | Staff | `staff.view`, `staff.manage` |
-| Settings and public page | `settings.view`, `settings.manage` |
+| Settings and public page | `settings.view`, `settings.manage`, `settings.hours` (special hours and the Open now switch only) |
 | Inventory (Phase 9) | `inventory.view`, `inventory.manage`, `purchases.manage` |
 
 **Admin-only actions** that cannot be put in a permission set: managing permission sets, subscription and billing settings, the ordering and tax settings in `PRD_2.2`, and deleting the organisation.

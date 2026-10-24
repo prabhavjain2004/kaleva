@@ -7,7 +7,17 @@ import { revalidateTags } from "@/lib/cache";
 import { handleTag, publicPageTag } from "@/lib/public-data";
 import { formBool, formJson, formNumber, formText } from "@/lib/http/form";
 import { staffFormAction } from "@/modules/access";
-import { addOutlet, listOutlets, saveHours, saveOrderingSettings, saveOutletDetails, saveTaxMode } from "@/modules/outlets";
+import {
+  addOutlet,
+  listOutlets,
+  removeSpecialHours,
+  saveHours,
+  saveOrderingSettings,
+  saveOutletDetails,
+  saveSpecialHours,
+  saveTaxMode,
+  setOpenNow,
+} from "@/modules/outlets";
 import { saveProfile } from "@/modules/onboarding";
 import { savePublicPageSettings, setHandle, setOutletHandle } from "@/modules/publicpage";
 import { createStation, deleteStation, renameStation } from "@/modules/stations";
@@ -79,6 +89,42 @@ export const saveHoursAction = staffFormAction("settings.saveHours", async (ctx,
   await saveHours(ctx, p.branchId, p.intervals);
   revalidatePath("/app/settings/outlets");
   return { status: "ok", message: "Opening hours saved." };
+});
+
+/** The public page and the table menu both show open or closed, so a change here clears the cached public page too. */
+function refreshOpenState(orgId: string): void {
+  revalidatePath("/app/settings/outlets");
+  revalidatePath("/app/dashboard");
+  revalidateTags([publicPageTag(orgId)]);
+}
+
+export const saveSpecialHoursAction = staffFormAction("settings.saveSpecialHours", async (ctx, fd) => {
+  const closed = formBool(fd, "closed");
+  await saveSpecialHours(ctx, formText(fd, "branchId"), {
+    date: formText(fd, "date"),
+    closed,
+    opensAt: closed ? null : formText(fd, "opensAt") || null,
+    closesAt: closed ? null : formText(fd, "closesAt") || null,
+    note: formText(fd, "note") || null,
+  });
+  refreshOpenState(ctx.orgId);
+  return { status: "ok", message: "Special hours saved. They replace your usual hours on that date." };
+});
+
+export const removeSpecialHoursAction = staffFormAction("settings.removeSpecialHours", async (ctx, fd) => {
+  await removeSpecialHours(ctx, formText(fd, "branchId"), formText(fd, "date"));
+  refreshOpenState(ctx.orgId);
+  return { status: "ok", message: "Special hours removed. Your usual hours apply on that date." };
+});
+
+export const setOpenNowAction = staffFormAction("settings.setOpenNow", async (ctx, fd) => {
+  const on = formText(fd, "on") === "on";
+  await setOpenNow(ctx, formText(fd, "branchId"), on);
+  refreshOpenState(ctx.orgId);
+  return {
+    status: "ok",
+    message: on ? "Open now is on. Guests can order until you switch it off." : "Open now is off. Your opening hours apply again.",
+  };
 });
 
 export const addOutletAction = staffFormAction(

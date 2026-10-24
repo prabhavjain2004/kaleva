@@ -6,10 +6,12 @@ import { AlertCircle, Bell, CookingPot, Hourglass, Utensils } from "lucide-react
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/shared/page";
+import { OpenNowCard } from "@/components/staff/open-now-card";
 import { ServiceAlertsStrip } from "@/components/staff/service-alerts-strip";
 import { SetupChecklist } from "@/components/staff/setup-checklist";
 import { can, reachableBranchIds, requireTenantContext } from "@/modules/access";
 import { getOnboarding, getSetupChecklist } from "@/modules/onboarding";
+import { canChangeHours, getOpenNowState } from "@/modules/outlets";
 import {
   getTableBoard,
   listPendingOrders,
@@ -18,6 +20,7 @@ import {
 } from "@/modules/orders";
 import { listBranchesInScope, readOrganization } from "@/modules/tenancy";
 import { publicPageUrl } from "@/lib/public-url";
+import { setOpenNowAction } from "../settings/actions";
 import { resolveActiveOutlet } from "../../active-outlet";
 
 export const metadata: Metadata = { title: "Overview" };
@@ -42,7 +45,9 @@ export default async function DashboardPage() {
   const canViewTickets = active ? can(ctx, "tickets.view", { branchId: active.id }) : false;
   const canViewSessions = active ? can(ctx, "sessions.view", { branchId: active.id }) : false;
 
-  const [serviceRequests, pendingOrders, tickets, tableBoard] = await Promise.all([
+  const canOpenNow = active ? canChangeHours(ctx, active.id) : false;
+  const [openNow, serviceRequests, pendingOrders, tickets, tableBoard] = await Promise.all([
+    active && canOpenNow ? getOpenNowState(ctx, active.id) : Promise.resolve(null),
     active && canViewRequests ? listServiceRequests(ctx, active.id) : Promise.resolve([]),
     active && canViewOrders ? listPendingOrders(ctx, active.id) : Promise.resolve([]),
     active && canViewTickets ? listTickets(ctx, active.id) : Promise.resolve([]),
@@ -74,6 +79,11 @@ export default async function DashboardPage() {
       {/* Waiter calls & bill requests top strip (UX_5.4.1) */}
       {serviceRequests.length > 0 ? (
         <ServiceAlertsStrip requests={serviceRequests} canRespond={canRespondRequests} />
+      ) : null}
+
+      {/* The Open now switch, for Admins and managers (people who may change opening hours). */}
+      {active && openNow ? (
+        <OpenNowCard branchId={active.id} outletName={outlets.length > 1 ? active.name : undefined} state={openNow} action={setOpenNowAction} />
       ) : null}
 
       {/* Operational Overview Counts (UX_5.4.2) */}

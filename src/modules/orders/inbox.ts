@@ -7,7 +7,7 @@ import { can, forTenant, type TenantContext } from "@/modules/access";
 import { loadEffectiveMenu } from "@/modules/menu";
 import { priceCart, type PricingSettings } from "@/modules/pricing";
 import { loadServiceCharge } from "@/modules/taxes";
-import { assertBranchVisible, getBranchDetails, getBranchSettingsValues, isOpenAt, listHours } from "@/modules/tenancy";
+import { assertBranchVisible, getBranchDetails, getBranchSettingsValues, isBranchOpen } from "@/modules/tenancy";
 import { tables } from "@/modules/tables/schema";
 import {
   orderLines,
@@ -385,8 +385,7 @@ export const editAndConfirmOrder = defineService(
       const branch = await getBranchDetails(tx, order.branchId);
       const settings = await getBranchSettingsValues(tx, order.branchId);
       if (!branch || !settings) throw AppError.notFound("Outlet settings not found.");
-      const hours = await listHours(tx, order.branchId);
-      const open = isOpenAt(hours, now, branch.timezone);
+      const open = await isBranchOpen(tx, order.branchId, branch.timezone, now);
       const menu = await loadEffectiveMenu(tx, order.branchId, now);
       const charge = await loadServiceCharge(tx, order.branchId);
 

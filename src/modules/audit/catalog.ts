@@ -33,6 +33,9 @@ export const AUDIT_ACTIONS = {
   // Setup (Phase 2)
   "branch_settings.updated": "Outlet ordering or billing setting was changed",
   "branch_hours.updated": "Opening hours were changed",
+  "branch_hours.special_saved": "Special hours were set for a date",
+  "branch_hours.special_removed": "Special hours were removed for a date",
+  "branch_hours.open_now_changed": "The Open now switch was changed",
   "handle.claimed": "Page address was chosen",
   "handle.changed": "Page address was changed",
   "outlet_handle.set": "Outlet address was set",

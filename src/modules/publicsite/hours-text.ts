@@ -1,5 +1,5 @@
-import { localClock } from "@/lib/time";
-import { toMinutes, type HoursInterval } from "@/modules/tenancy";
+import { addDays, localClock, localDate, weekdayOfDate } from "@/lib/time";
+import { currentTimes, isOpenAllDay, timesForDate, toMinutes, type HoursInterval, type SpecialDay } from "@/modules/tenancy";
 
 /**
  * Open-or-closed wording for public pages (UX_4.3.1): "Open now · Closes 11:00 pm", "Closed · Opens today at 6:00 pm".
@@ -18,36 +18,34 @@ function clock(time: string): string {
 
 export type OpenStatus = { open: boolean; detail: string };
 
-export function openStatus(hours: readonly HoursInterval[], now: Date, timezone: string): OpenStatus {
-  if (hours.length === 0) return { open: true, detail: "" };
-  const { isoWeekday, minutes } = localClock(now, timezone);
-  const yesterday = isoWeekday === 1 ? 7 : isoWeekday - 1;
-
-  for (const i of hours) {
-    const start = toMinutes(i.opensAt);
-    const rawEnd = toMinutes(i.closesAt);
-    const runsPastMidnight = rawEnd <= start;
-    if (i.weekday === isoWeekday) {
-      const end = runsPastMidnight ? 1440 : rawEnd;
-      if (minutes >= start && minutes < end) return { open: true, detail: `Closes ${clock(i.closesAt)}` };
-    }
-    // Yesterday's late shift that runs into the small hours of today.
-    if (i.weekday === yesterday && runsPastMidnight && minutes < rawEnd) {
-      return { open: true, detail: `Closes ${clock(i.closesAt)}` };
-    }
-  }
+/**
+ * `extras` carries special hours and the "Open now" switch. The switch wins, then special hours for a date, then the weekly
+ * hours, which is the same order ordering uses to decide whether a guest can order.
+ */
+export function openStatus(
+  hours: readonly HoursInterval[],
+  now: Date,
+  timezone: string,
+  extras: { special?: readonly SpecialDay[]; forceOpen?: boolean } = {},
+): OpenStatus {
+  const schedule = { weekly: hours, special: extras.special ?? [] };
+  if (extras.forceOpen) return { open: true, detail: "" };
+  const today = localDate(now, timezone);
+  if (isOpenAllDay(schedule, today)) return { open: true, detail: "" };
+  const current = currentTimes(schedule, now, timezone);
+  if (current) return { open: true, detail: `Closes ${clock(current.closesAt)}` };
 
   // Closed: find the next opening in the coming week.
+  const { minutes } = localClock(now, timezone);
   for (let offset = 0; offset <= 7; offset += 1) {
-    const weekday = ((isoWeekday - 1 + offset) % 7) + 1;
-    const todays = hours
-      .filter((i) => i.weekday === weekday)
-      .sort((a, b) => toMinutes(a.opensAt) - toMinutes(b.opensAt));
-    const next = todays.find((i) => offset > 0 || toMinutes(i.opensAt) > minutes);
-    if (next) {
-      const when = offset === 0 ? "today" : offset === 1 ? "tomorrow" : (DAY_NAMES[weekday - 1] as string);
-      return { open: false, detail: `Opens ${when} at ${clock(next.opensAt)}` };
-    }
+    const date = addDays(today, offset);
+    const when = offset === 0 ? "today" : offset === 1 ? "tomorrow" : (DAY_NAMES[weekdayOfDate(date) - 1] as string);
+    // A date with no weekly hours and nothing special is open all day.
+    if (offset > 0 && isOpenAllDay(schedule, date)) return { open: false, detail: `Opens ${when}` };
+    const next = timesForDate(schedule, date)
+      .sort((a, b) => toMinutes(a.opensAt) - toMinutes(b.opensAt))
+      .find((t) => offset > 0 || toMinutes(t.opensAt) > minutes);
+    if (next) return { open: false, detail: `Opens ${when} at ${clock(next.opensAt)}` };
   }
   return { open: false, detail: "" };
 }

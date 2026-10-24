@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { SpecialDay } from "@/modules/tenancy";
 import { describeWeek, openStatus } from "./hours-text";
 
 const tz = "Asia/Kolkata";
@@ -49,5 +50,31 @@ describe("describeWeek", () => {
     const rows = describeWeek(hours);
     expect(rows[0]).toEqual({ days: "Mon", times: "8:00 am to 11:00 am, 6:00 pm to 10:00 pm" });
     expect(rows[1]).toEqual({ days: "Tue to Sun", times: "Closed" });
+  });
+});
+
+describe("openStatus with special hours and Open now", () => {
+  // 2026-10-22 is a Thursday. 12:00 IST = 06:30Z.
+  const special = (date: string, patch: Partial<SpecialDay> = {}): SpecialDay => ({ date, closed: false, opensAt: "18:00", closesAt: "03:00", note: null, ...patch });
+
+  it("says Open now with nothing more while the switch is on", () => {
+    expect(openStatus(every("18:00", "23:00"), NOON, tz, { forceOpen: true })).toEqual({ open: true, detail: "" });
+  });
+  it("uses a date's special hours in place of the weekly hours", () => {
+    expect(openStatus(every("11:00", "23:00"), NOON, tz, { special: [special("2026-10-22")] })).toEqual({ open: false, detail: "Opens today at 6:00 pm" });
+    const lateNight = new Date("2026-10-22T18:00:00Z"); // 23:30 IST
+    expect(openStatus(every("11:00", "23:00"), lateNight, tz, { special: [special("2026-10-22")] })).toEqual({ open: true, detail: "Closes 3:00 am" });
+  });
+  it("looks ahead to a special date when finding the next opening", () => {
+    const rows = [special("2026-10-23", { opensAt: "20:00", closesAt: "23:00" })];
+    // Closed today (nothing before 6 pm tomorrow): the weekly hours only open at 6 pm on other days.
+    expect(openStatus(every("18:00", "23:00"), NOON, tz, { special: rows })).toEqual({ open: false, detail: "Opens today at 6:00 pm" });
+    const late = new Date("2026-10-22T17:45:00Z"); // 23:15 IST Thursday
+    expect(openStatus(every("18:00", "23:00"), late, tz, { special: rows })).toEqual({ open: false, detail: "Opens tomorrow at 8:00 pm" });
+  });
+  it("skips a date that is closed all day", () => {
+    const late = new Date("2026-10-22T17:45:00Z"); // 23:15 IST Thursday
+    const rows = [special("2026-10-23", { closed: true, opensAt: null, closesAt: null })];
+    expect(openStatus(every("18:00", "23:00"), late, tz, { special: rows })).toEqual({ open: false, detail: "Opens Sat at 6:00 pm" });
   });
 });

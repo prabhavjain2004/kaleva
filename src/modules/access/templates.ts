@@ -60,6 +60,7 @@ export const PERMISSION_TEMPLATES: PermissionTemplate[] = [
       "reports.export",
       "staff.view",
       "settings.view",
+      "settings.hours",
     ],
     limits: { "discounts.apply": { maxPercent: 20 } },
   }),

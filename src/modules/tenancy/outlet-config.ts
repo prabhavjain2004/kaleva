@@ -1,10 +1,10 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { isUuid } from "@/lib/id";
-import { businessDate, DEFAULT_CUTOFF, DEFAULT_TIMEZONE } from "@/lib/time";
-import { branchHours, branchSettings, branches, organizations } from "./schema";
-import type { HoursInterval } from "./hours";
+import { addDays, businessDate, DEFAULT_CUTOFF, DEFAULT_TIMEZONE, localDate } from "@/lib/time";
+import { branchHours, branchSettings, branchSpecialHours, branches, organizations } from "./schema";
+import { isOpenNow, type HoursInterval, type OpenSchedule, type SpecialDay } from "./hours";
 
 /**
  * Transaction-level helpers for an outlet's own configuration: its details, its settings and its opening hours.
@@ -143,6 +143,71 @@ export async function replaceHours(
       .insert(branchHours)
       .values(intervals.map((i) => ({ organizationId, branchId, weekday: i.weekday, opensAt: i.opensAt, closesAt: i.closesAt })));
   }
+}
+
+/** Special hours from a date onwards, soonest first. */
+export async function listSpecialHours(tx: Tx, branchId: string, fromDate = "0000-01-01"): Promise<SpecialDay[]> {
+  const rows = await tx
+    .select()
+    .from(branchSpecialHours)
+    .where(and(eq(branchSpecialHours.branchId, branchId), gte(branchSpecialHours.date, fromDate)))
+    .orderBy(branchSpecialHours.date);
+  return rows.map((r) => ({ date: r.date, closed: r.closed, opensAt: r.opensAt, closesAt: r.closesAt, note: r.note }));
+}
+
+/** One row per outlet and date: saving a date again replaces what was there. */
+export async function upsertSpecialHours(tx: Tx, organizationId: string, branchId: string, day: SpecialDay): Promise<void> {
+  const values = {
+    closed: day.closed,
+    opensAt: day.closed ? null : day.opensAt,
+    closesAt: day.closed ? null : day.closesAt,
+    note: day.note,
+  };
+  await tx
+    .insert(branchSpecialHours)
+    .values({ organizationId, branchId, date: day.date, ...values })
+    .onConflictDoUpdate({ target: [branchSpecialHours.branchId, branchSpecialHours.date], set: { ...values, updatedAt: new Date() } });
+}
+
+export async function deleteSpecialHours(tx: Tx, branchId: string, date: string): Promise<boolean> {
+  const gone = await tx
+    .delete(branchSpecialHours)
+    .where(and(eq(branchSpecialHours.branchId, branchId), eq(branchSpecialHours.date, date)))
+    .returning({ id: branchSpecialHours.id });
+  return gone.length > 0;
+}
+
+export async function getOpenOverride(tx: Tx, branchId: string): Promise<{ on: boolean; since: Date | null }> {
+  if (!isUuid(branchId)) return { on: false, since: null };
+  const [row] = await tx
+    .select({ on: branchSettings.openOverride, since: branchSettings.openOverrideSince })
+    .from(branchSettings)
+    .where(eq(branchSettings.branchId, branchId))
+    .limit(1);
+  return row ?? { on: false, since: null };
+}
+
+export async function setOpenOverride(tx: Tx, branchId: string, on: boolean): Promise<void> {
+  await tx
+    .update(branchSettings)
+    .set({ openOverride: on, openOverrideSince: on ? new Date() : null, updatedAt: new Date() })
+    .where(eq(branchSettings.branchId, branchId));
+}
+
+/** Weekly hours, special hours from yesterday on, and the "Open now" switch: all an open-or-closed answer needs. */
+export async function loadOpenSchedule(tx: Tx, branchId: string, timezone: string, now: Date): Promise<OpenSchedule> {
+  const [weekly, override, special] = await Promise.all([
+    listHours(tx, branchId),
+    getOpenOverride(tx, branchId),
+    // Yesterday's entry still matters before dawn, when a late shift runs past midnight.
+    listSpecialHours(tx, branchId, addDays(localDate(now, timezone), -1)),
+  ]);
+  return { weekly, special, forceOpen: override.on };
+}
+
+/** Whether an outlet is open at an instant. The one answer the public page, ordering and the orders inbox all use. */
+export async function isBranchOpen(tx: Tx, branchId: string, timezone: string, now: Date): Promise<boolean> {
+  return isOpenNow(await loadOpenSchedule(tx, branchId, timezone, now), now, timezone);
 }
 
 export async function setOutletMode(tx: Tx, organizationId: string, mode: "single" | "multi"): Promise<void> {

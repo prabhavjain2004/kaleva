@@ -129,6 +129,9 @@ export const branchSettings = pgTable(
     pricesIncludeTax: boolean("prices_include_tax").notNull().default(false),
     staleSessionAlertHours: integer("stale_session_alert_hours").notNull().default(4),
     orderingEnabled: boolean("ordering_enabled").notNull().default(true),
+    /** "Open now" switch. While on, the outlet counts as open whatever its hours say. Not copied to a new outlet. */
+    openOverride: boolean("open_override").notNull().default(false),
+    openOverrideSince: timestamp("open_override_since", { withTimezone: true }),
     ...timestamps(),
   },
   (t) => [
@@ -166,6 +169,38 @@ export const branchHours = pgTable(
     check("branch_hours_closes_chk", sql`${t.closesAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
     ...tenantPolicies("branch_hours"),
     ...platformReadPolicies("branch_hours"),
+  ],
+);
+
+/**
+ * Special hours: one date with its own times, for a festive night or a holiday. On that date the row replaces the
+ * weekly hours. `closed` means shut all day, otherwise a close time not after the open time ends the next day.
+ */
+export const branchSpecialHours = pgTable(
+  "branch_special_hours",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    /** Local date at the outlet, YYYY-MM-DD. */
+    date: text("date").notNull(),
+    closed: boolean("closed").notNull().default(false),
+    opensAt: text("opens_at"),
+    closesAt: text("closes_at"),
+    note: text("note"),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({ name: "branch_special_hours_branch_org_fk", columns: [t.branchId, t.organizationId], foreignColumns: [branches.id, branches.organizationId] }).onDelete("cascade"),
+    unique("branch_special_hours_branch_date_uq").on(t.branchId, t.date),
+    index("branch_special_hours_org_idx").on(t.organizationId),
+    check("branch_special_hours_date_chk", sql`${t.date} ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'`),
+    check(
+      "branch_special_hours_times_chk",
+      sql`(${t.closed} and ${t.opensAt} is null and ${t.closesAt} is null) or (not ${t.closed} and ${t.opensAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.closesAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.opensAt} <> ${t.closesAt})`,
+    ),
+    ...tenantPolicies("branch_special_hours"),
+    ...platformReadPolicies("branch_special_hours"),
   ],
 );
 
@@ -249,4 +284,5 @@ export type OrganizationRow = typeof organizations.$inferSelect;
 export type BranchRow = typeof branches.$inferSelect;
 export type BranchSettingsRow = typeof branchSettings.$inferSelect;
 export type BranchHoursRow = typeof branchHours.$inferSelect;
+export type BranchSpecialHoursRow = typeof branchSpecialHours.$inferSelect;
 export type MembershipRow = typeof organizationMemberships.$inferSelect;

@@ -115,12 +115,16 @@ import {
 import {
   addOutlet,
   getOutletSettings,
+  getOpenNowState,
   getOrderConfirmationMode,
   listOutlets,
+  removeSpecialHours,
   saveHours,
   saveOrderingSettings,
   saveOutletDetails,
+  saveSpecialHours,
   saveTaxMode,
+  setOpenNow,
 } from "@/modules/outlets";
 import {
   completeStep,
@@ -641,6 +645,19 @@ export const REGISTRY: Record<string, Entry> = {
         saveHours(f.bCtx, f.A.branchId, [{ weekday: 1, opensAt: "09:00", closesAt: "17:00" }]),
       ),
   },
+  "outlets.getOpenNowState": {
+    negative: async (f) => refused(getOpenNowState(f.bCtx, f.A.branchId)),
+  },
+  "outlets.saveSpecialHours": {
+    negative: async (f) =>
+      refused(saveSpecialHours(f.bCtx, f.A.branchId, { date: "2099-01-01", closed: true })),
+  },
+  "outlets.removeSpecialHours": {
+    negative: async (f) => refused(removeSpecialHours(f.bCtx, f.A.branchId, "2099-01-01")),
+  },
+  "outlets.setOpenNow": {
+    negative: async (f) => refused(setOpenNow(f.bCtx, f.A.branchId, true)),
+  },
   "outlets.addOutlet": {
     negative: async (f) =>
       refused(addOutlet(f.bCtx, { name: "Copy of A", copyFromBranchId: f.A.branchId })),
@@ -1062,6 +1079,9 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "settings.saveOutletHandle": { coveredBy: "publicpage.setOutletHandle" },
   "settings.saveOutletDetails": { coveredBy: "outlets.saveOutletDetails" },
   "settings.saveHours": { coveredBy: "outlets.saveHours" },
+  "settings.saveSpecialHours": { coveredBy: "outlets.saveSpecialHours" },
+  "settings.removeSpecialHours": { coveredBy: "outlets.removeSpecialHours" },
+  "settings.setOpenNow": { coveredBy: "outlets.setOpenNow" },
   "settings.addOutlet": { coveredBy: "outlets.addOutlet" },
   "settings.saveOrdering": { coveredBy: "outlets.saveOrderingSettings" },
   "settings.saveTaxMode": { coveredBy: "outlets.saveTaxMode" },

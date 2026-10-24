@@ -3,7 +3,7 @@
 Every table in the Kaleva database and every column in each table, with a one-line description of what it is for.
 
 - **Database:** PostgreSQL on Neon, schema `kaleva`.
-- **Size:** 109 tables, 1159 columns, 294 foreign-key links (the `__kaleva_migrations` table is included).
+- **Size:** 110 tables, 1171 columns, 296 foreign-key links (the `__kaleva_migrations` table is included).
 - **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file was generated from the live database on 2026-10-24. If a migration changes a table, update the matching section here.
 
 ## How to read this
@@ -24,7 +24,7 @@ Every table in the Kaleva database and every column in each table, with a one-li
 
 - **Platform plumbing**: [`__kaleva_migrations`](#__kaleva_migrations), [`idempotency_records`](#idempotency_records), [`outbox_events`](#outbox_events), [`audit_logs`](#audit_logs)
 - **Staff identity (sign-in)**: [`users`](#users), [`sessions`](#sessions), [`accounts`](#accounts), [`verifications`](#verifications)
-- **Restaurants, outlets and team**: [`organizations`](#organizations), [`branches`](#branches), [`branch_settings`](#branch_settings), [`branch_hours`](#branch_hours), [`organization_memberships`](#organization_memberships), [`session_organizations`](#session_organizations), [`onboarding_progress`](#onboarding_progress), [`onboarding_events`](#onboarding_events)
+- **Restaurants, outlets and team**: [`organizations`](#organizations), [`branches`](#branches), [`branch_settings`](#branch_settings), [`branch_hours`](#branch_hours), [`branch_special_hours`](#branch_special_hours), [`organization_memberships`](#organization_memberships), [`session_organizations`](#session_organizations), [`onboarding_progress`](#onboarding_progress), [`onboarding_events`](#onboarding_events)
 - **Roles and access**: [`permission_sets`](#permission_sets), [`permission_set_items`](#permission_set_items), [`staff_assignments`](#staff_assignments), [`staff_assignment_branches`](#staff_assignment_branches), [`staff_assignment_stations`](#staff_assignment_stations), [`invitations`](#invitations)
 - **Tables, QR codes, kitchen counters and tax setup**: [`areas`](#areas), [`tables`](#tables), [`qr_credentials`](#qr_credentials), [`stations`](#stations), [`tax_rates`](#tax_rates), [`service_charge_settings`](#service_charge_settings), [`handles`](#handles), [`public_page_settings`](#public_page_settings), [`media_assets`](#media_assets)
 - **Menu**: [`menu_categories`](#menu_categories), [`menu_items`](#menu_items), [`item_variants`](#item_variants), [`modifier_groups`](#modifier_groups), [`modifiers`](#modifiers), [`item_modifier_groups`](#item_modifier_groups), [`menu_change_log`](#menu_change_log), [`branch_item_overrides`](#branch_item_overrides), [`branch_modifier_overrides`](#branch_modifier_overrides), [`branch_menu_settings`](#branch_menu_settings), [`menu_schedules`](#menu_schedules), [`featured_items`](#featured_items), [`menu_item_translations`](#menu_item_translations), [`menu_category_translations`](#menu_category_translations)
@@ -239,6 +239,8 @@ Per-outlet switches. One row per outlet, created together with it.
 | `prices_include_tax` | boolean | Yes |  | Whether menu prices already include tax (true) or tax is added at billing (false). |
 | `stale_session_alert_hours` | integer | Yes |  | After how many hours an open table session triggers a "still open" alert. |
 | `ordering_enabled` | boolean | Yes |  | Whether customers can place orders at this outlet right now. |
+| `open_override` | boolean | Yes |  | The "Open now" switch. While on, the outlet counts as open whatever its hours say. Not copied to a new outlet. |
+| `open_override_since` | timestamptz | No |  | When the "Open now" switch was last turned on. Empty while it is off. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
@@ -254,6 +256,23 @@ Opening hours of an outlet, as one or more intervals per weekday.
 | `weekday` | integer | Yes |  | Day of the week, 1 = Monday to 7 = Sunday. |
 | `opens_at` | text | Yes |  | Opening time (HH:MM). |
 | `closes_at` | text | Yes |  | Closing time (HH:MM). If not after the opening time, it means the next day. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
+### branch_special_hours
+
+Hours for one date, such as a festive night or a holiday. On that date they replace the weekly hours in `branch_hours`. One row per outlet and date.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
+| `branch_id` | uuid | Yes | FK → `branches`, unique with `date` | The outlet. |
+| `date` | text | Yes |  | The local date at the outlet (YYYY-MM-DD). |
+| `closed` | boolean | Yes |  | Shut all day. When true, the two times are empty. |
+| `opens_at` | text | No |  | Opening time (HH:MM). Required unless closed. |
+| `closes_at` | text | No |  | Closing time (HH:MM). If not after the opening time, it means the next morning. |
+| `note` | text | No |  | A short note for the team, such as "Diwali night". |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 

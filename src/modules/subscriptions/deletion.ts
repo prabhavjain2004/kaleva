@@ -95,6 +95,7 @@ export const DELETION_PURGE = [
   "qr_credentials",
   "service_charge_settings",
   "branch_hours",
+  "branch_special_hours",
   "branch_settings",
   "item_modifier_groups",
   "modifier_groups",

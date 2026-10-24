@@ -334,6 +334,14 @@ export const PERMISSIONS = {
     description: "Edit hours, the public page and the other settings that are not Admin-only.",
     requires: ["settings.view"],
   },
+  "settings.hours": {
+    area: "settings",
+    label: "Change opening hours",
+    summary: "Set special hours and open the outlet",
+    description:
+      "Add hours for one date, such as a festive night, and use the Open now switch. It does not open the rest of Settings.",
+    requires: ["settings.view"],
+  },
 
   "inventory.view": {
     area: "inventory",

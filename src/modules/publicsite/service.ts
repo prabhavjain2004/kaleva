@@ -23,7 +23,7 @@ import type { ScannedTable } from "@/modules/tables";
 import {
   getBranchSettingsValues,
   listBranchDetails,
-  listHours,
+  loadOpenSchedule,
   readOrganization,
   type BranchDetails,
 } from "@/modules/tenancy";
@@ -95,9 +95,9 @@ async function buildOutlet(
   handlesByBranch: Map<string, string>,
   now: Date,
 ): Promise<PublicOutlet> {
-  const hours = await listHours(tx, branch.id);
+  const schedule = await loadOpenSchedule(tx, branch.id, branch.timezone, now);
   const settings = await getBranchSettingsValues(tx, branch.id);
-  const status = openStatus(hours, now, branch.timezone);
+  const status = openStatus(schedule.weekly, now, branch.timezone, { special: schedule.special, forceOpen: schedule.forceOpen });
   return {
     id: branch.id,
     handle: handlesByBranch.get(branch.id) ?? null,
@@ -107,7 +107,7 @@ async function buildOutlet(
     timezone: branch.timezone,
     open: status.open,
     openDetail: status.detail,
-    weekHours: describeWeek(hours),
+    weekHours: describeWeek(schedule.weekly),
     orderingEnabled: settings?.orderingEnabled ?? true,
     pricesIncludeTax: settings?.pricesIncludeTax ?? false,
   };

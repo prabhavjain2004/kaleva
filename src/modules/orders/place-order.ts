@@ -11,7 +11,7 @@ import { loadEffectiveMenu } from "@/modules/menu";
 import { priceCart, type PricingSettings } from "@/modules/pricing";
 import { loadServiceCharge } from "@/modules/taxes";
 import { readTableRow } from "@/modules/tables";
-import { getBranchDetails, getBranchSettingsValues, isOpenAt, listHours } from "@/modules/tenancy";
+import { getBranchDetails, getBranchSettingsValues, isBranchOpen } from "@/modules/tenancy";
 import {
   encryptPhone,
   isParticipantToken,
@@ -130,8 +130,7 @@ export const placeOrder = defineService(
           const branch = await getBranchDetails(tx, table.branchId);
           const settings = await getBranchSettingsValues(tx, table.branchId);
           if (!branch || !settings) throw AppError.notFound("We could not find that restaurant.");
-          const hours = await listHours(tx, table.branchId);
-          const open = isOpenAt(hours, now, branch.timezone);
+          const open = await isBranchOpen(tx, table.branchId, branch.timezone, now);
           const menu = await loadEffectiveMenu(tx, table.branchId, now);
           const charge = await loadServiceCharge(tx, table.branchId);
 

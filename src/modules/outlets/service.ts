@@ -3,7 +3,7 @@ import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { matchIndianState } from "@/lib/indian-states";
-import { isValidTimezone } from "@/lib/time";
+import { isValidTimezone, localDate } from "@/lib/time";
 import { can, canAdminOnly, forTenant, reachableBranchIds, type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
 import { ensureOutletHandle } from "@/modules/publicpage";
@@ -12,20 +12,29 @@ import { copyServiceCharge, insertServiceCharge } from "@/modules/taxes";
 import { checkLimit } from "@/modules/subscriptions";
 import {
   createBranchRow,
+  deleteSpecialHours,
   getBranchDetails,
   getBranchSettingsValues,
+  getOpenOverride,
   insertBranchSettings,
+  isOpenNow,
   listBranchDetails,
   listHours,
+  listSpecialHours,
+  loadOpenSchedule,
   replaceHours,
+  setOpenOverride,
   setOutletMode,
   assertBranchVisible,
   updateBranchDetails,
   updateBranchSettingsValues,
+  upsertSpecialHours,
   validateHours,
+  validateSpecialDay,
   type BranchDetails,
   type BranchSettingsValues,
   type HoursInterval,
+  type SpecialDay,
 } from "@/modules/tenancy";
 
 /**
@@ -36,6 +45,10 @@ export type OutletSettingsView = {
   details: BranchDetails;
   settings: BranchSettingsValues;
   hours: HoursInterval[];
+  /** Special hours from today on, soonest first. */
+  special: SpecialDay[];
+  /** The "Open now" switch, and whether the outlet counts as open this minute. */
+  openNow: OpenNowState;
   /** Orders waiting for confirmation right now. Shown when an Admin turns confirmation off (UX_2.2.2). */
   waitingOrders: number;
 };
@@ -98,6 +111,7 @@ export const listOutlets = defineService("outlets.listOutlets", async (ctx: Tena
 export const getOutletSettings = defineService("outlets.getOutletSettings", async (ctx: TenantContext, branchId: string): Promise<OutletSettingsView> => {
   requireView(ctx, branchId);
   return forTenant(ctx, async (tx) => {
+    const now = new Date();
     const [details, settings, hours, waitingOrders] = await Promise.all([
       getBranchDetails(tx, branchId),
       getBranchSettingsValues(tx, branchId),
@@ -105,7 +119,119 @@ export const getOutletSettings = defineService("outlets.getOutletSettings", asyn
       waitingOrdersCounter(tx, branchId),
     ]);
     if (!details || !settings) throw AppError.notFound("We could not find that outlet.");
-    return { details, settings, hours, waitingOrders };
+    const [special, openNow] = await Promise.all([
+      listSpecialHours(tx, branchId, localDate(now, details.timezone)),
+      readOpenNow(tx, branchId, details.timezone, now),
+    ]);
+    return { details, settings, hours, special, openNow, waitingOrders };
+  });
+});
+
+/* ---------- Special hours and the Open now switch ---------- */
+
+export type OpenNowState = {
+  /** The switch. While on, guests can order whatever the hours say. */
+  on: boolean;
+  since: Date | null;
+  /** Whether guests can order from the hours side this minute, with the switch and special hours counted. */
+  open: boolean;
+  /** The outlet's time zone, for showing when the switch was turned on. */
+  timezone: string;
+};
+
+async function readOpenNow(tx: Tx, branchId: string, timezone: string, now: Date): Promise<OpenNowState> {
+  const schedule = await loadOpenSchedule(tx, branchId, timezone, now);
+  const override = await getOpenOverride(tx, branchId);
+  return { on: override.on, since: override.since, open: isOpenNow(schedule, now, timezone), timezone };
+}
+
+/** Admins, and anyone whose access level allows changing opening hours or settings, at this outlet. */
+export function canChangeHours(ctx: TenantContext, branchId: string): boolean {
+  return ctx.kind === "admin" || can(ctx, "settings.hours", { branchId }) || can(ctx, "settings.manage", { branchId });
+}
+
+function requireHours(ctx: TenantContext, branchId: string): void {
+  if (!canChangeHours(ctx, branchId)) {
+    throw AppError.forbidden("You do not have access to change opening hours. Ask an Admin to update your access level.");
+  }
+}
+
+const MAX_SPECIAL_DAYS = 200;
+
+export const specialHoursSchema = z.object({
+  date: z.string(),
+  closed: z.boolean(),
+  opensAt: z.string().nullable().optional(),
+  closesAt: z.string().nullable().optional(),
+  note: z.string().trim().max(80, "Keep the note to 80 characters.").nullable().optional(),
+});
+
+/** The state behind the Open now button: the switch, and whether the outlet counts as open. For people who may change it. */
+export const getOpenNowState = defineService("outlets.getOpenNowState", async (ctx: TenantContext, branchId: string): Promise<OpenNowState> => {
+  requireHours(ctx, branchId);
+  return forTenant(ctx, async (tx) => {
+    const details = await getBranchDetails(tx, branchId);
+    if (!details) throw AppError.notFound("We could not find that outlet.");
+    return readOpenNow(tx, branchId, details.timezone, new Date());
+  });
+});
+
+/**
+ * Special hours for one date, such as a festive night. They replace the weekly hours on that date, and saving the same date
+ * again replaces them. Today or a later date only, in the outlet's time zone.
+ */
+export const saveSpecialHours = defineService("outlets.saveSpecialHours", async (ctx: TenantContext, branchId: string, raw: unknown): Promise<void> => {
+  requireHours(ctx, branchId);
+  const parsed = specialHoursSchema.safeParse(raw);
+  if (!parsed.success) throw AppError.validation("Check the highlighted fields.", fieldsFrom(parsed.error));
+  const day: SpecialDay = {
+    date: parsed.data.date,
+    closed: parsed.data.closed,
+    opensAt: parsed.data.closed ? null : (parsed.data.opensAt ?? null),
+    closesAt: parsed.data.closed ? null : (parsed.data.closesAt ?? null),
+    note: parsed.data.note ? parsed.data.note : null,
+  };
+  const problem = validateSpecialDay(day);
+  if (problem) throw AppError.validation(problem, { date: [problem] });
+  await forTenant(ctx, async (tx) => {
+    const details = await getBranchDetails(tx, branchId);
+    if (!details) throw AppError.notFound("We could not find that outlet.");
+    if (day.date < localDate(new Date(), details.timezone)) {
+      throw AppError.validation("Choose today or a later date.", { date: ["Choose today or a later date."] });
+    }
+    const existing = await listSpecialHours(tx, branchId);
+    const before = existing.find((s) => s.date === day.date) ?? null;
+    if (!before && existing.length >= MAX_SPECIAL_DAYS) {
+      throw AppError.rule("You have a lot of special dates. Remove the ones that have passed before adding more.");
+    }
+    await upsertSpecialHours(tx, ctx.orgId, branchId, day);
+    await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "branch_hours.special_saved", entity: { type: "branch", id: branchId }, before: before ? { ...before } : {}, after: { ...day }, requestId: ctx.requestId ?? null });
+  });
+});
+
+export const removeSpecialHours = defineService("outlets.removeSpecialHours", async (ctx: TenantContext, branchId: string, date: string): Promise<void> => {
+  requireHours(ctx, branchId);
+  await forTenant(ctx, async (tx) => {
+    await assertBranchVisible(tx, branchId);
+    const removed = await deleteSpecialHours(tx, branchId, date);
+    if (!removed) return;
+    await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "branch_hours.special_removed", entity: { type: "branch", id: branchId }, before: { date }, after: {}, requestId: ctx.requestId ?? null });
+  });
+});
+
+/**
+ * The Open now switch. While it is on the outlet counts as open, ahead of special hours and weekly hours, until someone turns it
+ * off. It does not override "Accept new orders from guests": an outlet paused there stays paused.
+ */
+export const setOpenNow = defineService("outlets.setOpenNow", async (ctx: TenantContext, branchId: string, on: boolean): Promise<{ changed: boolean }> => {
+  requireHours(ctx, branchId);
+  return forTenant(ctx, async (tx) => {
+    await assertBranchVisible(tx, branchId);
+    const before = await getOpenOverride(tx, branchId);
+    if (before.on === on) return { changed: false };
+    await setOpenOverride(tx, branchId, on);
+    await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "branch_hours.open_now_changed", entity: { type: "branch", id: branchId }, before: { openNow: before.on }, after: { openNow: on }, requestId: ctx.requestId ?? null });
+    return { changed: true };
   });
 });
 

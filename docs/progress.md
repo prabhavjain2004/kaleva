@@ -764,6 +764,7 @@ Agents add one line per finished task: date, task id, what changed, commit id.
 | 2026-10-23 | 8.x | Billing webhooks, dunning, service invoices, usage and limits, data export, deletion, online customer payments | see `git log` |
 | 2026-10-23 | 9.1 to 9.7 | Stock, purchasing, expenses, guests and loyalty, printing, integrations, Hindi | see `git log` |
 | 2026-10-25 | 3.5.5 | Menu from photos or a PDF: extraction module, `/api/menu/extract`, review-and-edit screen, isolation registry entries. Unit and isolation suites green | branch `feature/menu-photo-import` |
+| 2026-10-25 | 2.2 (follow-up) | Special hours for a date and an Open now switch (Admins and managers), migration 0016 | see `git log` |
 
 ---
 

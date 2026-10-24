@@ -90,6 +90,19 @@ export function localClock(
   return { minutes: p.hour * 60 + p.minute, isoWeekday: dow === 0 ? 7 : dow };
 }
 
+/** The local calendar date (YYYY-MM-DD) of an instant in a timezone. */
+export function localDate(instant: Date, timeZone: string = DEFAULT_TIMEZONE): string {
+  const p = zonedParts(instant, timeZone);
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}`;
+}
+
+/** ISO weekday (Monday is 1) of a YYYY-MM-DD date. */
+export function weekdayOfDate(date: string): number {
+  const [y, mo, d] = date.split("-").map(Number) as [number, number, number];
+  const dow = new Date(Date.UTC(y, mo - 1, d)).getUTCDay();
+  return dow === 0 ? 7 : dow;
+}
+
 export function formatInZone(
   instant: Date,
   timeZone: string = DEFAULT_TIMEZONE,
