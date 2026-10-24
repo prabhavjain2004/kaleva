@@ -5,21 +5,24 @@ import { forVerifiedTable } from "@/lib/db/scope";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { assertIdempotencyKey, withIdempotency } from "@/lib/idempotency";
+import { logger } from "@/lib/observability/logger";
 import { emitEvent } from "@/lib/outbox";
 import { businessDate } from "@/lib/time";
+import { customerSignInEnabled, rememberCustomerPhone, type CustomerIdentity } from "@/modules/identity";
 import { loadEffectiveMenu } from "@/modules/menu";
 import { priceCart, type PricingSettings } from "@/modules/pricing";
 import { loadServiceCharge } from "@/modules/taxes";
 import { readTableRow } from "@/modules/tables";
 import { getBranchDetails, getBranchSettingsValues, isBranchOpen } from "@/modules/tenancy";
 import {
+  decryptPhone,
   encryptPhone,
   isParticipantToken,
   participantTokenFor,
   participantTokenHash,
   phoneLookupHash,
 } from "./participants";
-import { customerSchema } from "./phone";
+import { customerSchema, displayNameFrom, phoneOnlySchema } from "./phone";
 import {
   branchCounters,
   orderLines,
@@ -93,6 +96,67 @@ function customerRequired(message: string, fields: Record<string, string[]> = {}
   });
 }
 
+function signInRequired(): AppError {
+  return new AppError("unauthenticated", "Sign in with Google to place your order.", {
+    details: { reason: "sign_in_required" },
+  });
+}
+
+/** The number a returning customer gave last time, or null (also null if it can no longer be read). */
+function rememberedPhone(identity: CustomerIdentity): string | null {
+  if (!identity.phoneEncrypted) return null;
+  try {
+    return decryptPhone(identity.phoneEncrypted);
+  } catch {
+    return null;
+  }
+}
+
+/** Name and number from the typed form, the way ordering worked before Google sign-in was switched on. */
+function guestFromForm(customerInput: unknown): { name: string; phone: string } {
+  if (customerInput === undefined || customerInput === null) {
+    throw customerRequired("Add your name and mobile number to place your order.");
+  }
+  const customer = customerSchema.safeParse(customerInput);
+  if (!customer.success) {
+    const fields: Record<string, string[]> = {};
+    for (const issue of customer.error.issues) {
+      (fields[String(issue.path[0] ?? "customer")] ??= []).push(issue.message);
+    }
+    throw new AppError("validation_failed", customer.error.issues[0]?.message ?? "Check your details.", {
+      fields,
+      details: { reason: "customer_required" },
+    });
+  }
+  return customer.data;
+}
+
+/**
+ * Name from the Google account, number typed once and then remembered. A person who has not signed in is sent to sign in first,
+ * and a number is only asked for when none is known yet.
+ */
+function guestFromGoogle(
+  identity: CustomerIdentity | null,
+  customerInput: unknown,
+): { name: string; phone: string } {
+  if (!identity) throw signInRequired();
+  let phone: string | null = null;
+  if (customerInput !== undefined && customerInput !== null) {
+    const typed = phoneOnlySchema.safeParse(customerInput);
+    if (!typed.success) {
+      throw new AppError("validation_failed", typed.error.issues[0]?.message ?? "Check your number.", {
+        fields: { phone: [typed.error.issues[0]?.message ?? "Check your number."] },
+        details: { reason: "customer_required" },
+      });
+    }
+    phone = typed.data.phone;
+  } else {
+    phone = rememberedPhone(identity);
+  }
+  if (!phone) throw customerRequired("Add your mobile number to place your order.");
+  return { name: displayNameFrom(identity.name, identity.email), phone };
+}
+
 export const placeOrder = defineService(
   "orders.placeOrder",
   async (
@@ -100,8 +164,10 @@ export const placeOrder = defineService(
     participantToken: string | null,
     idempotencyKey: string,
     raw: unknown,
+    identity: CustomerIdentity | null = null,
   ): Promise<PlaceOrderResult> => {
     const key = assertIdempotencyKey(idempotencyKey);
+    const viaGoogle = customerSignInEnabled();
     const parsed = placeOrderSchema.safeParse(raw);
     if (!parsed.success)
       throw AppError.validation("We could not read your order. Check it and try again.");
@@ -173,25 +239,11 @@ export const placeOrder = defineService(
             }
           }
           if (!participantId) {
-            // The first order of a visit needs a name and a number (UX_4.5.1).
-            if (input.customer === undefined || input.customer === null) {
-              throw customerRequired("Add your name and mobile number to place your order.");
-            }
-            const customer = customerSchema.safeParse(input.customer);
-            if (!customer.success) {
-              const fields: Record<string, string[]> = {};
-              for (const issue of customer.error.issues) {
-                (fields[String(issue.path[0] ?? "customer")] ??= []).push(issue.message);
-              }
-              throw new AppError(
-                "validation_failed",
-                customer.error.issues[0]?.message ?? "Check your details.",
-                {
-                  fields,
-                  details: { reason: "customer_required" },
-                },
-              );
-            }
+            // The first order of a visit needs a Google sign-in and a number (UX_4.5.1). Without Google configured it
+            // falls back to a typed name and number.
+            const guest = viaGoogle
+              ? guestFromGoogle(identity, input.customer)
+              : guestFromForm(input.customer);
             session = await getOrCreateOpenSession(tx, {
               organizationId: table.organizationId,
               branchId: table.branchId,
@@ -229,15 +281,16 @@ export const placeOrder = defineService(
                 organizationId: table.organizationId,
                 branchId: table.branchId,
                 tableSessionId: session.id,
-                displayName: customer.data.name,
-                phoneEncrypted: encryptPhone(customer.data.phone),
-                phoneHash: phoneLookupHash(customer.data.phone),
+                displayName: guest.name,
+                phoneEncrypted: encryptPhone(guest.phone),
+                phoneHash: phoneLookupHash(guest.phone),
                 deviceTokenHash: participantTokenHash(token),
+                customerUserId: viaGoogle ? (identity?.id ?? null) : null,
               })
               .returning({ id: sessionParticipants.id });
             if (!participant) throw new Error("Participant insert returned no row");
             participantId = participant.id;
-            participantName = customer.data.name;
+            participantName = guest.name;
             newParticipant = true;
           } else if (session) {
             assertAcceptsOrders(session.status);
@@ -410,6 +463,18 @@ export const placeOrder = defineService(
         participantName: result.value.participantName,
       };
     });
+    // A number the customer typed is remembered (encrypted, unverified) so the next visit does not ask again.
+    if (viaGoogle && identity && outcome.newParticipant) {
+      const typed = phoneOnlySchema.safeParse(input.customer);
+      if (typed.success && typed.data.phone !== rememberedPhone(identity)) {
+        await rememberCustomerPhone(identity.id, encryptPhone(typed.data.phone)).catch(
+          (error: unknown) =>
+            logger.warn("customer phone could not be remembered", {
+              error: error instanceof Error ? error.message : "unknown",
+            }),
+        );
+      }
+    }
     return outcome;
   },
   { tenantScoped: true },

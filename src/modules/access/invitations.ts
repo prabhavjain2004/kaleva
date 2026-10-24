@@ -1,7 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/lib/db";
-import { adoptOrganization, withScope } from "@/lib/db/scope";
+import { withScope } from "@/lib/db/scope";
 import { hashToken, randomToken } from "@/lib/crypto";
 import { sendEmail } from "@/lib/email";
 import { invitationMessage } from "@/lib/email/templates";
@@ -18,24 +18,12 @@ import {
   getUser,
   passwordSchema,
 } from "@/modules/identity";
-import {
-  createMembership,
-  findMembership,
-  listBranchRows,
-  readOrganization,
-  updateMembership,
-} from "@/modules/tenancy";
+import { findMembership, listBranchRows, readOrganization } from "@/modules/tenancy";
 import { isPermissionId, summarisePermissions, type PermissionId } from "./catalog";
 import { forTenant } from "./context";
 import { can, holdsAll, reachableBranchIds, type TenantContext } from "./evaluate";
-import {
-  invitations,
-  permissionSetItems,
-  permissionSets,
-  staffAssignmentBranches,
-  staffAssignmentStations,
-  staffAssignments,
-} from "./schema";
+import { joinFromInvitation } from "./join";
+import { invitations, permissionSetItems, permissionSets } from "./schema";
 import type { AssignmentInput } from "./team";
 import { flatten } from "./sets";
 
@@ -350,66 +338,8 @@ export const acceptInvitation = defineService(
         throw AppError.notFound(
           "This invitation has expired or was already used. Ask for a new one.",
         );
-      await adoptOrganization(tx, inv.organizationId);
-      const existing = await findMembership(tx, userId, inv.organizationId);
-      if (existing?.status === "active") throw AppError.conflict("You are already on this team.");
-      let membershipId: string;
-      if (existing) {
-        await updateMembership(tx, existing.id, {
-          status: "active",
-          kind: inv.kind as "admin" | "staff",
-        });
-        membershipId = existing.id;
-        await tx.delete(staffAssignments).where(eq(staffAssignments.userId, userId));
-      } else {
-        const m = await createMembership(tx, {
-          userId,
-          organizationId: inv.organizationId,
-          kind: inv.kind as "admin" | "staff",
-        });
-        membershipId = m.id;
-      }
-      if (inv.kind === "staff" && inv.permissionSetId) {
-        const [a] = await tx
-          .insert(staffAssignments)
-          .values({
-            organizationId: inv.organizationId,
-            userId,
-            permissionSetId: inv.permissionSetId,
-            allBranches: inv.allBranches,
-          })
-          .returning({ id: staffAssignments.id });
-        if (!a) throw new Error("Assignment insert returned no row");
-        if (!inv.allBranches && inv.branchIds.length > 0) {
-          await tx
-            .insert(staffAssignmentBranches)
-            .values(
-              inv.branchIds.map((branchId) => ({
-                assignmentId: a.id,
-                branchId,
-                organizationId: inv.organizationId,
-              })),
-            );
-        }
-        if (inv.stationIds.length > 0) {
-          await tx
-            .insert(staffAssignmentStations)
-            .values(
-              inv.stationIds.map((stationId) => ({
-                assignmentId: a.id,
-                stationId,
-                organizationId: inv.organizationId,
-              })),
-            );
-        }
-      }
-      await audit(tx, {
-        organizationId: inv.organizationId,
-        actor: { type: "staff", id: userId },
-        action: "invitation.accepted",
-        entity: { type: "invitation", id: inv.id },
-        after: { membershipId, kind: inv.kind },
-      });
+      const joined = await joinFromInvitation(tx, inv, userId, "link");
+      if (joined === "already") throw AppError.conflict("You are already on this team.");
       return { organizationId: inv.organizationId };
     });
   },

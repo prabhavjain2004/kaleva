@@ -17,9 +17,10 @@ import { accounts, sessions, users, verifications } from "./schema";
  * Staff only. Super Admin and guests are separate realms with their own cookies and stores.
  *
  * "Continue with Google" is on only when GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are both set. Google confirms the
- * email address, so a Google account starts verified. Linking is switched off: a Google sign-in never attaches itself
- * to an account that already exists for the same address (that would let someone who pre-registered an address with
- * a password of their own keep access after the real owner signs in with Google).
+ * email address, so a Google account starts verified. A Google sign-in attaches itself to an account that already exists
+ * for the same address only when that account's email is already verified. An unverified password account is never
+ * linked, because someone who pre-registered an address with a password of their own could otherwise keep access after
+ * the real owner signs in with Google.
  */
 export const STAFF_COOKIE_PREFIX = "kaleva";
 export const SESSION_MAX_AGE_SECONDS = 90 * 24 * 60 * 60;
@@ -75,7 +76,10 @@ function build(handle: DbHandle) {
           },
         }
       : {}),
-    account: { accountLinking: { enabled: false }, encryptOAuthTokens: true },
+    account: {
+      accountLinking: { enabled: true, trustedProviders: [], requireLocalEmailVerified: true },
+      encryptOAuthTokens: true,
+    },
     // A return from Google that cannot be matched to a start (expired, forged) ends on the sign-in page, not a bare 404.
     onAPIError: { errorURL: "/sign-in" },
     verification: { storeIdentifier: "hashed" },

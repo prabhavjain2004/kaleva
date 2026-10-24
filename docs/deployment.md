@@ -39,9 +39,9 @@ lint · typecheck · unit · integration · isolation suite · migration check �
 - Production: choose a region close to India (Mumbai if the plan offers it) and turn off scale-to-zero.
 - **Optional, needs a human:** a Neon API key lets CI use a throwaway branch per run instead of per-run schemas in the shared development database. Add the secret `NEON_API_KEY` and the variable `NEON_PROJECT_ID` in GitHub. The workflow steps exist and skip themselves when the key is missing. They are **not verified** without a key.
 
-## Sign in with Google (staff)
+## Sign in with Google (staff and customers)
 
-Optional. The "Continue with Google" button appears on the sign-in and sign-up pages only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are both set.
+Optional for staff, and needed for customers to order with Google. The "Continue with Google" button appears on the staff sign-in and sign-up pages, and on the sheet a customer sees when placing their first order, only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are both set. Staff and customers are separate sign-in areas, so each environment needs **two** redirect URIs on the same Google client.
 
 1. In Google Cloud Console, open **APIs & Services > OAuth consent screen** and set the app name, support email and (for production) the authorised domain. Add the scopes `openid`, `email` and `profile` (no sensitive scopes are needed).
 2. Open **APIs & Services > Credentials > Create credentials > OAuth client ID**, application type **Web application**.
@@ -49,15 +49,15 @@ Optional. The "Continue with Google" button appears on the sign-in and sign-up p
 
    | Environment | Authorised JavaScript origin | Authorised redirect URI |
    |---|---|---|
-   | Local | `http://localhost:3000` | `http://localhost:3000/api/auth/callback/google` |
-   | Dev deployment | `https://<dev alias>` | `https://<dev alias>/api/auth/callback/google` |
-   | Production | `https://<domain>` | `https://<domain>/api/auth/callback/google` |
+   | Local | `http://localhost:3000` | `http://localhost:3000/api/auth/callback/google` and `http://localhost:3000/api/customer-auth/callback/google` |
+   | Dev deployment | `https://<dev alias>` | `https://<dev alias>/api/auth/callback/google` and `https://<dev alias>/api/customer-auth/callback/google` |
+   | Production | `https://<domain>` | `https://<domain>/api/auth/callback/google` and `https://<domain>/api/customer-auth/callback/google` |
 
-   The redirect URI is `APP_URL` followed by `/api/auth/callback/google`, so it must match each environment's `APP_URL` exactly (scheme, host and port).
+   The staff redirect URI is `APP_URL` followed by `/api/auth/callback/google` and the customer one is `APP_URL` followed by `/api/customer-auth/callback/google`. Both must match each environment's `APP_URL` exactly (scheme, host and port). Without the customer one, Google refuses the return and customers cannot sign in to order.
 4. Copy the client ID and secret into `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (`.env` locally, Vercel for deployments). Google can take from five minutes to a few hours to accept new settings.
 5. While the consent screen is in **Testing**, only the test users you add can sign in. Publish it before real use.
 
-A Google sign-in never attaches itself to an existing password account (`docs/braindump.md`, A73).
+A staff Google sign-in attaches itself to an existing account only when that account's email is already verified; an unverified password account is never linked (`docs/braindump.md`, A88). Customers have no password accounts, so nothing is linked for them.
 
 ## GitHub secrets for CI
 

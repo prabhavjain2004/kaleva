@@ -5,6 +5,7 @@ export {
   customerSchema,
   maskPhoneNumber,
   normalizeIndianPhone,
+  phoneOnlySchema,
 } from "./phone";
 export {
   CUSTOMER_STATUS_TONE,

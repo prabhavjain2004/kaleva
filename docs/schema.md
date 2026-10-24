@@ -164,6 +164,66 @@ How a user signs in: a password or an external login provider.
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
+### customer_users
+
+A customer who signed in with Google to order at a table. A separate realm from `users`: a customer is never a staff member and the two never share a cookie or a session.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `name` | text | Yes |  | The name on the Google account. |
+| `email` | text | Yes |  | The Google email address (unique). |
+| `email_verified` | boolean | Yes |  | Whether Google confirmed the address. |
+| `image` | text | No |  | Profile picture link, if any. |
+| `phone_encrypted` | text | No |  | The mobile number the customer gave last time, encrypted and unverified, so the next visit does not ask again. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
+### customer_sessions
+
+Customer sign-in sessions, in their own cookie (`kaleva_customer`).
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `user_id` | uuid | Yes | FK → `customer_users` | The customer. |
+| `token` | text | Yes |  | Session token (unique). |
+| `expires_at` | timestamptz | Yes |  | When the session stops working. |
+| `ip_address` | text | No |  | Address it was created from. |
+| `user_agent` | text | No |  | Browser it was created from. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
+### customer_accounts
+
+The Google link of a customer. There is no password.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `user_id` | uuid | Yes | FK → `customer_users` | The customer. |
+| `provider_id` | text | Yes |  | Always `google`. |
+| `account_id` | text | Yes |  | The person's Google ID. Unique with the provider. |
+| `access_token`, `refresh_token`, `id_token` | text | No |  | Google tokens, encrypted. |
+| `access_token_expires_at`, `refresh_token_expires_at` | timestamptz | No |  | When those tokens stop working. |
+| `scope` | text | No |  | What Google allowed. |
+| `password` | text | No |  | Not used. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
+### customer_verifications
+
+Short-lived records that tie the return from Google to the sign-in that started it.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `identifier` | text | Yes |  | Hashed identifier of the sign-in. |
+| `value` | text | Yes |  | The value to be matched. |
+| `expires_at` | timestamptz | Yes |  | When it stops working. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
 ### verifications
 
 Single-use tokens for email verification and password reset.
@@ -835,6 +895,7 @@ A person (phone) taking part in a table session.
 | `display_name` | text | Yes |  | Name the guest gave. |
 | `phone_encrypted` | text | Yes |  | Phone number, encrypted. |
 | `phone_hash` | text | Yes |  | Keyed hash of the phone number, used for matching without storing it in plain text. |
+| `customer_user_id` | uuid | No | FK → `customer_users` | The Google account the guest signed in with to order. Empty for orders placed before sign-in existed. |
 | `phone_verified` | boolean | Yes |  | Whether the number is verified. Phone verification is not built yet, so this stays false. |
 | `verification_method` | text | No |  | How the number was verified, if it was. |
 | `device_token_hash` | text | Yes |  | SHA-256 of the token in the guest's cookie that identifies their device. |

@@ -27,6 +27,7 @@ export const RULES = {
   signInByAccount: { name: "sign-in-account", limit: 8, windowSec: 15 * 60 },
   signUpByIp: { name: "sign-up-ip", limit: 10, windowSec: 60 * 60 },
   googleStartByIp: { name: "google-start-ip", limit: 20, windowSec: 15 * 60 },
+  customerGoogleStartByIp: { name: "customer-google-start-ip", limit: 20, windowSec: 15 * 60 },
   passwordResetByIp: { name: "reset-ip", limit: 10, windowSec: 60 * 60 },
   passwordResetByAccount: { name: "reset-account", limit: 3, windowSec: 60 * 60 },
   verificationResend: { name: "verify-resend", limit: 5, windowSec: 60 * 60 },
