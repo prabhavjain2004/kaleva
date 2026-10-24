@@ -960,3 +960,9 @@ This replaces the older "all green" notes above. The audit (see `braindump.md`, 
 - Files here use CRLF line endings. A node script that matches multi-line text must turn \r\n into \n first, then write the original line endings back.
 - `pnpm build` can fail once with a Turbopack panic ("generate_source_map was canceled"). Delete `.next` and build again.
 - The full integration run takes about 16 minutes. Run the full E2E suite on its own, not in parallel with other runs.
+
+---
+
+# Note from Prabhav (2026-10-25): cron jobs switched off
+
+Prabhav said to remove all cron jobs from `vercel.json`. The `crons` array is gone. The job routes in `src/app/api/jobs/` (media-cleanup, stale-sessions, outbox-sweeper, email, exports, webhooks, daily) and `src/lib/http/cron.ts` were deliberately kept, because Prabhav wants to use them later if needed. Until the schedules are restored nothing calls them automatically. See `braindump.md`, A95, for the schedules and the risks. This also makes the earlier note about needing a Pro Vercel plan for the per-minute cron moot for now.
