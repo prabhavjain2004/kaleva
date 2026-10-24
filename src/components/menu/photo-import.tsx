@@ -335,6 +335,27 @@ function Flow({ enabled, taxRateNames, stationKeys }: PhotoImportProps) {
     );
   }
 
+  // Shown at the top and again at the end of the list. Both buttons do the same thing: they confirm every guessed mark.
+  const marksAlert =
+    guessed > 0 ? (
+      <Alert
+        tone="warning"
+        title={`Check the veg marks on ${guessed} ${guessed === 1 ? "dish" : "dishes"}`}
+      >
+        The menu did not show a mark for these, so we guessed from the name. Look at the dishes
+        marked Check.
+        <div className="mt-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setDishes((all) => all.map((d) => ({ ...d, markGuessed: false })))}
+          >
+            They all look right
+          </Button>
+        </div>
+      </Alert>
+    ) : null;
+
   if (phase === "review") {
     return (
       <div className="flex flex-col gap-5">
@@ -364,24 +385,7 @@ function Flow({ enabled, taxRateNames, stationKeys }: PhotoImportProps) {
             {n}
           </Alert>
         ))}
-        {guessed > 0 ? (
-          <Alert
-            tone="warning"
-            title={`Check the veg marks on ${guessed} ${guessed === 1 ? "dish" : "dishes"}`}
-          >
-            The menu did not show a mark for these, so we guessed from the name. Look at the marked
-            ones below.
-            <div className="mt-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setDishes((all) => all.map((d) => ({ ...d, markGuessed: false })))}
-              >
-                They all look right
-              </Button>
-            </div>
-          </Alert>
-        ) : null}
+        {marksAlert}
 
         {(ownRates.length > 0 || stationKeys.length > 1) && (
           <Card className="grid gap-4 p-4 sm:grid-cols-2">
@@ -488,6 +492,8 @@ function Flow({ enabled, taxRateNames, stationKeys }: PhotoImportProps) {
             <Plus aria-hidden="true" /> Add a dish
           </Button>
         </div>
+
+        {marksAlert}
 
         <div className="sticky bottom-0 -mx-1 flex flex-wrap items-center gap-3 border-t border-border bg-surface/95 px-1 py-3 backdrop-blur">
           <Button disabled={!ready || importing} onClick={() => void doImport()}>
