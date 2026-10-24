@@ -6,6 +6,7 @@ import { Switch } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { ChoiceCards } from "@/components/shared/choice-cards";
 import { TextField } from "@/components/shared/action-form";
+import { CounterPicker } from "@/components/staff/counter-picker";
 import { MENU_SAMENESS, OUTLET_BANDS, PREP_STYLES, VENUE_TYPES } from "@/modules/onboarding/client";
 
 /** Questions 1 to 3 of the wizard: the kind of place, how many outlets, and (for several) whether the menu is the same. */
@@ -75,28 +76,7 @@ export function KitchenAnswers({
         If you have one kitchen, we keep things simple. If you have several counters, orders go to
         the right one.
       </p>
-      {style === "several_counters" ? (
-        <fieldset className="flex flex-col gap-1">
-          <legend className="mb-1 text-sm font-medium">Which counters do you have?</legend>
-          {suggested.map((name) => (
-            <label key={name} className="flex min-h-11 cursor-pointer items-center gap-3">
-              <input
-                type="checkbox"
-                name="counter"
-                value={name}
-                defaultChecked
-                className="size-5 accent-primary"
-              />
-              <span className="text-base">{name}</span>
-            </label>
-          ))}
-          <TextField
-            name="moreCounters"
-            label="Other counters"
-            hint="Separate names with commas, for example Dosa, Chaat."
-          />
-        </fieldset>
-      ) : null}
+      {style === "several_counters" ? <CounterPicker suggested={suggested} /> : null}
       <div className="flex items-start gap-3">
         <input type="hidden" name="orderConfirmationRequired" value={confirm ? "on" : ""} />
         <Switch
