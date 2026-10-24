@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "@/lib/errors";
 import { parseMenuCsv } from "@/modules/menu/menu-csv";
 import { mergePages } from "./merge";
-import { readMenuImage, type VisionConfig } from "./openrouter";
+import { DEFAULT_MODELS, readMenuImage, type VisionConfig } from "./openrouter";
 import { reviewToCsv, toReviewDishes } from "./review";
 import { parseModelReply, ReplyError, toMark, toRupees, type ExtractedPage } from "./shape";
 
@@ -285,12 +285,24 @@ describe("review rows to a menu file", () => {
   });
 });
 
+describe("DEFAULT_MODELS", () => {
+  it("starts with openrouter/free and keeps the three free fallbacks in order", () => {
+    expect([...DEFAULT_MODELS]).toEqual([
+      "openrouter/free",
+      "google/gemma-4-26b-a4b-it:free",
+      "google/gemma-4-31b-it:free",
+      "nvidia/nemotron-3.5-super-vl:free",
+    ]);
+  });
+});
+
 describe("readMenuImage", () => {
   const config: VisionConfig = {
     apiKey: "test-key-not-real",
     models: ["m/one:free", "m/two:free", "m/three:free"],
     appUrl: "http://localhost:3000",
     timeoutMs: 1000,
+    retryDelayMs: 0,
   };
   const jpeg = Buffer.from("not really a jpeg");
   const ok = (content: string) =>
@@ -322,6 +334,34 @@ describe("readMenuImage", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it("gives the same model a second go after a provider error", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("provider error", { status: 502 }))
+      .mockResolvedValueOnce(ok(GOOD));
+    const page = await readMenuImage(jpeg, config, fetchMock as unknown as typeof fetch);
+    expect(page.dishes).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const models = fetchMock.mock.calls.map(
+      (c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)).model,
+    );
+    expect(models).toEqual(["m/one:free", "m/one:free"]);
+  });
+
+  it("falls back to the next model when one keeps failing", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("e", { status: 502 }))
+      .mockResolvedValueOnce(new Response("e", { status: 502 }))
+      .mockResolvedValueOnce(ok(GOOD));
+    const page = await readMenuImage(jpeg, config, fetchMock as unknown as typeof fetch);
+    expect(page.dishes).toHaveLength(2);
+    const models = fetchMock.mock.calls.map(
+      (c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)).model,
+    );
+    expect(models).toEqual(["m/one:free", "m/one:free", "m/two:free"]);
+  });
+
   it("stops at once when the key is refused, without leaking it", async () => {
     const fetchMock = vi.fn(async () => new Response("no", { status: 401 }));
     const error = await readMenuImage(jpeg, config, fetchMock as unknown as typeof fetch).catch(
@@ -350,5 +390,7 @@ describe("readMenuImage", () => {
       (e) => e,
     );
     expect((error as AppError).code).toBe("unavailable");
+    // Each of the three models gets two goes before the page is given up.
+    expect(fetchMock).toHaveBeenCalledTimes(6);
   });
 });

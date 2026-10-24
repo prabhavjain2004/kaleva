@@ -10,8 +10,8 @@ import { extractMenuPage, MAX_PAGE_BYTES } from "@/modules/menu-extract";
  */
 registerOperation({ name: "route:menu.extract", kind: "route", tenantScoped: true });
 
-// Free models can take a while; the service tries up to three of them one after the other.
-export const maxDuration = 120;
+// Free models can take a minute or more, and a failing one is retried and then replaced by the next, so allow the most the platform gives.
+export const maxDuration = 300;
 
 const headers = { "Cache-Control": "no-store" };
 
