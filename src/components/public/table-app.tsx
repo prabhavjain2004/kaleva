@@ -90,7 +90,10 @@ export function TableApp({
   const [cartOpen, setCartOpen] = useState(false);
   const [customerOpen, setCustomerOpen] = useState(false);
   const [signInOpen, setSignInOpen] = useState(false);
-  const [tracking, setTracking] = useState<SessionTracking | null>(null);
+  const [latestTracking, setTracking] = useState<SessionTracking | null>(null);
+  // The settled table the guest chose to leave behind with "Order again". Keyed by its close time, so a later settlement
+  // shows the thank-you again.
+  const [leftClosed, setLeftClosed] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(0);
   const [connection, setConnection] = useState<ConnectionState>("online");
   const [submitting, setSubmitting] = useState(false);
@@ -242,6 +245,11 @@ export function TableApp({
     return q;
   }, [entries]);
 
+  // A guest who left a settled table behind sees a fresh table: the old orders belong to the closed session.
+  const tracking =
+    latestTracking?.state === "closed" && leftClosed === (latestTracking.closedAt ?? "")
+      ? null
+      : latestTracking;
   const closedTable = tracking?.state === "closed";
   const paused = pausedByServer || tracking?.state === "bill_requested";
   const canOrder = ordering.open && !paused && !closedTable;
@@ -393,7 +401,15 @@ export function TableApp({
       </header>
 
       {closedTable ? (
-        <ThankYou brand={brand} />
+        <ThankYou
+          brand={brand}
+          receiptPath={tracking?.receiptPath ?? null}
+          canOrder={ordering.open}
+          onOrderAgain={() => {
+            setLeftClosed(tracking?.closedAt ?? "");
+            setView("menu");
+          }}
+        />
       ) : (
         <>
           <div
@@ -708,18 +724,47 @@ function OrderSent({
   );
 }
 
-function ThankYou({ brand }: { brand: { name: string; handle: string } }) {
+/**
+ * The screen after the bill is paid (UX_4.8.7). It is not a dead end: a guest who wants more can order again, which starts a
+ * new session at the table and asks for their name and number like any first order.
+ */
+function ThankYou({
+  brand,
+  receiptPath,
+  canOrder,
+  onOrderAgain,
+}: {
+  brand: { name: string; handle: string };
+  receiptPath: string | null;
+  canOrder: boolean;
+  onOrderAgain: () => void;
+}) {
   return (
     <div className="flex flex-col items-center gap-3 px-4 py-16 text-center" role="status">
       <h2 className="text-2xl font-semibold">Thank you for dining at {brand.name}</h2>
       <p className="max-w-prose text-text-muted">
         Your table has been settled. We hope to see you again.
       </p>
-      {brand.handle ? (
-        <Button asChild variant="outline">
-          <Link href={`/${brand.handle}`}>See the restaurant page</Link>
-        </Button>
-      ) : null}
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {canOrder ? (
+          <Button
+            onClick={onOrderAgain}
+            className="bg-restaurant-accent text-restaurant-on-accent hover:opacity-90"
+          >
+            Order again
+          </Button>
+        ) : null}
+        {receiptPath ? (
+          <Button asChild variant="outline">
+            <Link href={receiptPath}>View receipt</Link>
+          </Button>
+        ) : null}
+        {brand.handle ? (
+          <Button asChild variant="outline">
+            <Link href={`/${brand.handle}`}>See the restaurant page</Link>
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }

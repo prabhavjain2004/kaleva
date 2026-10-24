@@ -13,7 +13,7 @@ export async function GET(request: Request): Promise<Response> {
     const table = await readTableCookie();
     if (!table) {
       return Response.json(
-        { state: "none", participantName: null, peopleOrdering: 0, orders: [], closedAt: null },
+        { state: "none", participantName: null, peopleOrdering: 0, orders: [], closedAt: null, receiptPath: null },
         { headers: NO_STORE },
       );
     }

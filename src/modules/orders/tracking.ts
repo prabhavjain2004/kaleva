@@ -1,6 +1,8 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { forVerifiedTable } from "@/lib/db/scope";
 import { defineService } from "@/lib/http/pipeline";
+import { issueReceiptToken } from "@/modules/billing";
+import { bills } from "@/modules/billing/schema";
 import { isParticipantToken, participantTokenHash } from "./participants";
 import {
   orderLines,
@@ -25,6 +27,8 @@ export type SessionTracking = {
   peopleOrdering: number;
   orders: OrderView[];
   closedAt: string | null;
+  /** The expiring receipt page of a settled table, for the thank-you screen (UX_4.8.7). `null` while the table is live or unpaid. */
+  receiptPath: string | null;
 };
 
 const EMPTY: SessionTracking = {
@@ -33,6 +37,7 @@ const EMPTY: SessionTracking = {
   peopleOrdering: 0,
   orders: [],
   closedAt: null,
+  receiptPath: null,
 };
 
 /** A settled table stays visible to its guests for a while so they can see the thank-you and their receipt. */
@@ -91,6 +96,18 @@ export const getSessionTracking = defineService(
         .from(sessionParticipants)
         .where(eq(sessionParticipants.tableSessionId, me.sessionId));
       const names = new Map(people.map((p) => [p.id, p.name]));
+      let receiptPath: string | null = null;
+      if (me.status === "closed") {
+        const [bill] = await tx
+          .select({ id: bills.id })
+          .from(bills)
+          .where(and(eq(bills.tableSessionId, me.sessionId), eq(bills.status, "paid")))
+          .orderBy(desc(bills.createdAt))
+          .limit(1);
+        if (bill) {
+          receiptPath = `/r/${issueReceiptToken(bill.id, table.branchId, table.organizationId)}`;
+        }
+      }
       return {
         state: me.status as SessionStatus,
         participantName: me.name,
@@ -103,6 +120,7 @@ export const getSessionTracking = defineService(
           ),
         ),
         closedAt: me.closedAt ? me.closedAt.toISOString() : null,
+        receiptPath,
       };
     });
   },
