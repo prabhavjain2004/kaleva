@@ -525,7 +525,7 @@ function Flow({ enabled, taxRateNames, stationKeys }: PhotoImportProps) {
     <div className="flex flex-col gap-5">
       {!enabled ? (
         <Alert tone="warning" title="Reading menus from pictures is not switched on yet">
-          You can still add dishes one by one or import a spreadsheet.
+          You can still add your dishes by hand.
         </Alert>
       ) : null}
 

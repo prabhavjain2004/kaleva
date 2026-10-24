@@ -86,8 +86,8 @@ test("a new owner finishes setup and reaches a checklist that waits only for the
 
   // Step 6: menu. It is needed to go live, so there is no skip and no Continue until a dish is published.
   await expect(page.getByRole("heading", { level: 1, name: "Menu" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Add items myself" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Import a spreadsheet" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Upload photos or a PDF" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "I want to add my menu manually" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Skip for now" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
   await noViolations(page, "setup menu");

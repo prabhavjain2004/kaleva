@@ -67,7 +67,7 @@ test("public pages and reader fit 375px mobile screens cleanly", async ({ page }
   await expect(page.getByText("Public page saved.")).toBeVisible();
 
   // Add a category and published dish
-  await page.goto("/app/menu");
+  await page.goto("/app/menu?manual=1");
   await page.getByRole("main").getByRole("button", { name: "Add a category" }).last().click();
   await page.getByLabel("Name", { exact: true }).fill("Beverages");
   await page.getByRole("button", { name: "Add", exact: true }).click();

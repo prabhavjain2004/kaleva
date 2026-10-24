@@ -27,7 +27,7 @@ test("the menu builder works on a phone", async ({ page }) => {
   await page.getByRole("button", { name: "Create restaurant" }).click();
   await expect(page).toHaveURL(/\/app\/setup/);
 
-  await page.goto("/app/menu");
+  await page.goto("/app/menu?manual=1");
   await expect(page.getByText("Your menu is empty")).toBeVisible();
   await checkScreen(page, "empty menu");
 

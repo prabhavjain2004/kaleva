@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Camera, Download, Eye, Upload } from "lucide-react";
+import { Camera, Download, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NoAccess, PageHeader } from "@/components/shared/page";
 import { HistoryDrawer } from "@/components/menu/history-drawer";
@@ -23,7 +23,7 @@ import { resolveActiveOutlet } from "../../active-outlet";
 export const metadata: Metadata = { title: "Menu" };
 export const dynamic = "force-dynamic";
 
-type Search = { category?: string; item?: string };
+type Search = { category?: string; item?: string; manual?: string };
 
 export default async function MenuPage({ searchParams }: { searchParams: Promise<Search> }) {
   const ctx = await requireTenantContext();
@@ -127,19 +127,11 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
                   </Link>
                 </Button>
               ) : null}
-              {perms.manage ? (
+              {perms.manage && menu.categories.length > 0 ? (
                 <Button asChild variant="outline" size="sm">
                   <Link href="/app/menu/import/photo">
                     <Camera aria-hidden="true" />
-                    From photos
-                  </Link>
-                </Button>
-              ) : null}
-              {perms.manage ? (
-                <Button asChild variant="outline" size="sm">
-                  <Link href="/app/menu/import">
-                    <Upload aria-hidden="true" />
-                    Import
+                    Add from photos
                   </Link>
                 </Button>
               ) : null}
@@ -155,6 +147,7 @@ export default async function MenuPage({ searchParams }: { searchParams: Promise
           }
         />
         <MenuBuilder
+          startManual={sp.manual === "1"}
           categories={menu.categories}
           items={menu.items}
           schedules={menu.schedules}

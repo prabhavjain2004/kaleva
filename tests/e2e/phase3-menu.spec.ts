@@ -30,9 +30,11 @@ test("an owner builds a complete menu", async ({ page }) => {
   await page.getByRole("button", { name: "Create restaurant" }).click();
   await expect(page).toHaveURL(/\/app\/setup/);
 
-  // An empty menu explains itself and offers the next step.
+  // An empty menu offers photos or a PDF first, and adding dishes by hand as a choice.
   await page.goto("/app/menu");
   await expect(page.getByRole("heading", { level: 1, name: "Menu" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Upload photos or a PDF" })).toBeVisible();
+  await page.getByRole("button", { name: "I want to add my menu manually" }).click();
   await expect(page.getByText("Your menu is empty")).toBeVisible();
   await noViolations(page, "empty menu");
 

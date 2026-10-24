@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Download, Plus, Printer, Upload } from "lucide-react";
+import { Camera, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ActionForm, SelectField, TextField } from "@/components/shared/action-form";
 import { SubmitButton } from "@/components/shared/form";
@@ -184,32 +184,21 @@ async function stepBody(ctx: Ctx, step: StepId, state: State, status: string) {
           <p>
             {menu.items.length > 0
               ? "You have added items, but none is published yet. Publish an item so guests can see it."
-              : "Pick how you want to start. Come back to this page when at least one item is published."}
+              : "Take photos of your menu or upload a PDF. We read every dish for you, and you check them before anything is added. Come back to this page when at least one item is published."}
           </p>
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          <div className="flex flex-col items-start gap-2">
             <Button asChild>
-              <Link href="/app/menu">
-                <Plus aria-hidden="true" />
-                Add items myself
+              <Link href="/app/menu/import/photo">
+                <Camera aria-hidden="true" />
+                Upload photos or a PDF
               </Link>
             </Button>
-            <Button asChild variant="outline">
-              <Link href="/app/menu/import">
-                <Upload aria-hidden="true" />
-                Import a spreadsheet
-              </Link>
-            </Button>
-            <Button asChild variant="outline">
-              {/* A file download from a route handler, not a page, so a plain link is right. */}
-              {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-              <a href="/app/menu/template">
-                <Download aria-hidden="true" />
-                Start from a template
-              </a>
+            <Button asChild variant="link">
+              <Link href="/app/menu?manual=1">I want to add my menu manually</Link>
             </Button>
           </div>
           <p className="text-sm text-text-muted">
-            The template is a spreadsheet with example rows. Fill it in, then import it. You can find this step again from the Continue setup button on the overview.
+            You can find this step again from the Continue setup button on the overview.
           </p>
         </div>
       );

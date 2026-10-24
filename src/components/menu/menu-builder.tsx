@@ -8,6 +8,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
+  Camera,
   Eye,
   EyeOff,
   FolderPlus,
@@ -49,6 +50,8 @@ import { ScheduleEditor } from "./schedule-editor";
 import { MenuStatus, useMenuRun } from "./use-menu-run";
 
 type Props = {
+  /** Opens the hand-made menu view even when the menu is empty (the setup step's "add my menu manually"). */
+  startManual?: boolean;
   categories: CategoryView[];
   items: ItemView[];
   schedules: ScheduleView[];
@@ -80,6 +83,30 @@ export function MenuBuilder(props: Props) {
   const { categories, selectedItemId } = props;
   const editorOpen = selectedItemId !== null;
   const top = categories.filter((c) => c.parentId === null);
+  const [manual, setManual] = useState(props.startManual === true);
+
+  // An empty menu starts with one way in: photos or a PDF. Adding dishes by hand is a choice the owner makes.
+  if (categories.length === 0 && props.perms.manage && !manual) {
+    return (
+      <div className="mx-auto w-full max-w-2xl rounded-(--card-radius) border border-border bg-surface">
+        <EmptyState
+          icon={Camera}
+          title="Add your menu from photos"
+          body="Take photos of your menu or upload a PDF. We read every dish for you, and you check them before anything is added."
+          action={
+            <div className="flex flex-col items-center gap-3">
+              <Button asChild size="lg">
+                <Link href="/app/menu/import/photo">Upload photos or a PDF</Link>
+              </Button>
+              <Button variant="link" onClick={() => setManual(true)}>
+                I want to add my menu manually
+              </Button>
+            </div>
+          }
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
@@ -96,16 +123,13 @@ export function MenuBuilder(props: Props) {
             <EmptyState
               icon={UtensilsCrossed}
               title="Your menu is empty"
-              body="Start with a category such as Starters or Mains, then add dishes. Or bring your menu in from photos, a PDF or a spreadsheet."
+              body="Start with a category such as Starters or Mains, then add dishes."
               action={
                 props.perms.manage ? (
-                  <div className="flex flex-wrap justify-center gap-2">
+                  <div className="flex flex-col items-center gap-3">
                     <AddCategoryDialog categories={top} primary />
-                    <Button asChild variant="outline">
-                      <Link href="/app/menu/import/photo">From photos or a PDF</Link>
-                    </Button>
-                    <Button asChild variant="outline">
-                      <Link href="/app/menu/import">Import from a file</Link>
+                    <Button variant="link" onClick={() => setManual(false)}>
+                      Upload photos or a PDF instead
                     </Button>
                   </div>
                 ) : undefined
