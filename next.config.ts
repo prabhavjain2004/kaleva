@@ -7,6 +7,9 @@ assertEnvironment();
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Development only: lets a phone on the same Wi-Fi open the dev server by the computer's address (for example
+  // http://192.168.1.6:3000). Next.js otherwise blocks dev assets and hot reload for any host but localhost.
+  allowedDevOrigins: ["192.168.*.*"],
   serverExternalPackages: ["pino", "ws", "sharp"],
   images: {
     // Menu and brand pictures come from the public Blob store, or from our own route when no Blob
