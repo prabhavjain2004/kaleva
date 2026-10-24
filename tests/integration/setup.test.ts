@@ -297,6 +297,16 @@ describe("outlet settings (Tech_2.2)", () => {
     );
   });
 
+  it("keeps the state to the Indian list and stores the listed spelling", async () => {
+    const base = { name: "Main outlet", timezone: "Asia/Kolkata", businessDayCutoff: "05:00" };
+    await saveOutletDetails(A.ownerCtx, A.branchId, { ...base, state: "madhya pradesh" });
+    expect((await getOutletSettings(A.ownerCtx, A.branchId)).details.state).toBe("Madhya Pradesh");
+    await expectApp(saveOutletDetails(A.ownerCtx, A.branchId, { ...base, state: "California" }), "validation_failed");
+    expect((await getOutletSettings(A.ownerCtx, A.branchId)).details.state).toBe("Madhya Pradesh");
+    await saveOutletDetails(A.ownerCtx, A.branchId, { ...base, state: null });
+    expect((await getOutletSettings(A.ownerCtx, A.branchId)).details.state).toBeNull();
+  });
+
   it("adds another outlet by copying settings, hours and counters, and switches to multi-outlet", async () => {
     await createStation(A.ownerCtx, A.branchId, { name: "Bar" });
     await saveServiceCharge(A.ownerCtx, A.branchId, {

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ActionForm, TextField } from "@/components/shared/action-form";
+import { ActionForm, SelectField, TextField } from "@/components/shared/action-form";
 import { SubmitButton } from "@/components/shared/form";
 import { ChoiceCards } from "@/components/shared/choice-cards";
 import { HandleField } from "@/components/staff/handle-field";
@@ -18,6 +18,7 @@ import { getOutletSettings, listOutlets } from "@/modules/outlets";
 import { getCurrentHandle } from "@/modules/publicpage";
 import { countTablesWithLiveQr } from "@/modules/tables";
 import { getTaxDetails } from "@/modules/taxes";
+import { INDIAN_STATE_OPTIONS, matchIndianState } from "@/lib/indian-states";
 import { publicHost } from "@/lib/public-url";
 import { saveAboutStepAction, saveKitchenStepAction, saveOutletStepAction, saveTablesStepAction, saveTaxesStepAction, saveTeamStepAction, skipStepAction } from "./actions";
 
@@ -96,7 +97,7 @@ async function stepBody(ctx: Ctx, step: StepId, state: State, status: string) {
           <TextField name="addressLine1" label="Address" defaultValue={d.addressLine1} autoComplete="address-line1" />
           <div className="grid gap-4 sm:grid-cols-3">
             <TextField name="city" label="City" defaultValue={d.city} autoComplete="address-level2" />
-            <TextField name="state" label="State" defaultValue={d.state} autoComplete="address-level1" />
+            <SelectField name="state" label="State" defaultValue={matchIndianState(d.state) ?? ""} options={INDIAN_STATE_OPTIONS} autoComplete="address-level1" />
             <TextField name="postalCode" label="PIN code" defaultValue={d.postalCode} autoComplete="postal-code" inputMode="numeric" />
           </div>
           <input type="hidden" name="timezone" value={d.timezone} />
