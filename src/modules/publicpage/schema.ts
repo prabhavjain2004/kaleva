@@ -66,7 +66,7 @@ export const publicPageSettings = pgTable(
     organizationId: uuid("organization_id")
       .primaryKey()
       .references(() => organizations.id, { onDelete: "cascade" }),
-    published: boolean("published").notNull().default(false),
+    published: boolean("published").notNull().default(true),
     tagline: text("tagline").notNull().default(""),
     about: text("about").notNull().default(""),
     cuisine: text("cuisine").array().notNull().default(sql`'{}'::text[]`),

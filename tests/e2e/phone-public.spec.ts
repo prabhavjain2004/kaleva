@@ -61,7 +61,6 @@ test("public pages and reader fit 375px mobile screens cleanly", async ({ page }
   await expect(page.getByRole("heading", { level: 1, name: "Outlet details" })).toBeVisible();
 
   await page.goto("/app/settings/public-page");
-  await page.getByRole("switch", { name: "Show my public page" }).click();
   await page.getByLabel("Tagline").fill("Fresh brews and artisan bakes");
   await page.getByRole("button", { name: "Save public page" }).click();
   await expect(page.getByText("Public page saved.")).toBeVisible();

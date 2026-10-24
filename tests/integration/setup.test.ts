@@ -122,7 +122,7 @@ describe("a new restaurant starts with working defaults (Tech_2.1.4)", () => {
       enabled: false,
       rateBp: 0,
     });
-    expect((await getPublicPageSettings(A.ownerCtx)).published).toBe(false);
+    expect((await getPublicPageSettings(A.ownerCtx)).published).toBe(true);
   });
 });
 
