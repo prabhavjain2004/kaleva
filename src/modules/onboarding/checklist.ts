@@ -8,10 +8,10 @@ import { countHourIntervals, countOutlets, getOrganizationProfile } from "@/modu
 
 /**
  * The go-live checklist (Tech_2.7.1). Every item is worked out from real data each time it is read, with no stored flags that
- * could go stale. The menu and the test order live in later phases: they register a probe when they are built, and until then
- * their items show as not done with no button, because the screen they point at does not exist yet.
+ * could go stale. The menu lives in a later phase: it registers a probe when it is built, and until then its item shows as
+ * not done with no button, because the screen it points at does not exist yet.
  */
-export type ChecklistItemId = "name" | "outlet" | "address" | "hours" | "tables" | "menu" | "tax" | "test";
+export type ChecklistItemId = "name" | "outlet" | "address" | "hours" | "tables" | "menu" | "tax";
 
 export type ChecklistItem = {
   id: ChecklistItemId;
@@ -35,8 +35,8 @@ export type Checklist = {
 type Probe = (tx: Tx) => Promise<boolean>;
 const probes = new Map<ChecklistItemId, Probe>();
 
-/** Phase 3 registers "menu" (a published item exists). Phase 4 registers "test" (a test order was completed). */
-export function registerChecklistProbe(id: "menu" | "test", probe: Probe): void {
+/** Phase 3 registers "menu" (a published item exists). */
+export function registerChecklistProbe(id: "menu", probe: Probe): void {
   probes.set(id, probe);
 }
 
@@ -53,14 +53,13 @@ export function hasPublishedMenu(tx: Tx): Promise<boolean> {
 export const getSetupChecklist = defineService("onboarding.getSetupChecklist", async (ctx: TenantContext): Promise<Checklist> => {
   if (ctx.kind !== "admin" && !can(ctx, "settings.view")) throw AppError.forbidden();
   return forTenant(ctx, async (tx) => {
-    const [profile, outlets, hoursCount, liveTables, handle, menu, test] = await Promise.all([
+    const [profile, outlets, hoursCount, liveTables, handle, menu] = await Promise.all([
       getOrganizationProfile(tx, ctx.orgId),
       countOutlets(tx),
       countHourIntervals(tx),
       countTablesWithLiveQr(tx),
       readCurrentHandle(tx, ctx.orgId),
       probeOrFalse("menu", tx),
-      probeOrFalse("test", tx),
     ]);
     if (!profile) throw AppError.notFound("We could not find that restaurant.");
     const items: ChecklistItem[] = [
@@ -71,7 +70,6 @@ export const getSetupChecklist = defineService("onboarding.getSetupChecklist", a
       { id: "tables", title: "Tables and QR codes", hint: "Add your tables and print a QR code for each.", href: "/app/tables", required: true, done: liveTables > 0 },
       { id: "menu", title: "Menu", hint: "Publish at least one item so guests can order.", href: probes.has("menu") ? "/app/menu" : null, required: true, done: menu },
       { id: "tax", title: "Taxes", hint: "Tell us whether you are registered for GST.", href: "/app/settings/billing", required: true, done: profile.taxDecisionAt !== null },
-      { id: "test", title: "Test order", hint: "Place an order from your own phone and watch it arrive.", href: probes.has("test") ? "/app/setup/test" : null, required: true, done: test },
     ];
     const doneCount = items.filter((i) => i.done).length;
     return { items, doneCount, total: items.length, ready: items.filter((i) => i.required).every((i) => i.done), handle };

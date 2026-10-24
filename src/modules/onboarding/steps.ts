@@ -1,9 +1,9 @@
 /**
  * The onboarding steps and the answers behind them (onboarding-ux.md, Tech_2.1.1). Pure data and functions, so the
  * wizard, the checklist and the tests share one source. A step is listed only when its screen exists (decision A31):
- * the guided test order joins later. Until then the go-live checklist shows it as not done.
+ * the guided test order is not part of setup.
  */
-export type StepId = "about" | "outlet" | "kitchen" | "tables" | "taxes" | "menu" | "team" | "test";
+export type StepId = "about" | "outlet" | "kitchen" | "tables" | "taxes" | "menu" | "team";
 export type StepStatus = "done" | "skipped";
 
 export type StepDefinition = {
@@ -27,7 +27,6 @@ export const STEPS: readonly StepDefinition[] = [
   { id: "taxes", title: "Taxes", why: "We set up taxes on your bills. You need to choose before you can take orders.", minutes: 1, requiredForGoLive: true, shipped: true },
   { id: "menu", title: "Menu", why: "At least one item is needed before guests can order.", minutes: 5, requiredForGoLive: true, shipped: true },
   { id: "team", title: "Team", why: "We suggest the right access levels for the people who will use Kaleva.", minutes: 1, requiredForGoLive: false, shipped: true },
-  { id: "test", title: "Test order", why: "Place an order from your own phone and watch it arrive.", minutes: 3, requiredForGoLive: true, shipped: false },
 ];
 
 export function stepDefinition(id: string): StepDefinition | undefined {

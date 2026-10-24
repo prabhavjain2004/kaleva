@@ -6,7 +6,7 @@ describe("onboarding steps (onboarding-ux.md, Tech_2.1.1)", () => {
     const ids = visibleSteps({ teamSize: null }).map((s) => s.id);
     expect(ids).toEqual(["about", "outlet", "kitchen", "tables", "taxes", "menu", "team"]);
     expect(STEPS.find((s) => s.id === "menu")?.shipped).toBe(true);
-    expect(STEPS.find((s) => s.id === "test")?.shipped).toBe(false);
+    expect(STEPS.every((s) => s.shipped)).toBe(true);
   });
 
   it("skips the team step for 'just me'", () => {
@@ -34,7 +34,7 @@ describe("onboarding steps (onboarding-ux.md, Tech_2.1.1)", () => {
 
   it("never lets a step needed for go-live be skipped by definition", () => {
     const required = STEPS.filter((s) => s.requiredForGoLive).map((s) => s.id);
-    expect(required).toEqual(["about", "tables", "taxes", "menu", "test"]);
+    expect(required).toEqual(["about", "tables", "taxes", "menu"]);
   });
 
   it("suggests counters from the kind of place", () => {

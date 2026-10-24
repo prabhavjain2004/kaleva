@@ -76,7 +76,7 @@ test("an owner builds a complete menu", async ({ page }) => {
 
   // The setup checklist notices the published dish.
   await page.goto("/app/dashboard");
-  await expect(page.getByText("Setup 3 of 8")).toBeVisible();
+  await expect(page.getByText("Setup 3 of 7")).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Paneer Tikka" })).toBeVisible();
 

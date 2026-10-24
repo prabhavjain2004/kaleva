@@ -5,14 +5,14 @@ import { registerAndVerify } from "./helpers";
 
 /**
  * Phase 2 exit gate: a brand-new owner registers, sets an outlet and tables, claims a handle, prints QR codes and reaches
- * a checklist that is complete except the menu and the test order.
+ * a checklist that is complete except the menu.
  */
 async function noViolations(page: Page, label: string) {
   const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect(axe.violations.map((v) => `${label} ${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
 }
 
-test("a new owner finishes setup and reaches a checklist that waits only for the menu and the test order", async ({ page }) => {
+test("a new owner finishes setup and reaches a checklist that waits only for the menu", async ({ page }) => {
   const handle = `pw-${randomBytes(4).toString("hex")}`;
   await registerAndVerify(page, "setupowner");
   await expect(page).toHaveURL(/\/app\/new/);
@@ -101,10 +101,9 @@ test("a new owner finishes setup and reaches a checklist that waits only for the
   await expect(page).toHaveURL(/\/app\/setup\?step=menu/);
   await page.goto("/app/dashboard");
 
-  // The checklist is complete except the menu and the test order.
-  await expect(page.getByText("Setup 6 of 8")).toBeVisible();
-  // Phase 3 made the menu item real: only the test order still says "Coming soon".
-  await expect(page.getByText("Coming soon")).toHaveCount(1);
+  // The checklist is complete except the menu, which has its own screen now.
+  await expect(page.getByText("Setup 6 of 7")).toBeVisible();
+  await expect(page.getByText("Coming soon")).toHaveCount(0);
   await noViolations(page, "dashboard checklist");
 });
 

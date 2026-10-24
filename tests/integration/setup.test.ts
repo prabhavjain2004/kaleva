@@ -668,9 +668,8 @@ describe("go-live checklist (Tech_2.7)", () => {
     expect(done("tables")).toBe(false);
     expect(done("address")).toBe(false);
     expect(fresh.ready).toBe(false);
-    // The menu and the test order have no screen yet, so they show no button.
+    // The menu has no screen yet, so it shows no button.
     expect(fresh.items.find((i) => i.id === "menu")?.href).toBeNull();
-    expect(fresh.items.find((i) => i.id === "test")?.href).toBeNull();
 
     await setHandle(B.ownerCtx, "globex-grill");
     await bulkCreateTables(B.ownerCtx, B.branchId, { from: 1, to: 3 });
@@ -681,7 +680,6 @@ describe("go-live checklist (Tech_2.7)", () => {
     expect(mid.ready).toBe(false);
 
     registerChecklistProbe("menu", async () => true);
-    registerChecklistProbe("test", async () => true);
     const ready = await getSetupChecklist(B.ownerCtx);
     expect(ready.ready).toBe(true);
     expect(ready.handle).toBe("globex-grill");
