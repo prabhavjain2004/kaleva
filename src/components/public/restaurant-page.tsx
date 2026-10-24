@@ -27,17 +27,17 @@ export function RestaurantPage({
   const hereHandle = outlet?.handle ?? null;
   return (
     <div
-      className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col bg-bg"
+      className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col bg-bg"
       style={{ fontFamily: "var(--font-restaurant-body)" }}
     >
       <header className="relative flex flex-col">
-        <div className="relative h-44 w-full bg-restaurant-accent sm:h-56">
+        <div className="relative h-44 w-full bg-restaurant-accent sm:h-56 lg:h-72">
           {brand.cover ? (
             <Image
               src={brand.cover.url}
               alt=""
               fill
-              sizes="(min-width: 768px) 48rem, 100vw"
+              sizes="(min-width: 1024px) 64rem, 100vw"
               className="object-cover"
               priority
             />
@@ -184,10 +184,10 @@ export function RestaurantPage({
       </footer>
 
       <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface px-4 py-3 pb-safe shadow-float">
-        <div className="mx-auto max-w-3xl">
+        <div className="mx-auto max-w-5xl">
           <Link
             href={`/scan?r=${encodeURIComponent(brand.handle)}${hereHandle ? `&o=${encodeURIComponent(hereHandle)}` : ""}`}
-            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-(--button-radius) bg-restaurant-accent px-4 text-lg font-medium text-restaurant-on-accent"
+            className="flex min-h-12 w-full items-center justify-center gap-2 sm:mx-auto sm:max-w-md rounded-(--button-radius) bg-restaurant-accent px-4 text-lg font-medium text-restaurant-on-accent"
           >
             <QrCode className="size-5" aria-hidden="true" />
             Scan table QR to order

@@ -146,7 +146,7 @@ export function PublicPageEditor({
             <SwitchField
               name="published"
               label="Show my public page"
-              description="When off, guests who open your address see a short notice instead."
+              description="When off, guests who open your address are told the restaurant could not be found."
               defaultChecked={initial.published}
               disabled={!canEdit}
             />

@@ -45,7 +45,6 @@ test("a visitor reads the menu, a table orders from two phones, and the server k
   await expect(page.getByRole("heading", { level: 1, name: "Outlet details" })).toBeVisible();
 
   await page.goto("/app/settings/public-page");
-  await page.getByRole("switch", { name: "Show my public page" }).click();
   await page.getByLabel("Tagline").fill("Smoky grills and fresh bread");
   await page.getByRole("button", { name: "Save public page" }).click();
   await expect(page.getByText("Public page saved.")).toBeVisible();
