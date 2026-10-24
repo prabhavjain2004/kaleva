@@ -81,7 +81,7 @@ export function MenuBrowser({
   const media = (item: Item) => (item.imageAssetId ? menu.media[item.imageAssetId] : undefined);
 
   return (
-    <div className="flex flex-col">
+    <div className="@container flex flex-col">
       {famous.length > 0 && query.trim() === "" ? (
         <section aria-labelledby={`${id}-famous`} className="flex flex-col gap-3 px-4 pt-4">
           <h2
@@ -92,7 +92,7 @@ export function MenuBrowser({
             Famous here
           </h2>
           <ul
-            className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2"
+            className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] @4xl:flex-wrap @4xl:overflow-visible [&::-webkit-scrollbar]:hidden"
             tabIndex={0}
             aria-label="Famous dishes, scroll sideways"
           >
@@ -161,7 +161,7 @@ export function MenuBrowser({
           </div>
         </div>
         {sections.length > 1 ? (
-          <nav aria-label="Categories" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+          <nav aria-label="Categories" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] @4xl:flex-wrap @4xl:overflow-visible [&::-webkit-scrollbar]:hidden">
             {sections.map((s) => (
               <a
                 key={s.category.id}
@@ -188,7 +188,7 @@ export function MenuBrowser({
             key={category.id}
             id={`${id}-cat-${category.id}`}
             aria-labelledby={`${id}-h-${category.id}`}
-            className="flex scroll-mt-40 flex-col gap-2"
+            className="flex scroll-mt-40 flex-col gap-2 @4xl:scroll-mt-56"
           >
             <h2
               id={`${id}-h-${category.id}`}
@@ -202,14 +202,14 @@ export function MenuBrowser({
                 {cat.id !== category.id ? (
                   <h3 className="mt-2 text-base font-medium text-text-muted">{cat.name}</h3>
                 ) : null}
-                <ul className="divide-y divide-border">
+                <ul className="grid @4xl:grid-cols-2 @4xl:gap-x-10">
                   {items.map((item) => {
                     const m = media(item);
                     const price = fromPrice(item);
                     const sold = item.soldOut || item.variants.every((v) => !v.available);
                     const inCart = quantities[item.id] ?? 0;
                     return (
-                      <li key={item.id} className="flex gap-3 py-4">
+                      <li key={item.id} className="flex gap-3 border-b border-border py-4">
                         <button
                           type="button"
                           onClick={() => onSelectItem(item)}
