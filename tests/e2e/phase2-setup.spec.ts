@@ -84,11 +84,22 @@ test("a new owner finishes setup and reaches a checklist that waits only for the
   await noViolations(page, "setup taxes");
   await page.getByRole("button", { name: "Continue" }).click();
 
-  // Step 6: team, just me. This was the last step, so we land on the overview.
+  // Step 6: menu. It is needed to go live, so there is no skip and no Continue until a dish is published.
+  await expect(page.getByRole("heading", { level: 1, name: "Menu" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Add items myself" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Import a spreadsheet" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Skip for now" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Continue" })).toHaveCount(0);
+  await noViolations(page, "setup menu");
+
+  // Step 7: team, just me. The stepper reopens any step, so we can answer it before the menu is built.
+  await page.getByRole("link", { name: "Team" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Team" })).toBeVisible();
   await page.getByText("Just me", { exact: true }).click();
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page).toHaveURL(/\/app\/dashboard/);
+  // Only the menu is left, so setup sends us back to it.
+  await expect(page).toHaveURL(/\/app\/setup\?step=menu/);
+  await page.goto("/app/dashboard");
 
   // The checklist is complete except the menu and the test order.
   await expect(page.getByText("Setup 6 of 8")).toBeVisible();

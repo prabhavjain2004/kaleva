@@ -144,7 +144,13 @@ describe("onboarding wizard state (Tech_2.1)", () => {
       "validation_failed",
       /needed before you can take orders/,
     );
-    await expectApp(completeStep(A.ownerCtx, "menu", "done"), "not_found");
+    await expectApp(completeStep(A.ownerCtx, "menu", "skipped"), "validation_failed", /needed before you can take orders/);
+  });
+
+  it("does not finish the menu step until a dish is published", async () => {
+    expect((await getOnboarding(A.ownerCtx)).steps.some((s) => s.id === "menu")).toBe(true);
+    await expectApp(completeStep(A.ownerCtx, "menu", "done"), "validation_failed", /Publish at least one menu item/);
+    expect((await getOnboarding(A.ownerCtx)).statuses["menu"]).toBeUndefined();
   });
 
   it("hides the team step for 'just me' and records answers, switching to multi-outlet for several outlets", async () => {

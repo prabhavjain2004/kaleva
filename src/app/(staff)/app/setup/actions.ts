@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { AppError } from "@/lib/errors";
 import { formBool, formStrings, formText } from "@/lib/http/form";
 import { staffFormAction } from "@/modules/access";
+import "@/modules/menu";
 import { completeStep, saveProfile, stepDefinition, type StepId } from "@/modules/onboarding";
 import { getOutletSettings, listOutlets, saveHours, saveOrderingSettings, saveOutletDetails, saveTaxMode } from "@/modules/outlets";
 import { setHandle } from "@/modules/publicpage";
@@ -151,6 +152,11 @@ export const saveTaxesStepAction = staffFormAction("setup.saveTaxes", async (ctx
   // The prices question is only asked of a registered restaurant. Anyone else has no tax lines, so it is always "added at billing".
   await saveTaxMode(ctx, outlet.id, registered && formText(fd, "pricesIncludeTax") === "include");
   await next(ctx, "taxes");
+});
+
+/** The menu is built on the Menu screen. This only moves on, and the service refuses until a published dish exists. */
+export const saveMenuStepAction = staffFormAction("setup.saveMenu", async (ctx) => {
+  await next(ctx, "menu");
 });
 
 export const saveTeamStepAction = staffFormAction("setup.saveTeam", async (ctx, fd) => {

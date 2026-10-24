@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Printer } from "lucide-react";
+import { Download, Plus, Printer, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ActionForm, SelectField, TextField } from "@/components/shared/action-form";
 import { SubmitButton } from "@/components/shared/form";
@@ -13,14 +13,15 @@ import { SetupStepper } from "@/components/staff/setup-stepper";
 import { TableGroupsEditor } from "@/components/staff/table-groups-editor";
 import { AboutAnswers, KitchenAnswers, TaxAnswers } from "@/components/staff/setup-steps";
 import { forTenant, requireTenantContext } from "@/modules/access";
-import { TEAM_SIZES, getOnboarding, recordStepViewed, stepDefinition, suggestedCounters, type StepId } from "@/modules/onboarding";
+import { getBuilderMenu } from "@/modules/menu";
+import { TEAM_SIZES, getOnboarding, hasPublishedMenu, recordStepViewed, stepDefinition, suggestedCounters, type StepId } from "@/modules/onboarding";
 import { getOutletSettings, listOutlets } from "@/modules/outlets";
 import { getCurrentHandle } from "@/modules/publicpage";
 import { countTablesWithLiveQr } from "@/modules/tables";
 import { getTaxDetails } from "@/modules/taxes";
 import { INDIAN_STATE_OPTIONS, matchIndianState } from "@/lib/indian-states";
 import { publicHost } from "@/lib/public-url";
-import { saveAboutStepAction, saveKitchenStepAction, saveOutletStepAction, saveTablesStepAction, saveTaxesStepAction, saveTeamStepAction, skipStepAction } from "./actions";
+import { saveAboutStepAction, saveKitchenStepAction, saveMenuStepAction, saveOutletStepAction, saveTablesStepAction, saveTaxesStepAction, saveTeamStepAction, skipStepAction } from "./actions";
 
 export const metadata: Metadata = { title: "Set up your restaurant" };
 export const dynamic = "force-dynamic";
@@ -158,6 +159,59 @@ async function stepBody(ctx: Ctx, step: StepId, state: State, status: string) {
         <ActionForm action={saveTaxesStepAction} submit={submit} pending="Saving">
           <TaxAnswers registered={details.gstRegistered} legalName={details.legalName} gstin={details.gstin} includesTax={view.settings.pricesIncludeTax} />
         </ActionForm>
+      );
+    }
+    case "menu": {
+      const [ready, menu] = await Promise.all([forTenant(ctx, (tx) => hasPublishedMenu(tx)), getBuilderMenu(ctx)]);
+      if (ready) {
+        const published = menu.items.filter((i) => i.status === "published").length;
+        return (
+          <div className="flex flex-col gap-4">
+            <p>
+              Your menu has {published} {published === 1 ? "item" : "items"} guests can order. Add more or change prices any time on the Menu screen.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline">
+                <Link href="/app/menu">Open the menu</Link>
+              </Button>
+            </div>
+            <ActionForm action={saveMenuStepAction} submit="Continue" pending="Saving" />
+          </div>
+        );
+      }
+      return (
+        <div className="flex flex-col gap-4">
+          <p>
+            {menu.items.length > 0
+              ? "You have added items, but none is published yet. Publish an item so guests can see it."
+              : "Pick how you want to start. Come back to this page when at least one item is published."}
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <Button asChild>
+              <Link href="/app/menu">
+                <Plus aria-hidden="true" />
+                Add items myself
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/app/menu/import">
+                <Upload aria-hidden="true" />
+                Import a spreadsheet
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              {/* A file download from a route handler, not a page, so a plain link is right. */}
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+              <a href="/app/menu/template">
+                <Download aria-hidden="true" />
+                Start from a template
+              </a>
+            </Button>
+          </div>
+          <p className="text-sm text-text-muted">
+            The template is a spreadsheet with example rows. Fill it in, then import it. You can find this step again from the Continue setup button on the overview.
+          </p>
+        </div>
       );
     }
     case "team":

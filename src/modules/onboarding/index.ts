@@ -1,4 +1,4 @@
-export { getSetupChecklist, registerChecklistProbe, type Checklist, type ChecklistItem, type ChecklistItemId } from "./checklist";
+export { getSetupChecklist, hasPublishedMenu, registerChecklistProbe, type Checklist, type ChecklistItem, type ChecklistItemId } from "./checklist";
 export {
   completeStep,
   createOrganization,

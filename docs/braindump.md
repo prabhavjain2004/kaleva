@@ -179,6 +179,7 @@ The full resume notes are at the end of [progress.md](./progress.md). In short:
 | A29 | 2 | GST slabs offered to a registered restaurant are 5, 12 and 18 percent, created only if the restaurant has no rates yet. The service charge is off by default. | Unreviewed proposals until the accountant confirms (`HLD_2.6.2`). |
 | A30 | 2 | QR tokens are 16 random bytes in base64url. The stored copy is AES-256-GCM encrypted with a key derived from `DATA_ENCRYPTION_KEY`. Lookup will be by SHA-256 hash with a dedicated policy added in Phase 4. | `Tech_2.4.2`. |
 | A31 | 2 | The wizard will list only steps whose screens exist. Menu and the guided test order join in Phases 3 and 4. The go-live checklist shows them as not done. | Matches the Phase 2 exit gate ("complete except the menu and test order"). |
+| A31b | 3 | Update to A31: the Menu step now joins the wizard, between Taxes and Team. It links to the Menu screen (add items, import, template) and cannot be finished or skipped until a published dish exists; the server checks this. A restaurant that already has a published dish counts the step as done. The guided test order is still not listed. | The menu screens shipped in Phase 3 but the wizard step was never switched on, so new owners finished setup without being sent to the menu. |
 | A32 | 1 | The branch-scope policy uses a `CASE` so the uuid cast is never evaluated when the setting is the `*` wildcard. | A probe-table test showed Postgres does not guarantee short-circuit evaluation of `OR`. |
 
 ### Risks and notes found while building

@@ -1,7 +1,7 @@
 /**
  * The onboarding steps and the answers behind them (onboarding-ux.md, Tech_2.1.1). Pure data and functions, so the
  * wizard, the checklist and the tests share one source. A step is listed only when its screen exists (decision A31):
- * the menu and the guided test order join in Phases 3 and 4. Until then the go-live checklist shows them as not done.
+ * the guided test order joins later. Until then the go-live checklist shows it as not done.
  */
 export type StepId = "about" | "outlet" | "kitchen" | "tables" | "taxes" | "menu" | "team" | "test";
 export type StepStatus = "done" | "skipped";
@@ -25,7 +25,7 @@ export const STEPS: readonly StepDefinition[] = [
   { id: "kitchen", title: "Kitchen", why: "If you have one kitchen, we keep things simple. If you have several counters, orders go to the right one.", minutes: 1, requiredForGoLive: false, shipped: true },
   { id: "tables", title: "Tables", why: "We create your tables and their QR codes now. Guests scan a code to order.", minutes: 2, requiredForGoLive: true, shipped: true },
   { id: "taxes", title: "Taxes", why: "We set up taxes on your bills. You need to choose before you can take orders.", minutes: 1, requiredForGoLive: true, shipped: true },
-  { id: "menu", title: "Menu", why: "At least one item is needed before guests can order.", minutes: 5, requiredForGoLive: true, shipped: false },
+  { id: "menu", title: "Menu", why: "At least one item is needed before guests can order.", minutes: 5, requiredForGoLive: true, shipped: true },
   { id: "team", title: "Team", why: "We suggest the right access levels for the people who will use Kaleva.", minutes: 1, requiredForGoLive: false, shipped: true },
   { id: "test", title: "Test order", why: "Place an order from your own phone and watch it arrive.", minutes: 3, requiredForGoLive: true, shipped: false },
 ];

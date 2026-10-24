@@ -45,6 +45,11 @@ async function probeOrFalse(id: ChecklistItemId, tx: Tx): Promise<boolean> {
   return probe ? probe(tx) : false;
 }
 
+/** True when a guest could see at least one dish. False while the menu module has not registered its probe, so callers fail closed. */
+export function hasPublishedMenu(tx: Tx): Promise<boolean> {
+  return probeOrFalse("menu", tx);
+}
+
 export const getSetupChecklist = defineService("onboarding.getSetupChecklist", async (ctx: TenantContext): Promise<Checklist> => {
   if (ctx.kind !== "admin" && !can(ctx, "settings.view")) throw AppError.forbidden();
   return forTenant(ctx, async (tx) => {
