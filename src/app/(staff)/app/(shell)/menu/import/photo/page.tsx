@@ -33,6 +33,7 @@ export default async function PhotoImportPage() {
         enabled={isReadingEnabled()}
         taxRateNames={lookups.taxRateNames}
         stationKeys={lookups.stationKeys}
+        canPublish={canCatalogue(ctx, "menu.publish")}
       />
     </div>
   );

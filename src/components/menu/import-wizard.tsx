@@ -17,6 +17,7 @@ import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/cn";
 import type { ImportPlan } from "@/modules/menu/client";
 import { applyImportAction, checkImportAction } from "@/app/(staff)/app/(shell)/menu/actions";
+import { publishedNote } from "./published-note";
 import { MenuRunnerProvider, MenuStatus, useMenuRun } from "./use-menu-run";
 
 const STEPS = ["Download the template", "Upload your file", "Check results", "Import"] as const;
@@ -115,9 +116,7 @@ function Wizard() {
           <CheckCircle2 className="size-8 text-success" aria-hidden="true" />
           <h2 className="text-xl font-semibold">{done.itemCount} dishes imported</h2>
           <Summary plan={done} />
-          <p className="text-text-muted">
-            New dishes start as drafts. Open the menu to check them and publish when you are ready.
-          </p>
+          <p className="text-text-muted">{publishedNote(done.summary)}</p>
           <Button asChild>
             <Link href="/app/menu">Go to the menu</Link>
           </Button>
@@ -237,6 +236,10 @@ function Summary({ plan }: { plan: ImportPlan }) {
   const lines = [
     s.newItems > 0 && `${s.newItems} new ${s.newItems === 1 ? "dish" : "dishes"}`,
     s.updatedItems > 0 && `${s.updatedItems} ${s.updatedItems === 1 ? "dish" : "dishes"} updated`,
+    s.newPublished > 0 &&
+      `${s.newPublished} new ${s.newPublished === 1 ? "dish is" : "dishes are"} published straight away, so guests can order ${s.newPublished === 1 ? "it" : "them"}`,
+    s.needsPrice > 0 &&
+      `${s.needsPrice} new ${s.needsPrice === 1 ? "dish needs" : "dishes need"} a price before ${s.needsPrice === 1 ? "it" : "they"} can be published`,
     s.newCategories > 0 &&
       `${s.newCategories} new ${s.newCategories === 1 ? "category" : "categories"}`,
     s.newGroups > 0 && `${s.newGroups} new ${s.newGroups === 1 ? "group" : "groups"} of extras`,

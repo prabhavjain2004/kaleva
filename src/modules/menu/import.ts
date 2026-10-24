@@ -9,7 +9,7 @@ import { listTaxRateNames } from "@/modules/taxes";
 import { logChange } from "./changelog";
 import { guardCell, toCsv } from "./csv";
 import { replaceModifiers } from "./groups";
-import { requireCatalogue, requireMenuView } from "./guard";
+import { canCatalogue, requireCatalogue, requireMenuView } from "./guard";
 import { replaceVariants } from "./items";
 import {
   formatExtras,
@@ -35,9 +35,11 @@ import { mutateCatalogue } from "./scoped";
  * nothing: any problem in the file stops it before anything is written, and the apply step checks again
  * inside its own transaction, so a file that was fine a minute ago but is not now changes nothing.
  *
- * Imported dishes start as drafts. New categories are visible, because the dishes in them decide what guests see. A dish that already exists (same category and name) is
- * updated: its details are replaced, its sizes become the sizes in the file, and a group of extras with the
- * same name is replaced by the file's version. Nothing is published by an import.
+ * New dishes are published straight away, so a restaurant that brings its menu in does not have to open every dish
+ * (A82). That needs the publish permission as well; without it they are added as drafts. A new dish with a size
+ * priced at zero stays a draft, because a dish cannot be published without a price. A dish that already exists (same
+ * category and name) is updated: its details are replaced, its sizes become the sizes in the file, and a group of
+ * extras with the same name is replaced by the file's version. Its published or hidden state is left as it was.
  */
 export type ImportSummary = {
   newCategories: number;
@@ -45,6 +47,10 @@ export type ImportSummary = {
   updatedItems: number;
   sizes: number;
   sizesRemoved: number;
+  /** New dishes that are live for guests as soon as the import is applied. */
+  newPublished: number;
+  /** New dishes kept as drafts because a size has no price. */
+  needsPrice: number;
   newGroups: number;
   updatedGroups: number;
   /** Groups of extras that the file changes and that other dishes also use. */
@@ -66,6 +72,8 @@ const emptySummary = (): ImportSummary => ({
   updatedItems: 0,
   sizes: 0,
   sizesRemoved: 0,
+  newPublished: 0,
+  needsPrice: 0,
   newGroups: 0,
   updatedGroups: 0,
   sharedGroupsChanged: [],
@@ -100,6 +108,7 @@ async function run(tx: Tx, ctx: TenantContext, csv: string, apply: boolean): Pro
   };
   const parsed = parseMenuCsv(csv, lookups);
   const summary = emptySummary();
+  const mayPublish = canCatalogue(ctx, "menu.publish");
   const base = {
     errors: parsed.errors,
     warnings: parsed.warnings,
@@ -278,6 +287,11 @@ async function run(tx: Tx, ctx: TenantContext, csv: string, apply: boolean): Pro
     } else {
       summary.newItems += 1;
     }
+    // A dish needs a price on every size before it can be published (the same rule as publishing by hand).
+    const priced = it.variants.every((v) => v.pricePaise > 0);
+    const publishIt = !existing && mayPublish && priced;
+    if (publishIt) summary.newPublished += 1;
+    else if (!existing && mayPublish) summary.needsPrice += 1;
 
     const groupIds: string[] = [];
     for (const g of it.extras) groupIds.push(await ensureGroup(g));
@@ -305,6 +319,7 @@ async function run(tx: Tx, ctx: TenantContext, csv: string, apply: boolean): Pro
           dietaryMark: it.dietaryMark,
           taxRateName: it.taxRateName,
           stationKey: it.stationKey,
+          status: publishIt ? "published" : "draft",
           sortOrder: nextItemOrder(categoryId),
         })
         .returning({ id: menuItems.id });

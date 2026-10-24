@@ -33,6 +33,7 @@ import {
 } from "@/modules/menu-extract/client";
 import { applyImportAction, checkImportAction } from "@/app/(staff)/app/(shell)/menu/actions";
 import { MAX_PAGES, preparePages, type PageImage } from "./page-images";
+import { publishedNote } from "./published-note";
 import { MenuRunnerProvider, MenuStatus, useMenuRun } from "./use-menu-run";
 
 type Phase = "pick" | "reading" | "review" | "done";
@@ -53,6 +54,8 @@ export type PhotoImportProps = {
   enabled: boolean;
   taxRateNames: string[];
   stationKeys: string[];
+  /** Whether this person may publish. Without it the dishes are added as drafts. */
+  canPublish: boolean;
 };
 
 /**
@@ -68,7 +71,7 @@ export function PhotoImport(props: PhotoImportProps) {
   );
 }
 
-function Flow({ enabled, taxRateNames, stationKeys }: PhotoImportProps) {
+function Flow({ enabled, taxRateNames, stationKeys, canPublish }: PhotoImportProps) {
   const { run } = useMenuRun();
   const [phase, setPhase] = useState<Phase>("pick");
   const [problems, setProblems] = useState<string[]>([]);
@@ -319,10 +322,7 @@ function Flow({ enabled, taxRateNames, stationKeys }: PhotoImportProps) {
         <h2 className="text-xl font-semibold">
           {done.itemCount} {done.itemCount === 1 ? "dish" : "dishes"} added
         </h2>
-        <p className="text-text-muted">
-          They start as drafts, so guests cannot see them yet. Open the menu to add photos and tax
-          details, check them, and publish when you are ready.
-        </p>
+        <p className="text-text-muted">{publishedNote(done.summary)}</p>
         <div className="flex flex-wrap gap-2">
           <Button asChild>
             <Link href="/app/menu">Go to the menu</Link>
@@ -364,10 +364,21 @@ function Flow({ enabled, taxRateNames, stationKeys }: PhotoImportProps) {
           <p className="max-w-prose text-text-muted">
             We read {dishes.length} {dishes.length === 1 ? "dish" : "dishes"} in {categories.length}{" "}
             {categories.length === 1 ? "category" : "categories"}. Fix anything that looks wrong.
-            Nothing is saved until you press the button at the bottom.
+            Nothing is added until you press the button at the bottom.
           </p>
         </div>
 
+        {canPublish ? (
+          <Alert tone="info">
+            Dishes you add are published straight away, so guests can see and order them. You can
+            hide any category or dish later from the Menu.
+          </Alert>
+        ) : (
+          <Alert tone="warning">
+            You can add these dishes, but they will be drafts. Someone with permission to publish
+            has to make them live.
+          </Alert>
+        )}
         {skipped > 0 ? (
           <Alert tone="warning">
             {skipped} {skipped === 1 ? "entry" : "entries"} could not be read and{" "}

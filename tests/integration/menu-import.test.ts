@@ -1,5 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { assignPermissionSet, loadTenantContext, type TenantContext } from "@/modules/access";
+import {
+  assignPermissionSet,
+  createPermissionSet,
+  loadTenantContext,
+  type TenantContext,
+} from "@/modules/access";
 import {
   applyMenuImport,
   exportMenuCsv,
@@ -9,6 +14,7 @@ import {
   listMenuHistory,
   previewMenuImport,
   setSoldOut,
+  setItemStatus,
   setSoldOutEverywhere,
   setVariantPrice,
   templateCsv,
@@ -24,6 +30,7 @@ const harness = withTestDatabase();
 let A: Tenant;
 let cashier: TenantContext;
 let manager: TenantContext;
+let editor: TenantContext;
 
 const HEADER =
   "category,subcategory,item,description,dietary_mark,variant,price,tax_rate,kitchen_counter,extras,image";
@@ -61,6 +68,23 @@ beforeAll(async () => {
     branchIds: [A.branchId],
   });
   manager = (await loadTenantContext({ userId: staff.id, orgId: A.orgId })) as TenantContext;
+
+  // Someone who may edit the whole menu but may not publish it.
+  const editorUser = await makeUser("import-editor");
+  await withScope({ orgId: A.orgId, userId: A.owner.id, branchIds: "*" }, (tx) =>
+    createMembership(tx, { userId: editorUser.id, organizationId: A.orgId, kind: "staff" }),
+  );
+  const editorSet = await createPermissionSet(A.ownerCtx, {
+    name: "Menu editor",
+    description: "Edits the menu, cannot publish it.",
+    permissions: ["menu.manage"],
+  });
+  await assignPermissionSet(A.ownerCtx, editorUser.id, {
+    permissionSetId: editorSet.id,
+    allBranches: true,
+    branchIds: [],
+  });
+  editor = (await loadTenantContext({ userId: editorUser.id, orgId: A.orgId })) as TenantContext;
 }, 180_000);
 
 describe("import: check first, then apply (Tech_3.5.2)", () => {
@@ -74,6 +98,8 @@ describe("import: check first, then apply (Tech_3.5.2)", () => {
       summary: {
         newCategories: 3,
         newItems: 3,
+        newPublished: 3,
+        needsPrice: 0,
         updatedItems: 0,
         sizes: 4,
         newGroups: 2,
@@ -83,9 +109,10 @@ describe("import: check first, then apply (Tech_3.5.2)", () => {
     expect(await snapshot()).toEqual(before);
   });
 
-  it("imports the file as drafts, with sizes and extras", async () => {
+  it("imports the file and publishes the new dishes, with sizes and extras", async () => {
     const plan = await applyMenuImport(A.ownerCtx, templateCsv());
     expect(plan.ok).toBe(true);
+    expect(plan.summary).toMatchObject({ newItems: 3, newPublished: 3, needsPrice: 0 });
     const menu = await getBuilderMenu(A.ownerCtx);
     const names = (ids: string[]) => ids.map((id) => menu.groups.find((g) => g.id === id)?.name);
     const cat = (id: string) => menu.categories.find((c) => c.id === id);
@@ -100,7 +127,7 @@ describe("import: check first, then apply (Tech_3.5.2)", () => {
     ]);
     const tikka = menu.items.find((i) => i.name === "Paneer Tikka")!;
     expect(tikka).toMatchObject({
-      status: "draft",
+      status: "published",
       dietaryMark: "veg",
       taxRateName: "GST 5%",
       stationKey: "kitchen",
@@ -317,11 +344,16 @@ describe("history (Tech_3.4.3, UX_3.4.2)", () => {
 
 describe("staff preview (Tech_3.4.2)", () => {
   it("shows drafts to staff that guests never see", async () => {
+    const dal = (await getBuilderMenu(A.ownerCtx)).items.find((i) => i.name === "Dal Makhani")!;
+    await setItemStatus(A.ownerCtx, dal.id, "draft");
     const preview = await getPreviewMenu(A.ownerCtx, A.branchId);
     expect(preview.branchName).toBeTruthy();
     expect(preview.menu.items.length).toBeGreaterThan(3);
-    expect(preview.menu.items.every((i) => i.published === false)).toBe(true);
-    expect(guestVisible(preview.menu).items).toHaveLength(0);
+    expect(preview.menu.items.find((i) => i.id === dal.id)?.published).toBe(false);
+    const visible = guestVisible(preview.menu).items.map((i) => i.name);
+    expect(visible).not.toContain("Dal Makhani");
+    expect(visible).toContain("Paneer Tikka");
+    await setItemStatus(A.ownerCtx, dal.id, "published");
   });
 
   it("is limited to outlets the person can see", async () => {
@@ -332,5 +364,46 @@ describe("staff preview (Tech_3.4.2)", () => {
       getPreviewMenu(A.ownerCtx, "00000000-0000-7000-8000-000000000001"),
       "not_found",
     );
+  });
+});
+
+describe("publishing what an import adds (A82)", () => {
+  const find = async (name: string) =>
+    (await getBuilderMenu(A.ownerCtx)).items.find((i) => i.name === name)!;
+
+  it("leaves new dishes as drafts for someone who may not publish", async () => {
+    const csv = [HEADER, "Chef specials,,Truffle Pasta,,veg,Regular,420,GST 5%,kitchen,,"].join(
+      "\n",
+    );
+    const plan = await applyMenuImport(editor, csv);
+    expect(plan.summary).toMatchObject({ newItems: 1, newPublished: 0, needsPrice: 0 });
+    expect((await find("Truffle Pasta")).status).toBe("draft");
+  });
+
+  it("publishes a new dish that has a price, for someone who may", async () => {
+    const csv = [HEADER, "Chef specials,,Garlic Naan,,veg,Regular,60,GST 5%,kitchen,,"].join("\n");
+    const plan = await applyMenuImport(A.ownerCtx, csv);
+    expect(plan.summary).toMatchObject({ newItems: 1, newPublished: 1, needsPrice: 0 });
+    expect((await find("Garlic Naan")).status).toBe("published");
+    const preview = await getPreviewMenu(A.ownerCtx, A.branchId);
+    expect(guestVisible(preview.menu).items.map((i) => i.name)).toContain("Garlic Naan");
+  });
+
+  it("keeps a new dish with a zero price as a draft and says so", async () => {
+    const csv = [HEADER, "Chef specials,,Tasting Spoon,,veg,Regular,0,GST 5%,kitchen,,"].join("\n");
+    const plan = await applyMenuImport(A.ownerCtx, csv);
+    expect(plan.summary).toMatchObject({ newItems: 1, newPublished: 0, needsPrice: 1 });
+    expect((await find("Tasting Spoon")).status).toBe("draft");
+  });
+
+  it("does not publish or hide a dish that already exists", async () => {
+    const naan = await find("Garlic Naan");
+    await setItemStatus(A.ownerCtx, naan.id, "draft");
+    const csv = [HEADER, "Chef specials,,Garlic Naan,,veg,Regular,65,GST 5%,kitchen,,"].join("\n");
+    const plan = await applyMenuImport(A.ownerCtx, csv);
+    expect(plan.summary).toMatchObject({ newItems: 0, updatedItems: 1, newPublished: 0 });
+    const after = await find("Garlic Naan");
+    expect(after.status).toBe("draft");
+    expect(after.variants[0]?.pricePaise).toBe(6500);
   });
 });
