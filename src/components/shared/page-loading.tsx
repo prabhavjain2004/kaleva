@@ -6,7 +6,11 @@ import { Spinner } from "@/components/ui/spinner";
  */
 export function PageLoading({ label = "Loading" }: { label?: string }) {
   return (
-    <div className="animate-loading-in flex min-h-[50dvh] flex-col items-center justify-center gap-3" aria-busy="true">
+    <div
+      data-page-loading
+      className="animate-loading-in flex min-h-[50dvh] flex-col items-center justify-center gap-3"
+      aria-busy="true"
+    >
       <Spinner size="lg" label="" />
       <p role="status" className="text-sm text-text-muted">
         {label}

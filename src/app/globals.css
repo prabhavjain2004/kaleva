@@ -326,6 +326,11 @@
   animation: kaleva-fade-in var(--duration-base) var(--ease-out-soft) 200ms both;
 }
 
+/* A screen that shows its own loading ring (PageLoading) needs no second one from GlobalLoading. */
+body:has([data-page-loading]) [data-global-loading] {
+  display: none;
+}
+
 /* Reduced motion: movement becomes a quick fade (UX_0.6.4, UX_0.6.9). */
 @media (prefers-reduced-motion: reduce) {
   *,

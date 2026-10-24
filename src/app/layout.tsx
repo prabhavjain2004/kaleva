@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import { interfaceFontClasses } from "@/lib/fonts";
+import { GlobalLoading } from "@/components/shared/global-loading";
 import { SkipLink } from "@/components/shared/skip-link";
 import "./globals.css";
 
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <SkipLink />
         {children}
+        <GlobalLoading />
       </body>
     </html>
   );
