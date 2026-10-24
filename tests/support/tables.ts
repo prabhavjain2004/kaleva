@@ -7,7 +7,16 @@ export {
   branches,
   sessionOrganizations,
 } from "../../src/modules/tenancy/schema";
-export { users, sessions, accounts, verifications } from "../../src/modules/identity/schema";
+export {
+  users,
+  sessions,
+  accounts,
+  verifications,
+  customerUsers,
+  customerSessions,
+  customerAccounts,
+  customerVerifications,
+} from "../../src/modules/identity/schema";
 export { auditLogs } from "../../src/modules/audit/schema";
 export {
   platformAdmins,

@@ -9,9 +9,10 @@ import { LOCALE_COOKIE, parseLocale } from "@/lib/i18n";
 import { clientIp } from "@/lib/http/request";
 import { themeFor } from "@/lib/public-theme";
 import { enforceRateLimit, RULES } from "@/lib/ratelimit";
+import { customerSignInEnabled, getCustomerFromHeaders } from "@/modules/identity";
 import { loadTableMenu } from "@/modules/publicsite";
 import { resolveQrToken } from "@/modules/tables";
-import { setLocaleAction } from "./actions";
+import { customerGoogleAction, setLocaleAction } from "./actions";
 
 /** Table entries are private links: never indexed and never sent on in a referrer (Tech_4.1.5). */
 export const metadata: Metadata = {
@@ -43,6 +44,8 @@ export default async function TablePage({
   const locale = parseLocale((await cookies()).get(LOCALE_COOKIE)?.value);
   const menu = scanned ? await loadTableMenu(scanned, new Date(), locale) : null;
   if (!scanned || !menu) return <InvalidCode />;
+  // The customer realm's own cookie. Browsing never needs it; only the first order does.
+  const customer = await getCustomerFromHeaders(await headers());
   return (
     <div
       style={themeFor(menu.brand.page)}
@@ -61,6 +64,11 @@ export default async function TablePage({
           outlet={{ name: menu.outlet.name, timezone: menu.outlet.timezone }}
           menu={menu.menu}
           ordering={menu.ordering}
+          signIn={{
+            enabled: customerSignInEnabled(),
+            customerName: customer?.name ?? null,
+            action: customerGoogleAction,
+          }}
         />
       </LocaleProvider>
     </div>

@@ -21,6 +21,10 @@ const GLOBAL_TABLES = new Set([
   "sessions",
   "accounts",
   "verifications",
+  "customer_users",
+  "customer_sessions",
+  "customer_accounts",
+  "customer_verifications",
   "idempotency_records",
   "platform_admins",
   "platform_sessions",
@@ -291,7 +295,15 @@ describe("platform separation (Tech_1.6.3)", () => {
     );
   });
   it("hides session and password tables from the platform role", async () => {
-    for (const table of ["sessions", "accounts", "verifications"]) {
+    for (const table of [
+      "sessions",
+      "accounts",
+      "verifications",
+      "customer_users",
+      "customer_sessions",
+      "customer_accounts",
+      "customer_verifications",
+    ]) {
       await expectRejection(
         asPlatform(undefined, (tx) => tx.execute(sql.raw(`select * from ${table}`))),
         /permission denied/i,

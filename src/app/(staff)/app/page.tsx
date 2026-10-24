@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { homeRouteFor, resolveStaffRequest } from "@/modules/access";
+import { claimAtSignIn, homeRouteFor, resolveStaffRequest } from "@/modules/access";
 
 export const dynamic = "force-dynamic";
 
@@ -7,6 +7,8 @@ export const dynamic = "force-dynamic";
 export default async function AppEntry() {
   const req = await resolveStaffRequest();
   if (!req) redirect("/sign-in");
+  // Coming back from Google lands here. Invitations waiting for this address are accepted first, then the page starts again.
+  if ((await claimAtSignIn(req.session.user)) > 0) redirect("/app");
   if (!req.ctx) redirect(req.organizationCount === 0 ? "/app/new" : "/choose-restaurant");
   redirect(homeRouteFor(req.ctx));
 }

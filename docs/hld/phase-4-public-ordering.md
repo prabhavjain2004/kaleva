@@ -61,13 +61,13 @@ Invalid, revoked and unknown codes all show the same neutral page, so nobody can
 ## HLD_4.5 — Customer identity
 
 ### HLD_4.5.1 — Browse free, order with details [Decided]
-Viewing needs nothing. Placing an order needs a name and a phone number.
+Viewing needs nothing. Placing the first order of a visit needs a Google sign-in (the name and a confirmed email come from it) and a mobile number. Customers sign in in their own realm, separate from staff (`Tech_4.5.6`).
 
 ### HLD_4.5.2 — OTP is future scope [Future scope]
 The target is to verify the phone number with a one-time code before the first order. That is **not built now**. The flow is designed so verification can be switched on later without changing ordering.
 
 ### HLD_4.5.3 — Unverified until then [Decided]
-Until verification exists, name and phone are stored as unverified contact details on the session participant. They are never used to recognise or merge customers across visits.
+Until verification exists, the phone is stored as an unverified contact detail on the session participant. It is never used to recognise or merge customers across visits. The Google account is what ties a returning customer together, and it remembers their (encrypted, unverified) number so they are not asked again.
 
 ### HLD_4.5.4 — Privacy [Decided]
 Phone numbers are encrypted, masked for staff by default, hidden from other participants and kept out of logs. Marketing consent is separate and off by default.

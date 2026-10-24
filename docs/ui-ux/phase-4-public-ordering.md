@@ -21,7 +21,7 @@ Customer surfaces use the spacious mood: design dials variance 3, motion 3, dens
 | Receipt | `/r/<token>` | Show the paid bill |
 
 ### UX_4.1.2 — Rules [Decided]
-No customer account screens. No customer sign-in page. The customer's only identity step is name and phone at checkout (`UX_4.5`).
+No customer account screens and no customer sign-in page of its own. The customer's only identity step is "Continue with Google" and a mobile number, asked in sheets at checkout (`UX_4.5`).
 
 ## UX_4.2 — Landing page
 
@@ -121,11 +121,15 @@ One neutral page for every bad code: "This QR code is not working. Please ask a 
 ## UX_4.5 — Customer details
 
 ### UX_4.5.1 — When it appears [Decided]
-After the customer taps "Place order" for the first time in a visit, a bottom sheet asks for name and phone number. Browsing and building a cart never ask for anything.
+After the customer taps "Place order" for the first time in a visit, a bottom sheet asks them to sign in with Google (`UX_4.5.5`), then a second sheet asks for the mobile number. Browsing and building a cart never ask for anything.
 
 ### UX_4.5.2 — Sheet design [Decided]
+After Google, heading "Your mobile number" and "Ordering as <name>"; the name field is not shown. If the customer gave a number on an earlier visit, no sheet is shown and the order goes straight through. Without Google configured the sheet is the older one below.
 Heading "Who is ordering?". Fields: Your name, Mobile number (with a fixed "+91" prefix). A line of small text: "We use your number so the restaurant can reach you about this order." A link to the privacy notice. Button: "Continue". Marketing is not mentioned and there is no pre-ticked box.
 Input rules: `inputmode="tel"` for the phone, `autocomplete="name"` and `tel-national`, 16 px text to avoid zoom, errors next to the field ("Enter a 10-digit mobile number").
+
+### UX_4.5.5 — Sign in sheet [Decided]
+Heading "Sign in to place your order", one line ("Use your Google account so the restaurant knows who is ordering. Your order is saved and waiting for you."), one "Continue with Google" button and the privacy link. Google is the only way. The cart is kept in the browser; when the customer returns from Google the menu reopens the cart so the next tap places the order.
 
 ### UX_4.5.3 — Returning within the same visit [Decided]
 Once entered, the details are remembered for that table visit. Later orders do not ask again.

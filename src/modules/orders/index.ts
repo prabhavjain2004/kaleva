@@ -8,7 +8,7 @@ export {
   participantTokenFor,
   phoneLookupHash,
 } from "./participants";
-export { maskPhoneNumber, normalizeIndianPhone } from "./phone";
+export { displayNameFrom, maskPhoneNumber, normalizeIndianPhone, phoneOnlySchema } from "./phone";
 export {
   CUSTOMER_PHONE_VERIFICATION_SETTING,
   DEV_VERIFICATION_CODE,

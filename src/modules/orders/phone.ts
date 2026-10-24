@@ -21,6 +21,19 @@ export function maskPhoneNumber(e164: string): string {
   return `+91 ${digits.slice(0, 2)}••• ••${digits.slice(-3)}`;
 }
 
+const phoneField = z
+  .string()
+  .trim()
+  .max(25, PHONE_ERROR)
+  .transform((v, ctx) => {
+    const normalised = normalizeIndianPhone(v);
+    if (!normalised) {
+      ctx.addIssue({ code: "custom", message: PHONE_ERROR });
+      return z.NEVER;
+    }
+    return normalised;
+  });
+
 export const customerSchema = z.object({
   name: z
     .string()
@@ -29,17 +42,27 @@ export const customerSchema = z.object({
     .max(40, NAME_ERROR)
     // Names are shown to other people at the table, so no markup and no control characters.
     .refine((v) => !/[<>\u0000-\u001F\u007F]/.test(v), NAME_ERROR),
-  phone: z
-    .string()
-    .trim()
-    .max(25, PHONE_ERROR)
-    .transform((v, ctx) => {
-      const normalised = normalizeIndianPhone(v);
-      if (!normalised) {
-        ctx.addIssue({ code: "custom", message: PHONE_ERROR });
-        return z.NEVER;
-      }
-      return normalised;
-    }),
+  phone: phoneField,
 });
 export type CustomerInput = z.input<typeof customerSchema>;
+
+/** After "Continue with Google" the name comes from the account, so only the number is asked. */
+export const phoneOnlySchema = z.object({ phone: phoneField });
+
+/**
+ * The name shown to the table for someone who signed in with Google. It is cleaned the same way typed names are (no markup, no
+ * control characters, 2 to 40 characters). If Google gave nothing usable, the start of the email address is used.
+ */
+export function displayNameFrom(name: string, email: string): string {
+  const clean = (v: string) =>
+    v
+      .replace(/[<>\u0000-\u001F\u007F]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 40)
+      .trim();
+  const fromName = clean(name);
+  if (fromName.length >= 2) return fromName;
+  const fromEmail = clean(email.split("@")[0] ?? "");
+  return fromEmail.length >= 2 ? fromEmail : "Guest";
+}

@@ -21,6 +21,11 @@ export type Scope = {
   system?: boolean;
   /** SHA-256 of an invitation token, so the accept page can find its invitation. */
   inviteTokenHash?: string;
+  /**
+   * The lower-case email of a signed-in person whose address is already verified. Lets the server find the invitations
+   * sent to that address. Always set by the server from the verified account, never from a request.
+   */
+  inviteEmail?: string;
   /** SHA-256 of a scanned table QR token. Lets the table entry find the one credential it names (Tech_4.4.1). */
   qrTokenHash?: string;
   /** Public readers cannot write: the transaction is opened read-only. */
@@ -39,6 +44,13 @@ function assertScope(scope: Scope): void {
   }
   if (scope.qrTokenHash !== undefined && !/^[0-9a-f]{64}$/.test(scope.qrTokenHash)) {
     throw new Error("Invalid QR token hash");
+  }
+  if (
+    scope.inviteEmail !== undefined &&
+    (scope.inviteEmail !== scope.inviteEmail.toLowerCase() ||
+      !/^[^\s@]{1,64}@[^\s@]{1,255}$/.test(scope.inviteEmail))
+  ) {
+    throw new Error("Invalid invitation email");
   }
 }
 
@@ -60,6 +72,7 @@ export async function withScope<T>(
         set_config('app.user_id', ${scope.userId ?? ""}, true),
         set_config('app.system', ${scope.system ? "on" : ""}, true),
         set_config('app.invite_token_hash', ${scope.inviteTokenHash ?? ""}, true),
+        set_config('app.invite_email', ${scope.inviteEmail ?? ""}, true),
         set_config('app.qr_token_hash', ${scope.qrTokenHash ?? ""}, true)`);
       return fn(tx);
     },
