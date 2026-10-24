@@ -13,6 +13,7 @@ import { ConnectionBanner, type ConnectionState } from "@/components/shared/conn
 import { DietaryMark } from "@/components/shared/dietary-mark";
 import { MoneyText } from "@/components/shared/money-text";
 import { QtyStepper } from "@/components/shared/qty-stepper";
+import type { ActionState } from "@/lib/http/action";
 import { formatInr } from "@/lib/money";
 import { formatInZone } from "@/lib/time";
 import { cn } from "@/lib/cn";
@@ -28,6 +29,7 @@ import {
   type CartEntry,
 } from "./cart-state";
 import { CustomerSheet } from "./customer-sheet";
+import { CustomerSignInSheet, RESUME_ORDER_KEY } from "./customer-sign-in-sheet";
 import { ItemSheet } from "./item-sheet";
 import { MenuBrowser } from "./menu-browser";
 import { OrderSlip, OrdersView, orderNumberText } from "./orders-view";
@@ -63,6 +65,7 @@ export function TableApp({
   outlet,
   menu,
   ordering,
+  signIn,
 }: {
   token: string;
   testMode: boolean;
@@ -71,6 +74,12 @@ export function TableApp({
   outlet: { name: string; timezone: string };
   menu: PublicMenu;
   ordering: { open: boolean; reason: "closed" | "off" | null };
+  /** Whether placing the first order needs Google, who is signed in (if anyone), and the action that starts Google. */
+  signIn: {
+    enabled: boolean;
+    customerName: string | null;
+    action: (previous: ActionState, formData: FormData) => Promise<ActionState>;
+  };
 }) {
   const router = useRouter();
   const t = useT();
@@ -80,6 +89,7 @@ export function TableApp({
   const [selected, setSelected] = useState<Item | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [customerOpen, setCustomerOpen] = useState(false);
+  const [signInOpen, setSignInOpen] = useState(false);
   const [tracking, setTracking] = useState<SessionTracking | null>(null);
   const [nowMs, setNowMs] = useState(0);
   const [connection, setConnection] = useState<ConnectionState>("online");
@@ -161,6 +171,21 @@ export function TableApp({
   }, [table.id]);
 
   useEffect(() => {
+    // Back from Google with a cart waiting: open it so the next tap places the order.
+    if (!signIn.customerName) return;
+    let waiting = false;
+    try {
+      waiting = window.sessionStorage.getItem(RESUME_ORDER_KEY) === table.id;
+      if (waiting) window.sessionStorage.removeItem(RESUME_ORDER_KEY);
+    } catch {
+      // Storage can be refused; the cart bar is still there.
+    }
+    if (!waiting) return;
+    const open = window.setTimeout(() => setCartOpen(true), 0);
+    return () => window.clearTimeout(open);
+  }, [signIn.customerName, table.id]);
+
+  useEffect(() => {
     if (hydrated.current) saveCart(table.id, entries);
     // Any change to the cart is a new request: the next attempt gets a new key.
     attemptKey.current = null;
@@ -236,7 +261,7 @@ export function TableApp({
       add({ itemId: item.id, variantId: variant.id, quantity: 1, modifierIds: [], note: "" });
   };
 
-  async function postOrder(customer?: { name: string; phone: string }): Promise<void> {
+  async function postOrder(customer?: { name?: string; phone: string }): Promise<void> {
     const key = (attemptKey.current ??= newKey());
     const body = {
       cart: {
@@ -288,6 +313,11 @@ export function TableApp({
       setGeneralError("Your table session ended. Scan the code on your table again.");
       return;
     }
+    if (err?.details?.reason === "sign_in_required") {
+      setCartOpen(false);
+      setSignInOpen(true);
+      return;
+    }
     if (err?.details?.reason === "customer_required") {
       setCustomerErrors({ name: err.fields?.["name"]?.[0], phone: err.fields?.["phone"]?.[0] });
       setCustomerOpen(true);
@@ -319,7 +349,7 @@ export function TableApp({
     setGeneralError(err?.message ?? "Something went wrong. Try again.");
   }
 
-  const place = async (customer?: { name: string; phone: string }) => {
+  const place = async (customer?: { name?: string; phone: string }) => {
     if (submitting) return;
     setSubmitting(true);
     setGeneralError(null);
@@ -597,11 +627,21 @@ export function TableApp({
         </SheetContent>
       </Sheet>
 
+      <CustomerSignInSheet
+        open={signInOpen}
+        onOpenChange={setSignInOpen}
+        action={signIn.action}
+        token={token}
+        testMode={testMode}
+        tableId={table.id}
+      />
+
       <CustomerSheet
         open={customerOpen}
         onOpenChange={setCustomerOpen}
         busy={submitting}
         serverErrors={customerErrors}
+        signedInName={signIn.enabled ? signIn.customerName : null}
         onSubmit={(c) => {
           void place(c);
         }}

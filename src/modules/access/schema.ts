@@ -157,6 +157,13 @@ export const invitations = pgTable(
       using: sql`token_hash = nullif(current_setting('app.invite_token_hash', true), '')`,
       withCheck: sql`token_hash = nullif(current_setting('app.invite_token_hash', true), '')`,
     }),
+    // A verified sign-in finds the invitations sent to its own address and accepts them without a link.
+    pgPolicy("invitations_by_email", {
+      for: "all",
+      to: kalevaApp,
+      using: sql`lower(email) = nullif(current_setting('app.invite_email', true), '')`,
+      withCheck: sql`lower(email) = nullif(current_setting('app.invite_email', true), '')`,
+    }),
     ...platformReadPolicies("invitations"),
   ],
 );

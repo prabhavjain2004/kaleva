@@ -6,6 +6,7 @@ import {
   acceptInvitationWithNewAccount,
   assignPermissionSet,
   can,
+  claimPendingInvitations,
   createPermissionSet,
   forTenant,
   inviteTeamMember,
@@ -232,6 +233,80 @@ describe("accepting", () => {
     const team = await listTeam(A.ownerCtx);
     expect(team.invitations.some((i) => i.id === sent.invitationId)).toBe(false);
   });
+});
+
+describe("accepting by signing in", () => {
+  const membershipOf = async (userId: string, tenant: Tenant) =>
+    loadTenantContext({ userId, orgId: tenant.orgId });
+
+  it("joins every restaurant that invited the verified address, without opening a link", async () => {
+    const email = uniqueEmail("signin");
+    const fromA = await inviteTeamMember(A.ownerCtx, waiterInvite(email));
+    const fromB = await inviteTeamMember(B.ownerCtx, waiterInvite(email, B));
+    const person = await makeUserWithEmail(email);
+    const result = await claimPendingInvitations({ id: person.id, email });
+    expect(result.organizationIds.sort()).toEqual([A.orgId, B.orgId].sort());
+    const ctx = await membershipOf(person.id, A);
+    expect(ctx?.kind).toBe("staff");
+    expect(can(ctx!, "orders.confirm", { branchId: A.branchId })).toBe(true);
+    expect(can(ctx!, "orders.confirm", { branchId: A.secondBranchId })).toBe(false);
+    expect(await membershipOf(person.id, B)).not.toBeNull();
+    // The links are used up, and a second sign-in joins nothing more.
+    await expectApp(previewInvitation(fromA.token), "not_found");
+    await expectApp(previewInvitation(fromB.token), "not_found");
+    await expect(claimPendingInvitations({ id: person.id, email })).resolves.toEqual({ organizationIds: [] });
+    const audit = await forTenant(A.ownerCtx, (tx) =>
+      listAuditLogs(tx, { limit: 100, action: "invitation.accepted" }),
+    );
+    expect(JSON.stringify(audit.items)).toContain("email");
+  }, 60_000);
+
+  it("matches the address whatever its letter case", async () => {
+    const email = uniqueEmail("casing");
+    await inviteTeamMember(A.ownerCtx, waiterInvite(email));
+    const person = await makeUserWithEmail(email);
+    const result = await claimPendingInvitations({ id: person.id, email: email.toUpperCase() });
+    expect(result.organizationIds).toEqual([A.orgId]);
+  });
+
+  it("gives nothing to someone else, or to an invitation that is cancelled or expired", async () => {
+    const email = uniqueEmail("untouched");
+    const sent = await inviteTeamMember(A.ownerCtx, waiterInvite(email));
+    const stranger = await makeUser("not-invited");
+    await expect(claimPendingInvitations(stranger)).resolves.toEqual({ organizationIds: [] });
+    expect(await membershipOf(stranger.id, A)).toBeNull();
+    await expect(previewInvitation(sent.token)).resolves.toMatchObject({ email });
+
+    const cancelled = uniqueEmail("cancelled");
+    const c = await inviteTeamMember(A.ownerCtx, waiterInvite(cancelled));
+    await revokeInvitation(A.ownerCtx, c.invitationId);
+    const late = uniqueEmail("late-signin");
+    const l = await inviteTeamMember(A.ownerCtx, waiterInvite(late));
+    await harness
+      .db()
+      .owner.db.update(invitationsTableForTests)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(invitationsTableForTests.id, l.invitationId));
+    const cancelledUser = await makeUserWithEmail(cancelled);
+    const lateUser = await makeUserWithEmail(late);
+    await expect(
+      claimPendingInvitations({ id: cancelledUser.id, email: cancelled }),
+    ).resolves.toEqual({ organizationIds: [] });
+    await expect(claimPendingInvitations({ id: lateUser.id, email: late })).resolves.toEqual({
+      organizationIds: [],
+    });
+    expect(await membershipOf(cancelledUser.id, A)).toBeNull();
+    expect(await membershipOf(lateUser.id, A)).toBeNull();
+  });
+
+  it("lets only one of two simultaneous sign-ins join", async () => {
+    const email = uniqueEmail("signin-race");
+    await inviteTeamMember(A.ownerCtx, waiterInvite(email));
+    const person = await makeUserWithEmail(email);
+    const me = { id: person.id, email };
+    const results = await Promise.all([claimPendingInvitations(me), claimPendingInvitations(me)]);
+    expect(results.flatMap((r) => r.organizationIds)).toEqual([A.orgId]);
+  }, 60_000);
 });
 
 async function makeUserWithEmail(email: string) {

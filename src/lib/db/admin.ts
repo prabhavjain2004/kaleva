@@ -101,6 +101,10 @@ export const PLATFORM_DENIED_TABLES = [
   "sessions",
   "accounts",
   "verifications",
+  "customer_users",
+  "customer_sessions",
+  "customer_accounts",
+  "customer_verifications",
   "idempotency_records",
 ] as const;
 

@@ -13,6 +13,7 @@ import {
   setActiveOrganization,
 } from "@/modules/tenancy";
 import { isPermissionId, limitsSchema, type PermissionId } from "./catalog";
+import { claimAtSignIn } from "./claim";
 import { homeRouteFor, reachableBranchIds, type AssignmentScope, type TenantContext } from "./evaluate";
 import {
   permissionSetItems,
@@ -191,6 +192,8 @@ export async function requireStaffSession(): Promise<StaffSession> {
  * redirects (/app then /app/dashboard) leaves the address bar on the first hop after a soft navigation.
  */
 export async function resolveLanding(session: StaffSession): Promise<string> {
+  // Invitations waiting for this verified address are accepted by signing in.
+  await claimAtSignIn(session.user);
   const mine = await listMyOrganizations(session.user.id);
   if (mine.length === 0) return "/app/new";
   let activeId = await getActiveOrganizationId(session.sessionId, session.user.id);

@@ -81,7 +81,10 @@ describe("Continue with Google", () => {
     }
   });
 
-  it("never links a Google sign-in to an account that already exists", () => {
-    expect(getAuth().options.account?.accountLinking?.enabled).toBe(false);
+  it("links a Google sign-in only to an account whose email is already verified", () => {
+    const linking = getAuth().options.account?.accountLinking;
+    expect(linking?.enabled).toBe(true);
+    // An unverified password account (someone pre-registering an address) is never linked.
+    expect(linking?.requireLocalEmailVerified).toBe(true);
   });
 });

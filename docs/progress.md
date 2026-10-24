@@ -765,6 +765,7 @@ Agents add one line per finished task: date, task id, what changed, commit id.
 | 2026-10-23 | 9.1 to 9.7 | Stock, purchasing, expenses, guests and loyalty, printing, integrations, Hindi | see `git log` |
 | 2026-10-25 | 3.5.5 | Menu from photos or a PDF: extraction module, `/api/menu/extract`, review-and-edit screen, isolation registry entries. Unit and isolation suites green | branch `feature/menu-photo-import` |
 | 2026-10-25 | 2.2 (follow-up) | Special hours for a date and an Open now switch (Admins and managers), migration 0016 | see `git log` |
+| 2026-10-25 | 1.5, 4.5 | Staff: signing in accepts waiting invitations, Google links to verified accounts, Google on the accept page. Customers: separate Google sign-in before the first order, then the mobile number (unverified). Migration 0017. Typecheck, lint, migration check and the phone unit tests green. The Neon suites were not run (no `.env` in this worktree) | branch `feature/customer-google-login` |
 
 ---
 

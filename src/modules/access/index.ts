@@ -57,4 +57,5 @@ export {
   type InvitationPreview,
   type InviteResult,
 } from "./invitations";
+export { claimAtSignIn, claimPendingInvitations } from "./claim";
 export { sessionFormAction, staffFormAction } from "./action";

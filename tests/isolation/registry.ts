@@ -89,6 +89,7 @@ import {
 import {
   acceptInvitation,
   acceptInvitationWithNewAccount,
+  claimPendingInvitations,
   assignPermissionSet,
   createPermissionSet,
   createSetFromTemplate,
@@ -492,6 +493,14 @@ export const REGISTRY: Record<string, Entry> = {
   "access.acceptInvitation": {
     negative: async (f) =>
       refused(acceptInvitation(f.aInvitation.token, f.B.owner.id), ["forbidden"]),
+  },
+  "access.claimPendingInvitations": {
+    // Another restaurant's invitation is addressed to someone else, so signing in as B's owner joins nothing and leaves it unused.
+    negative: async (f) => {
+      const joined = await claimPendingInvitations(f.B.owner);
+      expect(joined.organizationIds).toEqual([]);
+      await refused(acceptInvitation(f.aInvitation.token, f.B.owner.id), ["forbidden"]);
+    },
   },
   "access.acceptInvitationWithNewAccount": {
     negative: async () =>
@@ -1852,6 +1861,14 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   },
   "translations.saveItemTranslation": { negative: async (f) => refused(saveItemTranslation(f.bCtx, f.aItemId, { name: "हैक" })) },
   "translations.saveCategoryTranslation": { negative: async (f) => refused(saveCategoryTranslation(f.bCtx, f.aCategoryId, { name: "हैक" })) },
+  "customer.google": {
+    exempt:
+      "Starts a Google sign-in for one customer and can only return to a table menu. Touches no restaurant data. Covered by tests/integration/customer-signin.test.ts.",
+  },
+  "route:customerAuth.callback": {
+    exempt:
+      "Receives the browser coming back from Google for the customer realm. Touches no restaurant data. Covered by tests/integration/customer-signin.test.ts.",
+  },
   "guest.setLocale": { exempt: "Sets the guest's own language cookie. Touches no restaurant data." },
   "guest.submitFeedback": { coveredBy: "crm.submitFeedback" },
   "route:jobs.webhooks": { exempt: "Cron route. Needs the CRON_SECRET bearer token and takes no input." },

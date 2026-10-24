@@ -6,11 +6,13 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { NAME_ERROR, PHONE_ERROR, customerSchema } from "@/modules/orders/client";
+import { NAME_ERROR, PHONE_ERROR, customerSchema, phoneOnlySchema } from "@/modules/orders/client";
 
 /**
  * "Who is ordering?" (UX_4.5.2). Asked once, after the first tap on Place order, never while browsing. The number is kept as
  * unverified contact detail; no code is sent. There is no marketing box and nothing is pre-ticked.
+ *
+ * After "Continue with Google" the name already came from the account, so `signedInName` is set and only the number is asked.
  */
 export function CustomerSheet({
   open,
@@ -18,12 +20,14 @@ export function CustomerSheet({
   onSubmit,
   busy,
   serverErrors,
+  signedInName = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (customer: { name: string; phone: string }) => void;
+  onSubmit: (customer: { name?: string; phone: string }) => void;
   busy: boolean;
   serverErrors?: { name?: string; phone?: string };
+  signedInName?: string | null;
 }) {
   const id = useId();
   const [name, setName] = useState("");
@@ -33,6 +37,16 @@ export function CustomerSheet({
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
+    if (signedInName) {
+      const parsed = phoneOnlySchema.safeParse({ phone });
+      if (!parsed.success) {
+        setErrors({ phone: PHONE_ERROR });
+        return;
+      }
+      setErrors({});
+      onSubmit({ phone: phone.trim() });
+      return;
+    }
     const parsed = customerSchema.safeParse({ name, phone });
     if (!parsed.success) {
       const next: { name?: string; phone?: string } = {};
@@ -52,24 +66,29 @@ export function CustomerSheet({
       <SheetContent side="bottom" className="mx-auto w-full max-w-xl">
         <form onSubmit={submit} noValidate className="flex flex-col gap-4">
           <div className="flex flex-col gap-1 pr-10">
-            <SheetTitle className="text-2xl font-semibold">Who is ordering?</SheetTitle>
+            <SheetTitle className="text-2xl font-semibold">
+              {signedInName ? "Your mobile number" : "Who is ordering?"}
+            </SheetTitle>
             <SheetDescription className="text-base text-text-muted">
-              We use your number so the restaurant can reach you about this order.
+              {signedInName ? `Ordering as ${signedInName}. ` : ""}We use your number so the restaurant can reach you about
+              this order.
             </SheetDescription>
           </div>
-          <Field label="Your name" htmlFor={`${id}-name`} error={shown.name}>
-            <input
-              id={`${id}-name`}
-              name="name"
-              type="text"
-              autoComplete="name"
-              maxLength={40}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              aria-invalid={shown.name ? true : undefined}
-              className="h-(--input-height) w-full rounded-(--input-radius) border border-border-strong bg-surface px-3 text-base aria-invalid:border-danger"
-            />
-          </Field>
+          {signedInName ? null : (
+            <Field label="Your name" htmlFor={`${id}-name`} error={shown.name}>
+              <input
+                id={`${id}-name`}
+                name="name"
+                type="text"
+                autoComplete="name"
+                maxLength={40}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                aria-invalid={shown.name ? true : undefined}
+                className="h-(--input-height) w-full rounded-(--input-radius) border border-border-strong bg-surface px-3 text-base aria-invalid:border-danger"
+              />
+            </Field>
+          )}
           <Field label="Mobile number" htmlFor={`${id}-phone`} error={shown.phone}>
             <div className="flex items-stretch">
               <span

@@ -25,6 +25,7 @@ import {
   platformReadPolicies,
   systemPolicies,
 } from "../../lib/db/rls";
+import { customerUsers } from "../identity/schema";
 import { stations } from "../stations/schema";
 import { tables } from "../tables/schema";
 import { branches, organizations } from "../tenancy/schema";
@@ -106,6 +107,10 @@ export const sessionParticipants = pgTable(
     phoneHash: text("phone_hash").notNull(),
     phoneVerified: boolean("phone_verified").notNull().default(false),
     verificationMethod: text("verification_method"),
+    /** The Google account the person signed in with to order (Tech_4.5.6). Null for orders placed without sign-in. */
+    customerUserId: uuid("customer_user_id").references(() => customerUsers.id, {
+      onDelete: "set null",
+    }),
     /** SHA-256 of the 256-bit participant token held in the customer's cookie (Tech_4.5.4). */
     deviceTokenHash: text("device_token_hash").notNull(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),

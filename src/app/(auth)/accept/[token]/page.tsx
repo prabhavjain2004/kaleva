@@ -3,9 +3,11 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { Alert } from "@/components/ui/alert";
 import { AcceptInvitationForm, AcceptExistingForm } from "@/components/auth/accept-forms";
-import { getStaffSessionFromHeaders } from "@/modules/identity";
+import { GoogleButton, OrDivider } from "@/components/auth/google-button";
+import { getStaffSessionFromHeaders, googleSignInEnabled } from "@/modules/identity";
 import { previewInvitation } from "@/modules/access";
 import { isAppError } from "@/lib/errors";
+import { googleAction } from "../../actions";
 import { acceptExistingAction, acceptNewAccountAction } from "./actions";
 
 export const metadata: Metadata = { title: "Accept invitation", robots: { index: false, follow: false } };
@@ -54,7 +56,16 @@ export default async function AcceptPage({ params }: { params: Promise<{ token: 
           This invitation is for {preview.email}. Sign out, then open the link again.
         </Alert>
       ) : (
-        <AcceptInvitationForm action={acceptNewAccountAction} token={token} email={preview.email} />
+        <>
+          {googleSignInEnabled() ? (
+            <>
+              {/* Signing in lands on /app, which accepts every invitation waiting for the Google address. */}
+              <GoogleButton action={googleAction} next="/app" />
+              <OrDivider />
+            </>
+          ) : null}
+          <AcceptInvitationForm action={acceptNewAccountAction} token={token} email={preview.email} />
+        </>
       )}
       {!session ? (
         <p className="text-center text-sm text-text-muted">

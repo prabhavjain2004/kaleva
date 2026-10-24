@@ -107,6 +107,13 @@ IDs: `Tech_4.T.S`. Related: `HLD_4.*`, `UX_4.*`. Index: [README.md](./README.md)
 
 ---
 
+### Tech_4.5.6 — Customer sign-in with Google [Decided]
+- A separate realm from staff: a second Better Auth instance (`getCustomerAuth`) with its own tables (`customer_users`, `customer_sessions`, `customer_accounts`, `customer_verifications`), its own cookie prefix (`kaleva_customer`) and its own address (`/api/customer-auth`, only `callback/google` is reachable). Google is the only provider. No password, no email sign-up, no account linking.
+- Starting a sign-in is the Server Action `customer.google` on `/t/[token]`. It accepts only `/t/<token>` (optionally `?test=1`) as the place to return to and is rate-limited per address.
+- `placeOrder` takes the signed-in customer as a fifth argument. For the first order of a visit it throws `sign_in_required` (401) when there is none, and asks only for a number (`customer_required`) when the account has none remembered. The name is the Google name, cleaned like a typed name. The participant keeps `customer_user_id`. A participant who already has a table cookie orders again without signing in.
+- The number a customer types is encrypted into `customer_users.phone_encrypted` after the order commits. It stays unverified.
+- With `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` unset the older typed name and number step is used.
+
 ## Tech_4.6 — Table sessions
 
 ### Tech_4.6.1 — Table
