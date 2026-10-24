@@ -336,6 +336,7 @@ Done when: a CSV with one bad row imports nothing and reports the row.
 - [x] 3.5.2 Build validation, dry run and all-or-nothing apply (`Tech_3.5.2`). Done. Check by spreadsheet row, dry run summary, all-or-nothing apply under a per-restaurant lock, revalidated inside the transaction.
 - [x] 3.5.3 Build export (`Tech_3.5.3`). Done. Export in the import format, guarded against spreadsheet formulas; re-imports unchanged.
 - [x] 3.5.4 Build the import wizard (`UX_3.5`). Done. Four-step import wizard; the button stays off while problems remain.
+- [x] 3.5.5 Read a menu from photos or a PDF (`Tech_3.5.4`). Done. Pages are prepared in the browser, read one at a time by a free vision model on OpenRouter, reviewed and edited in a table, then imported through the ordinary import as drafts. Needs `OPENROUTER_API_KEY` to be switched on. Decisions A76 to A79 in braindump. Not covered by a browser journey (owner asked for none).
 
 ### 3.6 Pricing engine
 Refs: `PRD_3.6`, `HLD_3.6`, `Tech_3.6`
@@ -762,6 +763,7 @@ Agents add one line per finished task: date, task id, what changed, commit id.
 | 2026-10-23 | 7.6, 7.4.2 | Email jobs and templates; large exports with expiring links | see `git log` |
 | 2026-10-23 | 8.x | Billing webhooks, dunning, service invoices, usage and limits, data export, deletion, online customer payments | see `git log` |
 | 2026-10-23 | 9.1 to 9.7 | Stock, purchasing, expenses, guests and loyalty, printing, integrations, Hindi | see `git log` |
+| 2026-10-25 | 3.5.5 | Menu from photos or a PDF: extraction module, `/api/menu/extract`, review-and-edit screen, isolation registry entries. Unit and isolation suites green | branch `feature/menu-photo-import` |
 
 ---
 

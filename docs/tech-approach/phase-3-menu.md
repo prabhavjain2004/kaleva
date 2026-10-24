@@ -81,6 +81,11 @@ IDs: `Tech_3.T.S`. Related: `HLD_3.*`, `UX_3.*`. Index: [README.md](./README.md)
 ### Tech_3.5.3 — Export
 - Streams the same CSV format for backup or editing.
 
+### Tech_3.5.4 — Menu from photos or a PDF
+- The browser turns photos and PDF pages (up to ten) into JPEGs of at most 1600 px and sends them one at a time to `POST /api/menu/extract`. The service checks `menu.manage`, rate limits the person and the restaurant, re-encodes the picture with `sharp` and asks a vision model on OpenRouter (`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`) to transcribe the page as JSON.
+- The reply is untrusted. It is parsed leniently (one broken dish does not lose the page), cleaned, bounded and merged across pages. Nothing is stored.
+- The owner reviews and edits the dishes in a table. The rows are written out as the CSV of `Tech_3.5.1` and checked and imported by the ordinary `checkImportAction` and `applyImportAction`, so the import stays all-or-nothing and every dish starts as a draft.
+
 ---
 
 ## Tech_3.6 — Pricing engine

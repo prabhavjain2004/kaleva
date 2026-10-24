@@ -17,3 +17,5 @@ export type { CategoryView, GroupView, ItemView, ModifierView, VariantView } fro
 export type { ScheduleView, MenuLookups } from "./read";
 export type { OutletDifference } from "./overrides";
 export { NO_TAX_RATE } from "./tax-names";
+export { guardCell, toCsv } from "./csv";
+export { CSV_COLUMNS } from "./menu-csv";
