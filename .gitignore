@@ -42,3 +42,6 @@ Thumbs.db
 .drizzle-check/
 .dev-emails/
 .data/
+
+# Google OAuth client downloads hold a secret
+client_secret_*.json
