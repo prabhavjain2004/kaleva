@@ -11,6 +11,7 @@ Start here. Everything about the product is in this folder.
 | [hld/](./hld/README.md) | High-level design decisions and the reasons for them | `HLD_P.T.S` |
 | [ui-ux/](./ui-ux/README.md) | Design system, screens, copy and interaction rules | `UX_P.T.S` |
 | [glossary.md](./glossary.md) | Shared vocabulary. Read this first. | — |
+| [schema.md](./schema.md) | Every database table and column, with a one-line description of each | — |
 | [onboarding-ux.md](./onboarding-ux.md) | Detailed onboarding flow design | — |
 | [progress.md](./progress.md) | The work list for agents: phases, tasks, subtasks, linked to the IDs above | task numbers `P.T.S` |
 | [braindump.md](./braindump.md) | Ideas, assumptions, open questions and risks | — |
