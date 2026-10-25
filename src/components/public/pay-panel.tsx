@@ -34,22 +34,35 @@ export function PayPanel({
         <form action={startAction} className="flex flex-col gap-3">
           <input type="hidden" name="token" value={token} />
           <FormMessage state={startState} />
-          <SubmitButton size="lg" pendingLabel="Preparing">
+          <SubmitButton size="lg" shape="pill" pendingLabel="Preparing">
             Pay {amountLabel}
           </SubmitButton>
         </form>
       ) : sandbox ? (
         <form action={doneAction} className="flex flex-col gap-3">
           <input type="hidden" name="token" value={token} />
-          <p className="rounded-(--card-radius) border border-border bg-surface p-3 text-sm text-text-muted">
+          <p className="rounded-2xl border border-border bg-surface p-3 text-sm text-text-muted">
             Sandbox payment. No money moves. This stands in for the payment gateway.
           </p>
           <FormMessage state={doneState} />
           <div className="flex flex-col gap-2 sm:flex-row">
-            <SubmitButton size="lg" name="outcome" value="success" pendingLabel="Paying">
+            <SubmitButton
+              size="lg"
+              shape="pill"
+              name="outcome"
+              value="success"
+              pendingLabel="Paying"
+            >
               Complete payment of {amountLabel}
             </SubmitButton>
-            <SubmitButton size="lg" variant="outline" name="outcome" value="failure" pendingLabel="Declining">
+            <SubmitButton
+              size="lg"
+              shape="pill"
+              variant="outline"
+              name="outcome"
+              value="failure"
+              pendingLabel="Declining"
+            >
               Decline
             </SubmitButton>
           </div>

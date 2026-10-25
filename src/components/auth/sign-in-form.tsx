@@ -30,7 +30,7 @@ export function SignInForm({ action, next }: { action: Action; next?: string }) 
         />
       </Field>
       <PasswordField id="password" error={fieldError(state, "password")} />
-      <SubmitButton size="lg" pendingLabel="Signing in">
+      <SubmitButton size="lg" shape="pill" pendingLabel="Signing in">
         Sign in
       </SubmitButton>
       <p className="text-center text-sm">

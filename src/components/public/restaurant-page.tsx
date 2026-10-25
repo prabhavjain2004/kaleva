@@ -31,7 +31,7 @@ export function RestaurantPage({
       style={{ fontFamily: "var(--font-restaurant-body)" }}
     >
       <header className="relative flex flex-col">
-        <div className="relative h-44 w-full bg-restaurant-accent sm:h-56 lg:h-72">
+        <div className="hero-accent relative h-44 w-full rounded-b-[28px] sm:h-56 lg:h-72">
           {brand.cover ? (
             <Image
               src={brand.cover.url}
@@ -44,7 +44,7 @@ export function RestaurantPage({
           ) : null}
         </div>
         <div className="flex gap-4 px-4 pb-4">
-          <div className="relative z-10 -mt-10 flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-(--card-radius) border-4 border-bg bg-surface">
+          <div className="relative z-10 -mt-10 flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-4 border-bg bg-surface shadow-float">
             {brand.logo ? (
               <Image
                 src={brand.logo.url}
@@ -97,7 +97,7 @@ export function RestaurantPage({
             {outlets.map((o) => (
               <li
                 key={o.id}
-                className="flex items-center justify-between gap-3 rounded-(--card-radius) border border-border bg-surface p-4"
+                className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-4 shadow-sm"
               >
                 <div className="flex min-w-0 flex-col gap-1">
                   <p className="text-lg font-medium">{o.name}</p>
@@ -117,7 +117,7 @@ export function RestaurantPage({
                 {o.handle ? (
                   <Link
                     href={`/${brand.handle}/${o.handle}`}
-                    className="inline-flex min-h-11 shrink-0 items-center rounded-(--button-radius) border border-border-strong px-4 text-base font-medium"
+                    className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-restaurant-accent px-5 text-base font-semibold text-restaurant-on-accent shadow-float transition-transform duration-(--duration-fast) active:scale-95"
                   >
                     View menu
                   </Link>
@@ -133,7 +133,7 @@ export function RestaurantPage({
       {outlet && page.showContact && (outlet.address || outlet.weekHours.length > 0) ? (
         <section
           aria-labelledby="visit-h"
-          className="flex flex-col gap-3 border-t border-border px-4 py-6"
+          className="mx-4 my-2 flex flex-col gap-3 rounded-2xl border border-border bg-surface p-5 shadow-sm"
         >
           <h2
             id="visit-h"
@@ -162,14 +162,14 @@ export function RestaurantPage({
       ) : null}
 
       {Object.entries(page.socialLinks).length > 0 ? (
-        <nav aria-label="Social links" className="flex flex-wrap gap-4 px-4 pb-6">
+        <nav aria-label="Social links" className="flex flex-wrap gap-2 px-4 py-4">
           {Object.entries(page.socialLinks).map(([name, url]) => (
             <a
               key={name}
               href={url}
               rel="noopener noreferrer"
               target="_blank"
-              className="min-h-11 py-2 text-base underline underline-offset-4"
+              className="inline-flex min-h-11 items-center rounded-full border border-border bg-surface px-4 text-base font-medium"
             >
               {name.charAt(0).toUpperCase() + name.slice(1)}
             </a>
@@ -183,13 +183,15 @@ export function RestaurantPage({
         </Link>
       </footer>
 
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface px-4 py-3 pb-safe shadow-float">
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 px-4 pt-6 pb-safe">
         <div className="mx-auto max-w-5xl">
           <Link
             href={`/scan?r=${encodeURIComponent(brand.handle)}${hereHandle ? `&o=${encodeURIComponent(hereHandle)}` : ""}`}
-            className="flex min-h-12 w-full items-center justify-center gap-2 sm:mx-auto sm:max-w-md rounded-(--button-radius) bg-restaurant-accent px-4 text-lg font-medium text-restaurant-on-accent"
+            className="pointer-events-auto flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-restaurant-accent px-5 text-lg font-semibold text-restaurant-on-accent shadow-overlay transition-transform duration-(--duration-fast) active:scale-[0.98] sm:mx-auto sm:max-w-md"
           >
-            <QrCode className="size-5" aria-hidden="true" />
+            <span className="flex size-10 items-center justify-center rounded-full bg-restaurant-on-accent text-restaurant-accent">
+              <QrCode className="size-5" aria-hidden="true" />
+            </span>
             Scan table QR to order
           </Link>
         </div>
