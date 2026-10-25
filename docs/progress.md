@@ -966,3 +966,9 @@ This replaces the older "all green" notes above. The audit (see `braindump.md`, 
 # Note from Prabhav (2026-10-25): cron jobs switched off
 
 Prabhav said to remove all cron jobs from `vercel.json`. The `crons` array is gone. The job routes in `src/app/api/jobs/` (media-cleanup, stale-sessions, outbox-sweeper, email, exports, webhooks, daily) and `src/lib/http/cron.ts` were deliberately kept, because Prabhav wants to use them later if needed. Until the schedules are restored nothing calls them automatically. See `braindump.md`, A95, for the schedules and the risks. This also makes the earlier note about needing a Pro Vercel plan for the per-minute cron moot for now.
+
+---
+
+# Note from Prabhav (2026-10-25): screens hidden
+
+Prabhav asked to hide, not remove: the Back office group (Stock, Purchases, Expenses, Guests), Settings "Plan & subscription", "Printers" and "Integrations", and the "Send to printer" button. They do not show in any dashboard or role and their addresses answer 404 (`src/lib/hidden-features.ts`, `src/proxy.ts`). All code, tables, services and tests were kept. The service-day E2E now checks that the addresses answer 404. See `braindump.md`, A97 to A100, for what was hidden, what still runs on the server, and how to bring each back. Phase 9's status above still means "built"; the screens are switched off.

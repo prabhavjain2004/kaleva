@@ -6,9 +6,7 @@ import { BottomNav, SidebarNav } from "@/components/staff/nav-links";
 import { OutletSwitcher } from "@/components/staff/outlet-switcher";
 import { UserMenu } from "@/components/staff/user-menu";
 import { navigationFor, reachableBranchIds, resolveStaffRequest } from "@/modules/access";
-import { getTenantSubscription } from "@/modules/subscriptions";
 import { listBranchesInScope, readOrganization } from "@/modules/tenancy";
-import { SubscriptionBanner } from "@/components/staff/subscription-banner";
 import { signOutNow } from "../../../(auth)/actions";
 
 /**
@@ -28,7 +26,6 @@ export default async function ShellLayout({ children }: { children: React.ReactN
   const activeOutlet = outlets.find((o) => o.id === wanted) ?? outlets[0];
   const showOutlets = org?.outletMode === "multi" && outlets.length > 1;
   const orgName = org?.name ?? "Your restaurant";
-  const sub = await getTenantSubscription(ctx).catch(() => null);
 
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[16rem_1fr]">
@@ -49,7 +46,6 @@ export default async function ShellLayout({ children }: { children: React.ReactN
       </aside>
 
       <div className="flex min-w-0 flex-col">
-        <SubscriptionBanner sub={sub} />
         <header className="print:hidden sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2 pt-safe md:hidden">
           <div className="flex min-w-0 flex-col">
             <span className="truncate text-base font-semibold">{orgName}</span>

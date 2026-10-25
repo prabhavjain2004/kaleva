@@ -123,52 +123,14 @@ test("a service day: order, confirm, cook, serve, pay, close, and the back offic
   await page.getByRole("button", { name: "Formally Close Business Day" }).click();
   await expect(page.getByText(/closed/i).first()).toBeVisible({ timeout: 30_000 });
 
-  /* ---------- Plan, and the back office ---------- */
-  await page.goto("/app/settings/subscription");
-  await expect(page.getByText(/Free Trial|Plan/).first()).toBeVisible();
-  await page.goto("/app/inventory");
-  await expect(page.getByRole("heading", { name: "Stock is not part of your plan" })).toBeVisible();
-
-  await page.goto("/app/expenses");
-  await page.getByLabel("New category").fill("Gas");
-  await page.getByRole("button", { name: "Add category" }).click();
-  await expect(page.getByText("Category added.")).toBeVisible();
-  await page.getByLabel("Amount (rupees)").fill("1200");
-  await page.getByRole("button", { name: "Save expense" }).click();
-  await expect(page.getByText("Expense saved.")).toBeVisible();
-  await expect(page.getByText("never counted as sales", { exact: false })).toBeVisible();
-  await noViolations(page, "expenses");
-
-  await page.goto("/app/guests");
-  await page.getByLabel("Name", { exact: true }).fill("Meera Shah");
-  await page.getByLabel("Mobile number").fill("9876543210");
-  await page.getByRole("button", { name: "Add guest" }).click();
-  await expect(page.getByText("Guest added.")).toBeVisible();
-  await expect(page.getByText("Meera Shah").first()).toBeVisible();
-  await expect(page.getByText("9876543210")).toHaveCount(0);
-  await noViolations(page, "guests");
-
-  await page.goto("/app/settings/printers");
-  await page.getByLabel("New printer").fill("Counter printer");
-  await page.getByRole("button", { name: "Add printer" }).click();
-  await expect(page.getByText("Printer saved.")).toBeVisible();
-  await page.getByRole("button", { name: "Print a test page" }).click();
-  await expect(page.getByText(/Test page queued/)).toBeVisible();
-  await page.getByRole("link", { name: "Open to print" }).first().click();
-  await expect(page.getByText("If you can read this, printing works.")).toBeVisible();
-  await noViolations(page, "print page");
-
-  await page.goto("/app/settings/integrations");
-  await page.getByLabel("Name").first().fill("Accounting export");
-  await page.getByRole("checkbox", { name: /Read payments/ }).check();
-  await page.getByRole("button", { name: "Create key" }).click();
-  await expect(page.getByText("Copy this now. You will not see it again.")).toBeVisible();
-  const secret = await page.locator("#secret-once").inputValue();
-  expect(secret).toMatch(/^kv_live_[A-Za-z0-9_-]{43}$/);
-  await page.getByLabel("Web address").fill("https://localhost/hook");
-  await page.getByRole("checkbox", { name: "A bill is paid" }).check();
-  await page.getByRole("button", { name: "Add address" }).click();
-  await expect(page.getByText("The address cannot point inside a private network.").or(page.getByText("That address points inside a private network."))).toBeVisible();
+  /* ---------- Switched-off screens stay hidden (braindump A97) ---------- */
+  for (const path of ["/app/settings/subscription", "/app/inventory", "/app/purchases", "/app/expenses", "/app/guests", "/app/settings/printers", "/app/settings/integrations"]) {
+    const res = await page.goto(path);
+    expect(res?.status(), path).toBe(404);
+  }
+  await page.goto("/app/settings");
+  const settingsNav = page.getByRole("navigation", { name: "Settings sections" });
+  for (const label of ["Plan & subscription", "Printers", "Integrations"]) await expect(settingsNav.getByText(label)).toHaveCount(0);
 
   await page.goto("/app/settings/languages");
   await page.getByLabel("Masala Dosa").first().fill("मसाला डोसा");

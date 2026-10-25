@@ -129,7 +129,8 @@ export function holdsAll(
 
 /**
  * Screens that exist. Navigation and the home screen only point at these, so nobody is sent to a page
- * that has not been built. Each phase adds its routes here when they ship.
+ * that has not been built. Each phase adds its routes here when they ship. The back office screens (stock,
+ * purchases, expenses, guests) are built but switched off, so they are left out on purpose (braindump A97).
  */
 export const SHIPPED_ROUTES: ReadonlySet<string> = new Set([
   "/app/dashboard",
@@ -143,10 +144,6 @@ export const SHIPPED_ROUTES: ReadonlySet<string> = new Set([
   "/app/menu",
   "/app/billing",
   "/app/reports",
-  "/app/inventory",
-  "/app/purchases",
-  "/app/expenses",
-  "/app/guests",
 ]);
 
 /** The first screen after sign-in comes from the permissions the person holds (Tech_1.4.6, UX_1.2.2). */
@@ -177,7 +174,7 @@ export type NavItem = {
   key: string;
   label: string;
   href: string;
-  group: "Today" | "Menu" | "Money" | "Back office" | "Setup" | "Team";
+  group: "Today" | "Menu" | "Money" | "Setup" | "Team";
 };
 
 const NAV: Array<NavItem & { anyOf: PermissionId[]; admin?: boolean }> = [
@@ -223,34 +220,6 @@ const NAV: Array<NavItem & { anyOf: PermissionId[]; admin?: boolean }> = [
     href: "/app/reports",
     group: "Money",
     anyOf: ["reports.view"],
-  },
-  {
-    key: "inventory",
-    label: "Stock",
-    href: "/app/inventory",
-    group: "Back office",
-    anyOf: ["inventory.view"],
-  },
-  {
-    key: "purchases",
-    label: "Purchases",
-    href: "/app/purchases",
-    group: "Back office",
-    anyOf: ["purchases.manage"],
-  },
-  {
-    key: "expenses",
-    label: "Expenses",
-    href: "/app/expenses",
-    group: "Back office",
-    anyOf: ["expenses.view"],
-  },
-  {
-    key: "guests",
-    label: "Guests",
-    href: "/app/guests",
-    group: "Back office",
-    anyOf: ["customers.view"],
   },
   {
     key: "setup",

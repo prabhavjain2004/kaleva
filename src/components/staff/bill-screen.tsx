@@ -45,7 +45,6 @@ import {
   voidBillLineAction,
 } from "@/app/(staff)/app/(shell)/billing/actions";
 import { applyCouponAction, linkBillAction } from "@/app/(staff)/app/(shell)/guests/actions";
-import { printReceiptAction } from "@/app/(staff)/app/(shell)/settings/printers/actions";
 
 export type BillScreenProps = {
   bill: BillDetailView;
@@ -247,20 +246,6 @@ export function BillScreen({
     }
   };
 
-  const handleSendToPrinter = async () => {
-    setIsSubmitting(true);
-    setNote(null);
-    try {
-      const fd = new FormData();
-      fd.set("billId", bill.id);
-      const res = await printReceiptAction({ status: "idle" }, fd);
-      if (res.status === "ok" && res.data?.jobId) window.open(`/app/print/${res.data.jobId}`, "_blank");
-      else if (res.status === "error") setNote({ tone: "error", text: res.message });
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   const handleAttachGuest = async () => {
     if (!guestId) return;
     setIsSubmitting(true);
@@ -395,10 +380,6 @@ export function BillScreen({
               <Button variant="outline" size="sm" onClick={() => setReceiptOpen(true)}>
                 <Printer className="mr-1.5 h-4 w-4" />
                 Print Receipt
-              </Button>
-              <Button variant="outline" size="sm" onClick={handleSendToPrinter} disabled={isSubmitting}>
-                <Printer className="mr-1.5 h-4 w-4" />
-                Send to printer
               </Button>
             </>
           ) : null}

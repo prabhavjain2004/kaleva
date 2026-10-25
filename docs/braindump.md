@@ -472,3 +472,14 @@ Decisions taken (all easy to reverse):
 - A guest with no phone number is stored with an empty encrypted phone and the hash `none`, the same markers used when personal data is erased. No schema change to `session_participants`.
 - Migration `0019_staff_orders` also grants `orders.create` to existing Cashier access levels.
 - Not built: token numbers, a Counter QR and the Ready/Collected board from [counter-service.md](./counter-service.md).
+
+## Hidden screens (2026-10-25)
+
+Prabhav asked to **hide, not delete**, these from every dashboard. Only the UI is hidden. Services, tables, migrations, server actions and tests are all still in the repository.
+
+| # | Decision | Why and how to reverse |
+|---|---|---|
+| A97 | Hidden: the whole **Back office** group (Stock, Purchases, Expenses, Guests), Settings **Plan & subscription**, **Printers** and **Integrations**, and the printing screens that go with printers (the "Send to printer" button on the bill, `/app/print/*`, the print bridge routes `/api/print/*`). The list is `HIDDEN_PATH_PREFIXES` in `src/lib/hidden-features.ts`. `src/proxy.ts` answers 404 for those addresses, so typing the address does not work either. The four Back office items are out of `NAV` and `SHIPPED_ROUTES` in `modules/access/evaluate.ts`, so no role sees them. The three Settings items are out of `settings/layout.tsx`. The plan warning banner is no longer shown in the staff shell. | To bring one back: delete its prefix from `HIDDEN_PATH_PREFIXES`, add its item back to `NAV` and `SHIPPED_ROUTES` or to the Settings list, and restore the banner or button if needed. Git history has the old lines. |
+| A98 | **Not hidden, still on:** limits and billing rules run on the server as before (plan limits, suspension, the daily subscription run). Only the screens are gone, so an owner cannot change plan from the app. Browser "Print receipt" and "Print QR codes" stay: they use the browser, not a printer setup. | Said plainly so nobody thinks the plan checks were removed. |
+| A99 | Emails about the plan used to link to `/app/settings/subscription`. They now link to `/app` with the label "Open Kaleva", because the old page answers 404. | Reverse together with A97. |
+| A100 | "Printer integration" was read as both **Printers** and **Integrations** (API keys and web addresses), since both sit next to each other in Settings. Both are hidden. | If only Printers was meant, remove `/app/settings/integrations` from the list and put its link back in `settings/layout.tsx`. |

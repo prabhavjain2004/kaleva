@@ -326,7 +326,7 @@ export function subscriptionNoticeMessage(input: {
   deadline?: string;
   dedupeKey?: string;
 }): Promise<EmailMessage> {
-  const manage = { label: "Open plan and billing", url: `${appUrl()}/app/settings/subscription` };
+  const manage = { label: "Open Kaleva", url: `${appUrl()}/app` };
   const copy: Record<
     SubscriptionNoticeKind,
     { subject: string; title: string; body: string[]; tag: string }
@@ -452,7 +452,7 @@ export function tenantLifecycleMessage(input: {
     title: c.title,
     paragraphs: c.body,
     button: c.button
-      ? { label: "Open plan and billing", url: `${appUrl()}/app/settings/subscription` }
+      ? { label: "Open Kaleva", url: `${appUrl()}/app` }
       : undefined,
     dedupeKey: input.dedupeKey,
   });
@@ -500,7 +500,7 @@ export function serviceInvoiceMessage(input: {
       { label: "Period", value: input.periodLabel },
       { label: "Total", value: formatInr(input.totalPaise) },
     ],
-    button: { label: "Open plan and billing", url: `${appUrl()}/app/settings/subscription` },
+    button: { label: "Open Kaleva", url: `${appUrl()}/app` },
     dedupeKey: input.dedupeKey,
   });
 }
