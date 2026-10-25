@@ -118,20 +118,6 @@ const serverSchema = z
         message: "Set both SMTP_USER and SMTP_PASS, or neither.",
       });
     }
-    const s3 = [
-      env.AWS_ENDPOINT_URL_S3,
-      env.AWS_ACCESS_KEY_ID,
-      env.AWS_SECRET_ACCESS_KEY,
-      env.S3_BUCKET,
-    ];
-    if (s3.some(Boolean) && !s3.every(Boolean)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["S3_BUCKET"],
-        message:
-          "Set AWS_ENDPOINT_URL_S3, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and S3_BUCKET together, or none of them.",
-      });
-    }
     if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(env.GOOGLE_CLIENT_SECRET)) {
       ctx.addIssue({
         code: "custom",
