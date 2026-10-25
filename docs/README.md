@@ -15,6 +15,7 @@ Start here. Everything about the product is in this folder.
 | [onboarding-ux.md](./onboarding-ux.md) | Detailed onboarding flow design | — |
 | [progress.md](./progress.md) | The work list for agents: phases, tasks, subtasks, linked to the IDs above | task numbers `P.T.S` |
 | [braindump.md](./braindump.md) | Ideas, assumptions, open questions and risks | — |
+| [counter-service.md](./counter-service.md) | Brief for walk-up (counter) outlets: one QR, small daily tokens, Ready and Collected | — |
 | [building-plan.md](./building-plan.md) | The old sprint plan. Superseded. History only. | — |
 
 ## The numbering that ties it together
