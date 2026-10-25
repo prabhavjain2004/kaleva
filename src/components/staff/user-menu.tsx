@@ -1,5 +1,6 @@
 "use client";
 
+import { useTransition } from "react";
 import Link from "next/link";
 import { ChevronsUpDown, LogOut, Repeat } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,7 @@ export function UserMenu({
   canSwitch: boolean;
   signOut: () => Promise<void>;
 }) {
+  const [pending, startTransition] = useTransition();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -54,13 +56,17 @@ export function UserMenu({
           <ThemeToggle />
         </div>
         <DropdownMenuSeparator />
-        <form action={signOut}>
-          <DropdownMenuItem asChild>
-            <button type="submit" className="w-full">
-              <LogOut className="size-4" aria-hidden="true" /> Sign out
-            </button>
-          </DropdownMenuItem>
-        </form>
+        {/* Run the action from onSelect, not a form inside the menu: on touch screens the menu closes
+            and unmounts on pointer-up, so a form submit never fires. */}
+        <DropdownMenuItem
+          disabled={pending}
+          onSelect={(event) => {
+            event.preventDefault();
+            startTransition(() => signOut());
+          }}
+        >
+          <LogOut className="size-4" aria-hidden="true" /> {pending ? "Signing out…" : "Sign out"}
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
