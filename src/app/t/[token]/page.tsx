@@ -53,10 +53,8 @@ export default async function TablePage({
       lang={locale}
     >
       <LocaleProvider locale={locale}>
-        <div className="mx-auto flex max-w-2xl justify-end px-4 pt-2">
-          <LanguageSwitcher locale={locale} action={setLocaleAction} />
-        </div>
         <TableApp
+          languageSwitcher={<LanguageSwitcher locale={locale} action={setLocaleAction} onAccent />}
           token={token}
           testMode={sp.test === "1"}
           table={menu.table}

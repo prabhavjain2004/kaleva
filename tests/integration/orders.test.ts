@@ -24,6 +24,7 @@ import {
   participantTokenFor,
   type TableContext,
 } from "@/modules/orders";
+import { bills } from "@/modules/billing/schema";
 import { preparationTickets } from "@/modules/orders/schema";
 import { saveHours, saveOrderingSettings } from "@/modules/outlets";
 import { createTable, getTableQr, resolveQrToken, rotateQr, updateTable } from "@/modules/tables";
@@ -438,7 +439,8 @@ describe("a table with several people (Tech_4.6)", () => {
       "validation_failed",
       /name and mobile number/,
     );
-    const next = await placeOrder(t, null, key(), {
+    const nextKey = key();
+    const next = await placeOrder(t, null, nextKey, {
       cart: { lines: [line()] },
       customer: customer("Next", "9222222222"),
     });
@@ -453,6 +455,42 @@ describe("a table with several people (Tech_4.6)", () => {
     // The closed session is still there for its guests to look at.
     const old = await getSessionTracking(t, token);
     expect(old.state).toBe("closed");
+    // Without a paid bill there is no receipt to offer.
+    expect(old.receiptPath).toBeNull();
+    // The new session is the guest's table now: it is live and holds only the new order.
+    const fresh = await getSessionTracking(t, participantTokenFor(nextKey, t.tableId));
+    expect(fresh.state).toBe("open");
+    expect(fresh.orders).toHaveLength(1);
+    expect(fresh.receiptPath).toBeNull();
+  });
+
+  it("offers the receipt of a paid bill on the settled table, and only there", async () => {
+    const t = await newTable(A);
+    const k = key();
+    await placeOrder(t, null, k, { cart: { lines: [line()] }, customer: customer() });
+    const token = participantTokenFor(k, t.tableId);
+    const sessionId = await inOrg<string>(A, async (tx) => {
+      const [session] = await tx
+        .update(tableSessions)
+        .set({ status: "closed", closeReason: "paid", closedAt: new Date() })
+        .where(eq(tableSessions.tableId, t.tableId))
+        .returning({ id: tableSessions.id });
+      return session!.id;
+    });
+    await inOrg(A, (tx) =>
+      tx.insert(bills).values({
+        organizationId: t.organizationId,
+        branchId: t.branchId,
+        tableSessionId: sessionId,
+        status: "paid",
+      }),
+    );
+    const settled = await getSessionTracking(t, token);
+    expect(settled.state).toBe("closed");
+    expect(settled.receiptPath).toMatch(/^\/r\/.+/);
+    // Another table cannot read this receipt link through the same token.
+    const other = await newTable(A);
+    expect((await getSessionTracking(other, token)).receiptPath).toBeNull();
   });
 
   it("refuses a disabled table", async () => {

@@ -10,7 +10,7 @@ import { AddTablesDialog, TableTile } from "@/components/staff/tables-ui";
 import { TableBoardView } from "@/components/staff/table-board-ui";
 import { can, requireTenantContext } from "@/modules/access";
 import { getTableBoard } from "@/modules/orders";
-import { listAreas, listTables } from "@/modules/tables";
+import { compareTableLabels, listAreas, listTables } from "@/modules/tables";
 import { resolveActiveOutlet } from "../../active-outlet";
 import {
   addTablesAction,
@@ -53,7 +53,16 @@ export default async function TablesPage() {
       name: areas.length > 0 ? "No area" : "",
       tables: tables.filter((t) => !t.areaId || !areas.some((a) => a.id === t.areaId)),
     },
-  ].filter((g) => g.tables.length > 0 || g.id !== "none");
+  ]
+    .filter((g) => g.tables.length > 0 || g.id !== "none")
+    // Read top to bottom as Table 1, 2, 3...: the group holding the lowest-numbered table goes first. Empty areas go last.
+    .sort((a, b) => {
+      const first = (g: { tables: typeof tables }) => g.tables[0]?.label;
+      const fa = first(a);
+      const fb = first(b);
+      if (fa === undefined || fb === undefined) return fa === fb ? 0 : fa === undefined ? 1 : -1;
+      return compareTableLabels(fa, fb);
+    });
 
   return (
     <div className="flex flex-col gap-6">

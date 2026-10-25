@@ -276,6 +276,17 @@
     drop-shadow(0 1px 1px rgb(18 22 28 / 0.08));
 }
 
+/* ---------- Guest header (UX_4.4.1) ----------
+ * The restaurant's accent as a soft surface: two translucent discs of the on-accent colour, so the text on it keeps its computed contrast. */
+.hero-accent {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--color-restaurant-accent);
+  background-image:
+    radial-gradient(circle at 92% -10%, color-mix(in srgb, var(--color-restaurant-on-accent) 18%, transparent) 0 9rem, transparent 9.1rem),
+    radial-gradient(circle at -6% 115%, color-mix(in srgb, var(--color-restaurant-on-accent) 12%, transparent) 0 8rem, transparent 8.1rem);
+}
+
 /* ---------- Motion ---------- */
 @keyframes kaleva-fade-in {
   from {
@@ -317,6 +328,28 @@
 }
 @utility animate-sheet-up {
   animation: kaleva-sheet-up var(--duration-sheet) var(--ease-out-soft) both;
+}
+@keyframes kaleva-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes kaleva-bump {
+  40% {
+    transform: scale(1.12);
+  }
+}
+
+@utility animate-rise {
+  animation: kaleva-rise var(--duration-sheet) var(--ease-out-soft) both;
+}
+@utility animate-bump {
+  animation: kaleva-bump var(--duration-base) var(--ease-out-soft) both;
 }
 @utility animate-skeleton {
   animation: kaleva-pulse 1.6s ease-in-out infinite;
