@@ -13,7 +13,7 @@ export function UnsubscribeForm({ action, token }: { action: Action; token: stri
       <input type="hidden" name="token" value={token} />
       <FormMessage state={state} />
       {state.status === "ok" ? null : (
-        <SubmitButton size="lg" pendingLabel="Saving">
+        <SubmitButton size="lg" shape="pill" pendingLabel="Saving">
           Stop these emails
         </SubmitButton>
       )}
