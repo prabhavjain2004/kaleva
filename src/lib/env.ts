@@ -45,7 +45,13 @@ const serverSchema = z
     EMAIL_FROM: optionalString,
     /** SMTP (for example Gmail with an app password). Used when SMTP_USER and SMTP_PASS are both set. */
     SMTP_HOST: optionalString,
-    SMTP_PORT: z.coerce.number().int().min(1).max(65535).optional().or(z.literal("").transform(() => undefined)),
+    SMTP_PORT: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(65535)
+      .optional()
+      .or(z.literal("").transform(() => undefined)),
     SMTP_USER: optionalString,
     SMTP_PASS: optionalString,
     /** Folder the local email stand-in writes to. Defaults to .dev-emails. */
@@ -56,6 +62,17 @@ const serverSchema = z
     INNGEST_EVENT_KEY: optionalString,
     INNGEST_SIGNING_KEY: optionalString,
     BLOB_READ_WRITE_TOKEN: optionalString,
+    /**
+     * S3-compatible file storage, for example a public Neon bucket. The endpoint, key pair and bucket together turn it on.
+     * The AWS_* names are the standard ones the storage provider hands out. S3_PUBLIC_URL_BASE is optional and replaces
+     * `{endpoint}/{bucket}` at the start of picture addresses (for example a CDN in front of the bucket).
+     */
+    AWS_ENDPOINT_URL_S3: optionalString,
+    AWS_ACCESS_KEY_ID: optionalString,
+    AWS_SECRET_ACCESS_KEY: optionalString,
+    AWS_REGION: optionalString,
+    S3_BUCKET: optionalString,
+    S3_PUBLIC_URL_BASE: optionalString,
     /** Reads menu pictures and PDFs (Tech_3.5.4). Absent means the screen says it is not switched on. */
     OPENROUTER_API_KEY: optionalString,
     /** Comma-separated model names, tried in order. Absent uses the built-in list of free vision models. */
@@ -99,6 +116,20 @@ const serverSchema = z
         code: "custom",
         path: [env.SMTP_USER ? "SMTP_PASS" : "SMTP_USER"],
         message: "Set both SMTP_USER and SMTP_PASS, or neither.",
+      });
+    }
+    const s3 = [
+      env.AWS_ENDPOINT_URL_S3,
+      env.AWS_ACCESS_KEY_ID,
+      env.AWS_SECRET_ACCESS_KEY,
+      env.S3_BUCKET,
+    ];
+    if (s3.some(Boolean) && !s3.every(Boolean)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["S3_BUCKET"],
+        message:
+          "Set AWS_ENDPOINT_URL_S3, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and S3_BUCKET together, or none of them.",
       });
     }
     if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(env.GOOGLE_CLIENT_SECRET)) {
