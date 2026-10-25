@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Fragment } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import {
   BarChart3,
   Boxes,
@@ -84,6 +84,58 @@ export function SidebarNav({ items }: { items: NavEntry[] }) {
   );
 }
 
+/** The More pop-up closes on a tap outside it, on Escape, and when a link is chosen. */
+function MoreMenu({ items, active }: { items: NavEntry[]; active: boolean }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    const close = () => {
+      if (ref.current) ref.current.open = false;
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (ref.current && !ref.current.contains(event.target as Node)) close();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
+  return (
+    <details ref={ref} className="group relative">
+      <summary
+        className={cn(
+          "flex min-h-14 cursor-pointer list-none flex-col items-center justify-center gap-0.5 text-xs",
+          active ? "font-medium text-primary" : "text-text-muted",
+        )}
+      >
+        <Settings className="size-5" aria-hidden="true" />
+        More
+      </summary>
+      <ul className="absolute right-2 bottom-full mb-2 w-52 rounded-(--card-radius) border border-border bg-surface p-1 shadow-float">
+        {items.map((item) => (
+          <li key={item.key}>
+            <Link
+              href={item.href}
+              onClick={() => {
+                if (ref.current) ref.current.open = false;
+              }}
+              className="flex min-h-11 items-center rounded-(--radius-control) px-3 hover:bg-surface-sunken"
+            >
+              {item.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 /** Phone: bottom navigation with at most five items and a More item for the rest (UX_1.2.1). */
 export function BottomNav({ items }: { items: NavEntry[] }) {
   const pathname = usePathname();
@@ -117,29 +169,7 @@ export function BottomNav({ items }: { items: NavEntry[] }) {
         })}
         {rest.length > 0 ? (
           <li className="flex-1">
-            <details className="group relative">
-              <summary
-                className={cn(
-                  "flex min-h-14 cursor-pointer list-none flex-col items-center justify-center gap-0.5 text-xs",
-                  moreActive ? "font-medium text-primary" : "text-text-muted",
-                )}
-              >
-                <Settings className="size-5" aria-hidden="true" />
-                More
-              </summary>
-              <ul className="absolute right-2 bottom-full mb-2 w-52 rounded-(--card-radius) border border-border bg-surface p-1 shadow-float">
-                {rest.map((item) => (
-                  <li key={item.key}>
-                    <Link
-                      href={item.href}
-                      className="flex min-h-11 items-center rounded-(--radius-control) px-3 hover:bg-surface-sunken"
-                    >
-                      {item.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </details>
+            <MoreMenu items={rest} active={moreActive} />
           </li>
         ) : null}
       </ul>
