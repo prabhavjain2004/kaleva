@@ -102,6 +102,12 @@ export function getFileStore(): FileStore {
   if (globalForStore.__kalevaStoreOverride) return globalForStore.__kalevaStoreOverride;
   if (!globalForStore.__kalevaStore) {
     const env = serverEnv();
+    // Vercel's disk is read-only, so the local-disk stand-in can never work there. Say so instead of failing on a write.
+    if (process.env.VERCEL && !env.BLOB_READ_WRITE_TOKEN) {
+      throw new Error(
+        "File storage is not set up: BLOB_READ_WRITE_TOKEN is missing on this deployment",
+      );
+    }
     globalForStore.__kalevaStore = env.BLOB_READ_WRITE_TOKEN
       ? new BlobStore(env.BLOB_READ_WRITE_TOKEN)
       : new LocalDiskStore(env.MEDIA_DIR ?? join(process.cwd(), ".data", "media"));
