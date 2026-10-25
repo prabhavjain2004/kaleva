@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Printer, CheckCircle2, Receipt } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PublicHero } from "@/components/shared/public-hero";
 import type { ReceiptViewData } from "@/modules/billing";
 
 function formatRupees(paise: number): string {
@@ -25,26 +26,29 @@ export function CustomerReceiptView({
   const isPaid = receipt.duePaise === 0;
 
   return (
-    <div className="min-h-screen bg-bg-secondary py-8 px-4 flex flex-col items-center justify-start print:bg-white print:p-0">
-      {/* Action Header - hidden when printing */}
-      <div className="w-full max-w-md mb-4 flex items-center justify-between print:hidden">
-        <div className="flex items-center gap-2">
-          <Receipt className="size-5 text-primary" />
-          <span className="font-medium text-sm text-text-muted">Digital Receipt</span>
+    <div className="min-h-dvh bg-bg px-4 pb-8 flex flex-col items-center justify-start print:bg-white print:p-0">
+      {/* Accent header - hidden when printing */}
+      <PublicHero overlap className="-mx-4 w-[calc(100%+2rem)] print:hidden">
+        <div className="mx-auto flex w-full max-w-md items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Receipt className="size-5" aria-hidden="true" />
+            <span className="font-medium text-sm">Digital Receipt</span>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            shape="pill"
+            onClick={() => window.print()}
+            className="gap-2"
+          >
+            <Printer className="size-4" />
+            Print / Save PDF
+          </Button>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => window.print()}
-          className="gap-2"
-        >
-          <Printer className="size-4" />
-          Print / Save PDF
-        </Button>
-      </div>
+      </PublicHero>
 
       {/* 80mm styled receipt card */}
-      <div className="w-full max-w-md bg-surface border border-border shadow-sm rounded-xl p-6 print:border-none print:shadow-none print:p-2 print:max-w-[80mm] print:mx-auto font-mono text-sm text-text">
+      <div className="relative z-10 -mt-8 w-full max-w-md bg-surface border border-border shadow-float rounded-2xl p-6 print:mt-0 print:border-none print:shadow-none print:p-2 print:max-w-[80mm] print:mx-auto font-mono text-sm text-text">
         {/* Restaurant Header */}
         <div className="text-center pb-4 border-b border-dashed border-border-strong space-y-1">
           <h1 className="text-xl font-bold tracking-tight uppercase font-sans text-text">
@@ -70,7 +74,9 @@ export function CustomerReceiptView({
         <div className="py-3 border-b border-dashed border-border-strong text-xs space-y-1">
           <div className="flex justify-between">
             <span className="text-text-muted">Invoice No:</span>
-            <span className="font-semibold">{receipt.invoiceNumber ?? `Bill #${receipt.billNumber}`}</span>
+            <span className="font-semibold">
+              {receipt.invoiceNumber ?? `Bill #${receipt.billNumber}`}
+            </span>
           </div>
           <div className="flex justify-between">
             <span className="text-text-muted">Date:</span>

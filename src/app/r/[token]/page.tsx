@@ -4,6 +4,7 @@ import { Receipt } from "lucide-react";
 import { clientIp } from "@/lib/http/request";
 import { enforceRateLimit, RULES } from "@/lib/ratelimit";
 import { readReceiptToken, getReceiptViewData } from "@/modules/billing";
+import { StatusPage } from "@/components/shared/public-hero";
 import { CustomerReceiptView } from "@/components/public/customer-receipt";
 import { FeedbackForm } from "@/components/public/feedback-form";
 import { submitFeedbackAction } from "./actions";
@@ -19,16 +20,11 @@ export const dynamic = "force-dynamic";
 
 function InvalidReceipt() {
   return (
-    <main
-      id="content"
-      className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 px-4 text-center"
-    >
-      <Receipt className="size-10 text-text-muted" aria-hidden="true" />
-      <h1 className="text-2xl font-semibold">This receipt is unavailable.</h1>
-      <p className="text-text-muted">
+    <StatusPage icon={Receipt} title="This receipt is unavailable.">
+      <p>
         The link may have expired or is invalid. Please request a copy from the restaurant staff.
       </p>
-    </main>
+    </StatusPage>
   );
 }
 
@@ -56,5 +52,10 @@ export default async function CustomerReceiptPage({
   } catch {
     return <InvalidReceipt />;
   }
-  return <CustomerReceiptView receipt={receipt} feedback={<FeedbackForm token={token} action={submitFeedbackAction} />} />;
+  return (
+    <CustomerReceiptView
+      receipt={receipt}
+      feedback={<FeedbackForm token={token} action={submitFeedbackAction} />}
+    />
+  );
 }

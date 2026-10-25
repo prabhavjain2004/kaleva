@@ -22,7 +22,7 @@ export function GoogleButton({ action, next }: { action: Action; next?: string }
     <form action={formAction} className="flex flex-col gap-3" noValidate>
       {next ? <input type="hidden" name="next" value={next} /> : null}
       <FormMessage state={state} />
-      <SubmitButton variant="outline" size="lg" pendingLabel="Opening Google">
+      <SubmitButton variant="outline" size="lg" shape="pill" pendingLabel="Opening Google">
         <GoogleMark />
         Continue with Google
       </SubmitButton>

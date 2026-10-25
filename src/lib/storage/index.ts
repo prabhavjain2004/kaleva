@@ -147,6 +147,18 @@ export function getFileStore(): FileStore {
   if (!globalForStore.__kalevaStore) {
     const env = serverEnv();
     const base = s3PublicBase(env);
+    // A half-filled bucket setting must not break a build (the AWS_* names can also come from elsewhere), so it is
+    // caught here, when a file is first stored, with the names that are missing.
+    const s3Names = [
+      "AWS_ENDPOINT_URL_S3",
+      "AWS_ACCESS_KEY_ID",
+      "AWS_SECRET_ACCESS_KEY",
+      "S3_BUCKET",
+    ] as const;
+    const s3Missing = s3Names.filter((n) => !env[n]);
+    if (s3Missing.length > 0 && s3Missing.length < s3Names.length && env.S3_BUCKET) {
+      throw new Error(`S3 file storage is half set up. Missing: ${s3Missing.join(", ")}`);
+    }
     if (
       env.AWS_ENDPOINT_URL_S3 &&
       env.AWS_ACCESS_KEY_ID &&

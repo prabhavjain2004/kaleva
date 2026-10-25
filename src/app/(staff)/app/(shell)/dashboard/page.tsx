@@ -6,6 +6,7 @@ import { AlertCircle, Bell, CookingPot, Hourglass, Plus, Utensils } from "lucide
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/shared/page";
+import { LiveRefresh } from "@/components/staff/live-refresh";
 import { OpenNowCard } from "@/components/staff/open-now-card";
 import { ServiceAlertsStrip } from "@/components/staff/service-alerts-strip";
 import { SetupChecklist } from "@/components/staff/setup-checklist";
@@ -65,6 +66,8 @@ export default async function DashboardPage() {
 
   return (
     <div className="flex flex-col gap-6">
+      {/* New waiter calls, bill requests and orders show up without a reload. */}
+      {hasOperations ? <LiveRefresh /> : null}
       <PageHeader
         title={org?.name ?? "Overview"}
         description={active ? `Today at ${active.name}.` : "Today at a glance."}

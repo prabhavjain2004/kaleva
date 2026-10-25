@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Camera, CameraOff, Loader2, QrCode, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PublicHero } from "@/components/shared/public-hero";
 import { cn } from "@/lib/cn";
 
 type State =
@@ -141,23 +142,34 @@ export function Scanner({ closeHref }: { closeHref: string }) {
           : null;
 
   return (
-    <main id="content" className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-4 px-4 py-4">
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Scan your table</h1>
-        <Button asChild variant="ghost" size="icon" aria-label="Close the scanner">
-          <Link href={closeHref}>
-            <X aria-hidden="true" />
-          </Link>
-        </Button>
-      </header>
+    <main id="content" className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-4 bg-bg">
+      <PublicHero>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-3xl leading-[1.1] font-semibold">Scan your table</h1>
+          <Button
+            asChild
+            variant="ghost"
+            size="icon"
+            shape="pill"
+            aria-label="Close the scanner"
+            className="text-restaurant-on-accent hover:bg-[color-mix(in_srgb,var(--color-restaurant-on-accent)_16%,transparent)]"
+          >
+            <Link href={closeHref}>
+              <X aria-hidden="true" />
+            </Link>
+          </Button>
+        </div>
+      </PublicHero>
 
       {state === "intro" ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
-          <QrCode className="size-12 text-text-muted" aria-hidden="true" />
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4 text-center">
+          <span className="flex size-16 items-center justify-center rounded-full bg-primary-soft text-primary">
+            <QrCode className="size-7" aria-hidden="true" />
+          </span>
           <p className="max-w-prose text-lg">
             Kaleva needs your camera to scan the table code. Nothing is recorded.
           </p>
-          <Button size="lg" onClick={() => void start()}>
+          <Button size="lg" shape="pill" onClick={() => void start()}>
             <Camera aria-hidden="true" />
             Open the camera
           </Button>
@@ -167,18 +179,25 @@ export function Scanner({ closeHref }: { closeHref: string }) {
       {problem ? (
         <div
           role="alert"
-          className="flex flex-1 flex-col items-center justify-center gap-4 text-center"
+          className="flex flex-1 flex-col items-center justify-center gap-4 px-4 text-center"
         >
-          <CameraOff className="size-12 text-text-muted" aria-hidden="true" />
+          <span className="flex size-16 items-center justify-center rounded-full bg-primary-soft text-primary">
+            <CameraOff className="size-7" aria-hidden="true" />
+          </span>
           <p className="max-w-prose text-lg">{problem}</p>
-          <Button asChild variant="outline">
+          <Button asChild variant="outline" shape="pill">
             <Link href={closeHref}>Back to the menu</Link>
           </Button>
         </div>
       ) : null}
 
-      <div className={cn("flex flex-col gap-3", state === "intro" || problem ? "hidden" : "flex")}>
-        <div className="relative mx-auto aspect-square w-full max-w-sm overflow-hidden rounded-(--card-radius) border border-border-strong bg-surface-sunken">
+      <div
+        className={cn(
+          "flex flex-col gap-3 px-4 pb-6",
+          state === "intro" || problem ? "hidden" : "flex",
+        )}
+      >
+        <div className="relative mx-auto aspect-square w-full max-w-sm overflow-hidden rounded-3xl border border-border-strong bg-surface-sunken shadow-float">
           <video
             ref={video}
             playsInline
@@ -188,7 +207,7 @@ export function Scanner({ closeHref }: { closeHref: string }) {
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-8 rounded-(--card-radius) border-4 border-restaurant-accent"
+            className="pointer-events-none absolute inset-8 rounded-2xl border-4 border-restaurant-accent"
           />
         </div>
         <p role="status" className="min-h-6 text-center text-lg">
