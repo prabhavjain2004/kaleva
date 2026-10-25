@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { useId, useMemo, useState } from "react";
-import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { DietaryMark } from "@/components/shared/dietary-mark";
@@ -13,6 +12,7 @@ import { cn } from "@/lib/cn";
 import { describeSelection } from "@/modules/menu/client";
 import type { PublicMenu } from "@/modules/publicsite/client";
 import { MAX_LINE_QUANTITY, MAX_NOTE, type CartEntry } from "./cart-state";
+import { MenuImage } from "./menu-image";
 
 type Item = PublicMenu["items"][number];
 
@@ -117,12 +117,10 @@ function ItemSheetBody({
     <div className="flex flex-col gap-5">
       {m ? (
         <div className="relative -mx-5 -mt-5 aspect-[4/3] overflow-hidden bg-surface-sunken sm:mx-0 sm:mt-0 sm:rounded-(--card-radius)">
-          <Image
+          <MenuImage
             src={m.url}
             alt={item.name}
-            fill
             sizes="(min-width: 640px) 36rem, 100vw"
-            className="object-cover"
             priority
           />
         </div>

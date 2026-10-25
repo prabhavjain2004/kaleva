@@ -5,7 +5,7 @@ import * as React from "react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, Check, Receipt, ShoppingBag } from "lucide-react";
+import { Armchair, Bell, Check, Receipt, ShoppingBag } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -66,7 +66,10 @@ export function TableApp({
   menu,
   ordering,
   signIn,
+  languageSwitcher,
 }: {
+  /** The language buttons, drawn on the header. */
+  languageSwitcher?: React.ReactNode;
   token: string;
   testMode: boolean;
   table: { id: string; label: string };
@@ -383,21 +386,43 @@ export function TableApp({
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col bg-bg">
       <ConnectionBanner state={connection} onRetry={() => void refreshTracking()} />
-      <header className="flex flex-col gap-1 bg-restaurant-accent px-4 py-5 text-restaurant-on-accent">
-        <p className="text-sm opacity-90">{outlet.name}</p>
-        <h1
-          className="text-3xl font-semibold"
-          style={{ fontFamily: "var(--font-restaurant-heading)" }}
-        >
-          {brand.name}
-        </h1>
-        <p className="flex flex-wrap items-center gap-x-3 text-base">
-          <span className="font-medium">{table.label}</span>
-          <span role="status">{status}</span>
-        </p>
-        {testMode ? (
-          <p className="text-sm font-medium">Test order. It will not count in your reports.</p>
-        ) : null}
+      <header className="hero-accent rounded-b-[28px] px-5 pt-4 pb-12 text-restaurant-on-accent">
+        <div className="relative flex flex-col gap-5">
+          <div className="flex items-center justify-between gap-3">
+            <p className="min-w-0 truncate text-sm font-medium tracking-wide uppercase opacity-90">
+              {outlet.name}
+            </p>
+            {languageSwitcher}
+          </div>
+          <h1
+            className="text-4xl leading-[1.1] font-semibold break-words"
+            style={{ fontFamily: "var(--font-restaurant-heading)" }}
+          >
+            {brand.name}
+          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-restaurant-on-accent px-3.5 text-base font-semibold text-restaurant-accent">
+              <Armchair className="size-4" aria-hidden="true" />
+              {table.label}
+            </span>
+            <span
+              role="status"
+              className="inline-flex min-h-9 items-center gap-2 rounded-full bg-[color-mix(in_srgb,var(--color-restaurant-on-accent)_16%,transparent)] px-3.5 text-base"
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "size-2 rounded-full bg-restaurant-on-accent",
+                  canOrder ? "" : "opacity-50",
+                )}
+              />
+              {status}
+            </span>
+          </div>
+          {testMode ? (
+            <p className="text-sm font-medium">Test order. It will not count in your reports.</p>
+          ) : null}
+        </div>
       </header>
 
       {closedTable ? (
@@ -415,7 +440,7 @@ export function TableApp({
           <div
             role="tablist"
             aria-label={t("menu.tab.label")}
-            className="grid grid-cols-2 border-b border-border bg-surface"
+            className="relative z-10 mx-4 -mt-6 grid grid-cols-2 gap-1 rounded-full border border-border bg-surface p-1 shadow-float"
           >
             {(
               [
@@ -433,10 +458,10 @@ export function TableApp({
                 aria-selected={view === value || (view === "sent" && value === "orders")}
                 onClick={() => setView(value)}
                 className={cn(
-                  "min-h-12 border-b-2 px-3 text-base font-medium",
+                  "min-h-11 rounded-full px-3 text-base font-medium transition-colors duration-(--duration-fast)",
                   view === value || (view === "sent" && value === "orders")
-                    ? "border-restaurant-accent text-text"
-                    : "border-transparent text-text-muted",
+                    ? "bg-restaurant-accent text-restaurant-on-accent"
+                    : "text-text-muted",
                 )}
               >
                 {label}
@@ -499,16 +524,28 @@ export function TableApp({
       )}
 
       {view === "menu" && canOrder && count > 0 ? (
-        <div className="sticky bottom-0 z-20 border-t border-border bg-surface px-4 py-3 pb-safe shadow-float">
+        <div className="pointer-events-none sticky bottom-0 z-20 px-4 pt-6 pb-safe">
           <button
             type="button"
             onClick={() => setCartOpen(true)}
-            className="flex min-h-12 w-full items-center justify-between gap-3 rounded-(--button-radius) bg-restaurant-accent px-4 text-lg font-medium text-restaurant-on-accent"
+            className="animate-pop pointer-events-auto flex min-h-14 w-full items-center justify-between gap-3 rounded-full bg-restaurant-accent py-2 pr-5 pl-2 text-lg font-semibold text-restaurant-on-accent shadow-overlay transition-transform duration-(--duration-fast) active:scale-[0.98]"
           >
-            <span className="flex items-center gap-2">
-              <ShoppingBag className="size-5" aria-hidden="true" />
-              {count} {count === 1 ? "item" : "items"} ·{" "}
-              {formatInr(estimate.totals.subtotalPaise, { trimZeroDecimals: true })}
+            <span className="flex items-center gap-3">
+              <span
+                key={count}
+                className="animate-bump relative flex size-10 items-center justify-center rounded-full bg-restaurant-on-accent text-restaurant-accent"
+              >
+                <ShoppingBag className="size-5" aria-hidden="true" />
+                <span className="absolute -top-1 -right-1 flex min-w-5 items-center justify-center rounded-full bg-restaurant-accent px-1 text-xs font-bold text-restaurant-on-accent ring-2 ring-restaurant-on-accent">
+                  {count}
+                </span>
+              </span>
+              <span className="flex flex-col items-start leading-tight">
+                <span>{formatInr(estimate.totals.subtotalPaise, { trimZeroDecimals: true })}</span>
+                <span className="text-sm font-normal opacity-90">
+                  {count} {count === 1 ? "item" : "items"}
+                </span>
+              </span>
             </span>
             <span>{t("action.viewOrder")}</span>
           </button>

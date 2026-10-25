@@ -9,8 +9,19 @@ import { cn } from "@/lib/cn";
 
 type Action = (previous: ActionState, formData: FormData) => Promise<ActionState>;
 
-/** Two buttons in the header of the guest screens. The choice is remembered (UX_9.7.1). */
-export function LanguageSwitcher({ locale, action }: { locale: Locale; action: Action }) {
+/**
+ * Two buttons in the header of the guest screens. The choice is remembered (UX_9.7.1). `onAccent` is for a placement on the
+ * restaurant's accent colour, where the text colour is the computed on-accent one.
+ */
+export function LanguageSwitcher({
+  locale,
+  action,
+  onAccent = false,
+}: {
+  locale: Locale;
+  action: Action;
+  onAccent?: boolean;
+}) {
   const router = useRouter();
   const t = useT();
   const [state, formAction] = useActionState(action, IDLE);
@@ -18,7 +29,16 @@ export function LanguageSwitcher({ locale, action }: { locale: Locale; action: A
     if (state.status === "ok") router.refresh();
   }, [state, router]);
   return (
-    <form action={formAction} className="flex items-center gap-1" aria-label={t("language.label")}>
+    <form
+      action={formAction}
+      className={cn(
+        "flex items-center gap-0.5 rounded-full p-0.5",
+        onAccent
+          ? "bg-[color-mix(in_srgb,var(--color-restaurant-on-accent)_16%,transparent)]"
+          : "border border-border bg-surface",
+      )}
+      aria-label={t("language.label")}
+    >
       {LOCALES.map((l) => (
         <button
           key={l}
@@ -28,8 +48,14 @@ export function LanguageSwitcher({ locale, action }: { locale: Locale; action: A
           lang={l}
           aria-pressed={l === locale}
           className={cn(
-            "min-h-9 rounded-(--button-radius) px-3 text-sm",
-            l === locale ? "bg-restaurant-accent font-medium text-restaurant-on-accent" : "text-text-muted underline-offset-4 hover:underline",
+            "min-h-9 rounded-full px-3.5 text-sm transition-colors duration-(--duration-fast)",
+            l === locale
+              ? onAccent
+                ? "bg-restaurant-on-accent font-medium text-restaurant-accent"
+                : "bg-restaurant-accent font-medium text-restaurant-on-accent"
+              : onAccent
+                ? "text-restaurant-on-accent"
+                : "text-text-muted",
           )}
         >
           {LOCALE_LABELS[l]}
