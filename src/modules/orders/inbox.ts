@@ -17,6 +17,7 @@ import {
   sessionParticipants,
   type OrderStatus,
 } from "./schema";
+import { confirmWaitingOrders } from "./confirm-waiting";
 import { createTicketsForOrder } from "./tickets";
 import { transitionOrder } from "./transition";
 
@@ -208,55 +209,12 @@ export const confirmAllOrders = defineService(
         throw AppError.forbidden("You do not have permission to confirm orders.");
       }
 
-      const pending = await tx
-        .select({ id: orders.id })
-        .from(orders)
-        .where(
-          and(
-            eq(orders.branchId, branchId),
-            eq(orders.status, "pending_confirmation"),
-          ),
-        )
-        .for("update");
+      const confirmedCount = await confirmWaitingOrders(tx, branchId, {
+        actorType: "staff",
+        actorId: ctx.userId,
+      });
 
-      for (const row of pending) {
-        await transitionOrder(tx, row.id, "confirmed", {
-          actorType: "staff",
-          actorId: ctx.userId,
-        });
-
-        const lines = await tx
-          .select()
-          .from(orderLines)
-          .where(eq(orderLines.orderId, row.id));
-
-        const [ord] = await tx.select().from(orders).where(eq(orders.id, row.id)).limit(1);
-        if (ord) {
-          await createTicketsForOrder(
-            tx,
-            {
-              id: ord.id,
-              organizationId: ord.organizationId,
-              branchId: ord.branchId,
-              orderNumber: ord.orderNumber,
-              tableId: ord.tableId,
-              isTest: ord.isTest,
-            },
-            lines.map((l) => ({
-              id: l.id,
-              stationKey: l.stationKey,
-              itemName: l.itemName,
-              variantName: l.variantName,
-              dietaryMark: l.dietaryMark,
-              quantity: l.quantity,
-              modifiers: l.modifiers,
-              note: l.note,
-            })),
-          );
-        }
-      }
-
-      return { confirmedCount: pending.length };
+      return { confirmedCount };
     });
   },
 );

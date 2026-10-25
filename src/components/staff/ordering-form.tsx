@@ -121,8 +121,8 @@ export function OrderingForm({
             <DialogTitle>Turn off order confirmation?</DialogTitle>
             <DialogDescription>
               {waitingOrders === 1 ? "1 order is" : `${waitingOrders} orders are`} still waiting for
-              confirmation. They will stay waiting until your team handles them. New orders will go
-              straight to the kitchen.
+              confirmation. When you save, they will be confirmed and sent to the kitchen. New orders
+              will go straight to the kitchen.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

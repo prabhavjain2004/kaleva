@@ -1,4 +1,5 @@
 import "./waiting-counter";
+import "./confirm-waiting";
 
 export {
   PARTICIPANT_COOKIE,

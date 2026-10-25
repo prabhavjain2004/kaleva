@@ -8,6 +8,7 @@ export {
   listOutlets,
   orderingSettingsSchema,
   outletDetailsSchema,
+  registerWaitingOrdersConfirmer,
   registerWaitingOrdersCounter,
   removeSpecialHours,
   saveHours,

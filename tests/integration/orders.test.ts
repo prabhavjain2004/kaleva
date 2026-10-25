@@ -24,6 +24,7 @@ import {
   participantTokenFor,
   type TableContext,
 } from "@/modules/orders";
+import { preparationTickets } from "@/modules/orders/schema";
 import { saveHours, saveOrderingSettings } from "@/modules/outlets";
 import { createTable, getTableQr, resolveQrToken, rotateQr, updateTable } from "@/modules/tables";
 import { makeTenant, type Tenant } from "../support/fixtures";
@@ -658,6 +659,43 @@ describe("the outlet's settings at the time of the order (Tech_5.1.3)", () => {
       status: "confirmed",
       confirmationRequired: false,
     });
+  });
+
+  it("confirms the orders still waiting, and sends them to the kitchen, when confirmation is turned off", async () => {
+    const settings = (orderConfirmationRequired: boolean) => ({
+      orderConfirmationRequired,
+      confirmationTimeoutMinutes: 5,
+      orderingEnabled: true,
+      staleSessionAlertHours: 4,
+    });
+    await saveOrderingSettings(A.ownerCtx, A.branchId, settings(true));
+    const t = await newTable(A);
+    const waiting = await placeOrder(t, null, key(), { cart: { lines: [line()] }, customer: customer() });
+    expect(waiting.order.status).toBe("pending_confirmation");
+
+    const off = await saveOrderingSettings(A.ownerCtx, A.branchId, settings(false));
+    expect(off.confirmedOrders).toBeGreaterThanOrEqual(1);
+
+    const [row] = await inOrg<{ status: string }[]>(A, (tx) =>
+      tx.select({ status: orders.status }).from(orders).where(eq(orders.id, waiting.order.id)),
+    );
+    expect(row?.status).toBe("confirmed");
+    const tickets = await inOrg<{ id: string }[]>(A, (tx) =>
+      tx.select({ id: preparationTickets.id }).from(preparationTickets).where(eq(preparationTickets.orderId, waiting.order.id)),
+    );
+    expect(tickets.length).toBeGreaterThan(0);
+    const history = await inOrg<{ toStatus: string; actorType: string }[]>(A, (tx) =>
+      tx
+        .select({ toStatus: orderStatusHistory.toStatus, actorType: orderStatusHistory.actorType })
+        .from(orderStatusHistory)
+        .where(eq(orderStatusHistory.orderId, waiting.order.id)),
+    );
+    expect(history.map((h) => h.toStatus)).toContain("confirmed");
+
+    // Nothing is left to confirm, so turning it off again confirms nothing.
+    await saveOrderingSettings(A.ownerCtx, A.branchId, settings(true));
+    const again = await saveOrderingSettings(A.ownerCtx, A.branchId, settings(false));
+    expect(again.confirmedOrders).toBe(0);
   });
 
   it("refuses orders when ordering is off or the outlet is closed", async () => {

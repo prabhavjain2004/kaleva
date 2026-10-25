@@ -153,6 +153,13 @@ export const saveOrderingAction = staffFormAction(
     });
     revalidatePath("/app/settings/ordering");
     if (!result.changed) return { status: "ok", message: "Nothing changed." };
+    if (result.confirmedOrders > 0) {
+      revalidatePath("/app/orders");
+      revalidatePath("/app/kitchen");
+      revalidatePath("/app/dashboard");
+      const orders = result.confirmedOrders === 1 ? "1 waiting order was" : `${result.confirmedOrders} waiting orders were`;
+      return { status: "ok", message: `Ordering settings saved. ${orders} confirmed and sent to the kitchen. Other changes apply to new orders only.` };
+    }
     return { status: "ok", message: "Ordering settings saved. They apply to new orders only." };
   },
   { sensitive: true },

@@ -62,6 +62,16 @@ export function registerWaitingOrdersCounter(fn: WaitingCounter): void {
   waitingOrdersCounter = fn;
 }
 
+/**
+ * Orders registers the real confirmer too. Turning confirmation off confirms whatever is still waiting, in the same
+ * transaction, so no order is left with nobody to confirm it. Returns how many orders it confirmed.
+ */
+type WaitingConfirmer = (tx: Tx, branchId: string, actorId: string) => Promise<number>;
+let waitingOrdersConfirmer: WaitingConfirmer = async () => 0;
+export function registerWaitingOrdersConfirmer(fn: WaitingConfirmer): void {
+  waitingOrdersConfirmer = fn;
+}
+
 function requireView(ctx: TenantContext, branchId: string): void {
   if (ctx.kind !== "admin" && !can(ctx, "settings.view", { branchId })) {
     throw AppError.forbidden("You do not have access to Settings. Ask an Admin to update your access level.");
@@ -275,10 +285,13 @@ function changed<T extends Record<string, unknown>>(before: T, after: Partial<T>
   return { before: b, after: a };
 }
 
-/** The Ordering section. Admins only. Returns how many orders were waiting when confirmation was switched off. */
+/**
+ * The Ordering section. Admins only. When confirmation is switched off, orders still waiting are confirmed and sent to the
+ * kitchen in the same step. Returns how many were waiting and how many were confirmed.
+ */
 export const saveOrderingSettings = defineService(
   "outlets.saveOrderingSettings",
-  async (ctx: TenantContext, branchId: string, raw: unknown): Promise<{ waitingOrders: number; changed: boolean }> => {
+  async (ctx: TenantContext, branchId: string, raw: unknown): Promise<{ waitingOrders: number; confirmedOrders: number; changed: boolean }> => {
     if (!canAdminOnly(ctx, "settings.ordering")) throw AppError.forbidden("Only Admins can change this.");
     const parsed = orderingSettingsSchema.safeParse(raw);
     if (!parsed.success) throw AppError.validation("Check the highlighted fields.", fieldsFrom(parsed.error));
@@ -286,11 +299,13 @@ export const saveOrderingSettings = defineService(
       const before = await getBranchSettingsValues(tx, branchId);
       if (!before) throw AppError.notFound("We could not find that outlet.");
       const diff = changed(before as unknown as Record<string, unknown>, parsed.data);
-      if (Object.keys(diff.after).length === 0) return { waitingOrders: 0, changed: false };
-      const waitingOrders = before.orderConfirmationRequired && !parsed.data.orderConfirmationRequired ? await waitingOrdersCounter(tx, branchId) : 0;
+      if (Object.keys(diff.after).length === 0) return { waitingOrders: 0, confirmedOrders: 0, changed: false };
+      const turnedOff = before.orderConfirmationRequired && !parsed.data.orderConfirmationRequired;
+      const waitingOrders = turnedOff ? await waitingOrdersCounter(tx, branchId) : 0;
       await updateBranchSettingsValues(tx, branchId, parsed.data);
-      await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "branch_settings.updated", entity: { type: "branch", id: branchId }, before: diff.before, after: diff.after, requestId: ctx.requestId ?? null });
-      return { waitingOrders, changed: true };
+      const confirmedOrders = turnedOff ? await waitingOrdersConfirmer(tx, branchId, ctx.userId) : 0;
+      await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "branch_settings.updated", entity: { type: "branch", id: branchId }, before: diff.before, after: confirmedOrders > 0 ? { ...diff.after, ordersConfirmed: confirmedOrders } : diff.after, requestId: ctx.requestId ?? null });
+      return { waitingOrders, confirmedOrders, changed: true };
     });
   },
 );
