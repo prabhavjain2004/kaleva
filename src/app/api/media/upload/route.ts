@@ -1,5 +1,6 @@
 import { AppError, toErrorResponse } from "@/lib/errors";
 import { registerOperation } from "@/lib/http/pipeline";
+import { logger } from "@/lib/observability/logger";
 import { enforceRateLimit, RULES } from "@/lib/ratelimit";
 import { resolveStaffRequest } from "@/modules/access";
 import { MAX_UPLOAD_BYTES, uploadImage, type MediaPurpose } from "@/modules/media";
@@ -52,6 +53,16 @@ export async function POST(request: Request): Promise<Response> {
     );
     return Response.json(media, { status: 201, headers });
   } catch (error) {
+    // The browser only ever sees a generic message for an unexpected failure, so the real cause goes to the log.
+    if (!(error instanceof AppError)) {
+      logger.error("picture upload failed", {
+        error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+        code:
+          (error as { code?: string; cause?: { code?: string } })?.code ??
+          (error as { cause?: { code?: string } })?.cause?.code,
+        blobConfigured: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
+      });
+    }
     const { status, body } = toErrorResponse(error);
     return Response.json(body, { status, headers });
   }

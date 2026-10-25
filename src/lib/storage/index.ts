@@ -1,11 +1,14 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { del, put } from "@vercel/blob";
 import { serverEnv } from "../env";
+import { s3ObjectUrl, s3PublicBase } from "./s3-url";
 
 /**
- * File storage behind an interface (Tech_3.3.1, PRD_0.7.4). The real adapter (Vercel Blob, public reads)
- * is used when BLOB_READ_WRITE_TOKEN is set. Without a token a local-disk stand-in keeps files in
+ * File storage behind an interface (Tech_3.3.1, PRD_0.7.4). A public S3-compatible bucket (for example Neon) is used
+ * when its endpoint, key pair and S3_BUCKET are set. Otherwise the Vercel Blob adapter (public reads)
+ * is used when BLOB_READ_WRITE_TOKEN is set. With neither, a local-disk stand-in keeps files in
  * `.data/media` and serves them through `/api/media/file/...`, so the whole product runs with no account.
  *
  * Keys look like `org/{organizationId}/menu/{hash}.webp`. Callers build keys; the store never trusts
@@ -40,6 +43,47 @@ class BlobStore implements FileStore {
   }
   async remove(_key: string, url: string): Promise<void> {
     await del(url, { token: this.token });
+  }
+}
+
+/**
+ * Any S3-compatible bucket, for example a public Neon bucket (path-style addressing, reads open to anyone, writes need
+ * the key pair). The bucket must allow public reads: the address saved with each picture is the one guests load.
+ */
+export class S3Store implements FileStore {
+  readonly name = "s3";
+  private readonly client: S3Client;
+  constructor(
+    config: { endpoint: string; region: string; accessKeyId: string; secretAccessKey: string },
+    private readonly bucket: string,
+    private readonly publicBase: URL,
+  ) {
+    this.client = new S3Client({
+      endpoint: config.endpoint,
+      region: config.region,
+      forcePathStyle: true,
+      credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+      // Newer SDKs add checksum headers to every request; S3-compatible stores do not always accept them.
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      responseChecksumValidation: "WHEN_REQUIRED",
+    });
+  }
+  async put(key: string, body: Buffer, contentType: string): Promise<{ url: string }> {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: assertValidKey(key),
+        Body: body,
+        ContentType: contentType,
+        CacheControl: "public, max-age=31536000, immutable",
+      }),
+    );
+    return { url: s3ObjectUrl(this.publicBase, key) };
+  }
+  async remove(key: string): Promise<void> {
+    await this.client.send(
+      new DeleteObjectCommand({ Bucket: this.bucket, Key: assertValidKey(key) }),
+    );
   }
 }
 
@@ -102,6 +146,33 @@ export function getFileStore(): FileStore {
   if (globalForStore.__kalevaStoreOverride) return globalForStore.__kalevaStoreOverride;
   if (!globalForStore.__kalevaStore) {
     const env = serverEnv();
+    const base = s3PublicBase(env);
+    if (
+      env.AWS_ENDPOINT_URL_S3 &&
+      env.AWS_ACCESS_KEY_ID &&
+      env.AWS_SECRET_ACCESS_KEY &&
+      env.S3_BUCKET
+    ) {
+      if (!base)
+        throw new Error("S3_PUBLIC_URL_BASE or AWS_ENDPOINT_URL_S3 is not a valid web address");
+      globalForStore.__kalevaStore = new S3Store(
+        {
+          endpoint: env.AWS_ENDPOINT_URL_S3,
+          region: env.AWS_REGION ?? "us-east-1",
+          accessKeyId: env.AWS_ACCESS_KEY_ID,
+          secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
+        },
+        env.S3_BUCKET,
+        base,
+      );
+      return globalForStore.__kalevaStore;
+    }
+    // Vercel's disk is read-only, so the local-disk stand-in can never work there. Say so instead of failing on a write.
+    if (process.env.VERCEL && !env.BLOB_READ_WRITE_TOKEN) {
+      throw new Error(
+        "File storage is not set up: set the S3 bucket variables (S3_BUCKET and friends) or BLOB_READ_WRITE_TOKEN on this deployment",
+      );
+    }
     globalForStore.__kalevaStore = env.BLOB_READ_WRITE_TOKEN
       ? new BlobStore(env.BLOB_READ_WRITE_TOKEN)
       : new LocalDiskStore(env.MEDIA_DIR ?? join(process.cwd(), ".data", "media"));
