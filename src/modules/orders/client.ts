@@ -35,3 +35,6 @@ export type {
 export type { PreparationTicketView } from "./tickets";
 export type { ServiceRequestView } from "./service-requests";
 export type { TableBoardItemView } from "./table-board";
+export type { OrderableTableView, StaffOrderResult } from "./staff-order";
+export type { ServiceType } from "./staff-order-input";
+export { STAFF_ORDER_NAME } from "./service-point";

@@ -133,11 +133,12 @@ export async function getReceiptViewData(
     let tableLabel = "Table";
     if (session) {
       const [table] = await tx
-        .select({ label: tables.label })
+        .select({ label: tables.label, kind: tables.kind })
         .from(tables)
         .where(eq(tables.id, session.tableId))
         .limit(1);
-      if (table) tableLabel = `Table ${table.label}`;
+      // Walk-up and takeaway orders have no table, so the receipt just says which they were.
+      if (table) tableLabel = table.kind === "table" ? `Table ${table.label}` : table.label;
     }
 
     const lines = await tx

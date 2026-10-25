@@ -10,6 +10,7 @@ import {
   ClockAlert,
   HelpCircle,
   Pencil,
+  Plus,
   Volume2,
   VolumeX,
   X,
@@ -45,11 +46,14 @@ export function OrdersInbox({
   initialOrders,
   branchId,
   canConfirm,
+  canCreate,
   orderConfirmationRequired,
 }: {
   initialOrders: PendingOrderView[];
   branchId: string;
   canConfirm: boolean;
+  /** May place an order for a guest from the New order screen. */
+  canCreate: boolean;
   orderConfirmationRequired: boolean;
 }) {
   const router = useRouter();
@@ -273,7 +277,15 @@ export function OrdersInbox({
           </Button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {canCreate ? (
+            <Button asChild>
+              <Link href="/app/orders/new">
+                <Plus aria-hidden="true" />
+                New order
+              </Link>
+            </Button>
+          ) : null}
           {!audioUnlocked ? (
             <Button
               type="button"

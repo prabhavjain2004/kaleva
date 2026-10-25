@@ -67,12 +67,13 @@ export const PERMISSION_TEMPLATES: PermissionTemplate[] = [
   template({
     key: "cashier",
     name: "Cashier",
-    description: "Handles bills and payments at the counter.",
+    description: "Handles bills and payments at the counter, and can place orders for guests.",
     permissions: [
       "billing.manage",
       "payments.record",
       "discounts.apply",
       "orders.view",
+      "orders.create",
       "sessions.view",
       "sessions.close",
       "service.requests.view",

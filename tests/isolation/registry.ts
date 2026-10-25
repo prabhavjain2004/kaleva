@@ -216,12 +216,15 @@ import {
   editAndConfirmOrder,
   getSessionTracking,
   getTableBoard,
+  listOrderableTables,
   listPendingOrders,
   listServiceRequests,
   listTickets,
+  loadStaffOrderMenu,
   manualCloseTableSession,
   markOrderServed,
   placeOrder,
+  placeStaffOrder,
   reassignTicket,
   requestBill,
   resolveServiceRequest,
@@ -1214,6 +1217,47 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
       await refused(getTableBoard(f.bCtx, f.A.branchId));
     },
   },
+  // Staff placing orders for guests (New order screen)
+  "orders.placeStaffOrder": {
+    negative: async (f) => {
+      const cart = { lines: [{ itemId: f.aTikkaId, variantId: f.aTikkaVariantId, quantity: 1 }] };
+      // B cannot place a takeaway order at A's outlet...
+      await refused(
+        placeStaffOrder(f.bCtx, "isolation-staff-a-" + Date.now(), {
+          branchId: f.A.branchId,
+          serviceType: "takeaway",
+          cart,
+        }),
+      );
+      // ...nor order for A's table from B's own outlet, nor sell A's dishes at B's outlet.
+      await refused(
+        placeStaffOrder(f.bCtx, "isolation-staff-b-" + Date.now(), {
+          branchId: f.B.branchId,
+          serviceType: "dine_in",
+          tableId: f.aTableId,
+          cart,
+        }),
+      );
+      await refused(
+        placeStaffOrder(f.bCtx, "isolation-staff-c-" + Date.now(), {
+          branchId: f.B.branchId,
+          serviceType: "walk_up",
+          cart,
+        }),
+        ["rule_violation"],
+      );
+    },
+  },
+  "orders.listOrderableTables": {
+    negative: async (f) => {
+      await refused(listOrderableTables(f.bCtx, f.A.branchId));
+    },
+  },
+  "orders.loadStaffOrderMenu": {
+    negative: async (f) => {
+      await refused(loadStaffOrderMenu(f.bCtx, f.A.branchId));
+    },
+  },
   "orders.transferTableSession": {
     negative: async (f) => {
       await refused(transferTableSession(f.bCtx, f.aSessionId, f.aTableId));
@@ -1244,6 +1288,7 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "orders.editAndConfirmOrderAction": { coveredBy: "orders.editAndConfirmOrder" },
   "orders.cancelOrderAction": { coveredBy: "orders.cancelOrder" },
   "orders.markOrderServedAction": { coveredBy: "orders.markOrderServed" },
+  "orders.placeStaffOrderAction": { coveredBy: "orders.placeStaffOrder" },
   "kitchen.transitionTicketAction": { coveredBy: "tickets.transitionTicket" },
   "kitchen.reassignTicketAction": { coveredBy: "tickets.reassignTicket" },
   "kitchen.serveOrderAction": { coveredBy: "orders.markOrderServed" },

@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRightLeft, Bell, LockOpen, Receipt, Users, XCircle } from "lucide-react";
+import { ArrowRightLeft, Bell, LockOpen, Plus, Receipt, Users, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -30,11 +31,14 @@ export function TableBoardView({
   canTransfer,
   canClose,
   canUnlock,
+  canCreateOrder,
 }: {
   tables: TableBoardItemView[];
   canTransfer: boolean;
   canClose: boolean;
   canUnlock: boolean;
+  /** May place an order for a table from the New order screen. */
+  canCreateOrder: boolean;
 }) {
   const router = useRouter();
   const [transferSource, setTransferSource] = useState<TableBoardItemView | null>(null);
@@ -56,7 +60,7 @@ export function TableBoardView({
 
   // Group tables by area (UX_5.8.1)
   const areas = Array.from(new Set(tables.map((t) => t.areaName)));
-  const freeTables = tables.filter((t) => t.status === "free");
+  const freeTables = tables.filter((t) => t.kind === "table" && t.status === "free");
 
   const handleTransferSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -121,7 +125,7 @@ export function TableBoardView({
 
                 return (
                   <div
-                    key={t.tableId}
+                    key={t.sessionId ?? t.tableId}
                     className={cn(
                       "flex flex-col justify-between rounded-(--card-radius) border p-4 transition-all min-h-44",
                       isFree
@@ -136,10 +140,14 @@ export function TableBoardView({
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <span className="text-xl font-bold">{t.tableLabel}</span>
-                          <span className="ml-2 inline-flex items-center gap-1 text-xs text-text-muted">
-                            <Users className="size-3" />
-                            {t.seats}
-                          </span>
+                          {t.kind === "table" ? (
+                            <span className="ml-2 inline-flex items-center gap-1 text-xs text-text-muted">
+                              <Users className="size-3" />
+                              {t.seats}
+                            </span>
+                          ) : t.guestName ? (
+                            <span className="ml-2 text-sm text-text-muted">{t.guestName}</span>
+                          ) : null}
                         </div>
 
                         <span
@@ -201,9 +209,30 @@ export function TableBoardView({
                       )}
                     </div>
 
+                    {/* A free table gets its own row with the button; an open table has it among its actions below. */}
+                    {isFree && canCreateOrder && t.kind === "table" ? (
+                      <div className="mt-4 border-t border-border pt-2.5">
+                        <Button asChild variant="outline" size="sm" className="h-8 gap-1 px-2 text-xs">
+                          <Link href={`/app/orders/new?type=dine_in&table=${t.tableId}`}>
+                            <Plus className="size-3" aria-hidden="true" />
+                            Add order
+                          </Link>
+                        </Button>
+                      </div>
+                    ) : null}
+
                     {/* Bottom actions for active sessions */}
                     {!isFree && t.sessionId ? (
                       <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
+                        {canCreateOrder && t.kind === "table" && !isBillReq ? (
+                          <Button asChild variant="outline" size="sm" className="h-8 gap-1 px-2 text-xs">
+                            <Link href={`/app/orders/new?type=dine_in&table=${t.tableId}`}>
+                              <Plus className="size-3" aria-hidden="true" />
+                              Add order
+                            </Link>
+                          </Button>
+                        ) : null}
+
                         {isBillReq && canUnlock ? (
                           <Button
                             type="button"
@@ -218,7 +247,7 @@ export function TableBoardView({
                           </Button>
                         ) : null}
 
-                        {canTransfer ? (
+                        {canTransfer && t.kind === "table" ? (
                           <Button
                             type="button"
                             variant="ghost"

@@ -459,3 +459,16 @@ An independent re-check of `dev` against `progress.md` found that several phases
 | A94 | The Google client needs a second authorised redirect URI per environment: `<APP_URL>/api/customer-auth/callback/google`, next to the staff one. | The customer realm has its own callback so the two realms never share a handler. Needs a human in Google Cloud Console. |
 | A95 | Every Vercel Cron schedule was removed from `vercel.json` (2026-10-25). The seven job routes under `src/app/api/jobs/` and `authorisedCron` are untouched, so nothing runs on a timer now: outbox sweeping, webhooks, email, exports, stale-session alerts, media cleanup and the daily subscription run (dunning, tenant removal) only happen if someone calls a route by hand with `Authorization: Bearer <CRON_SECRET>`. | Prabhav said to remove them from the Vercel file and keep the code, to be used later if needed. To bring them back, restore the `crons` array in `vercel.json` (schedules: media-cleanup `0 21 * * *`, stale-sessions `*/15 * * * *`, outbox-sweeper `* * * * *`, email `*/5 * * * *`, exports `*/5 * * * *`, webhooks `*/2 * * * *`, daily `30 21 * * *`; git history has the file). Risk until then: queued email, webhooks and exports are not sent, and subscriptions are not billed or cleaned up automatically. |
 | A96 | File storage can now be a public S3-compatible bucket (a Neon bucket, `kaleva-images`). It is used when `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `S3_BUCKET` are all set, and it wins over Vercel Blob. Picture addresses are `{endpoint}/{bucket}/{key}` unless `S3_PUBLIC_URL_BASE` says otherwise. On Vercel with no storage configured, an upload now fails with a clear logged reason instead of a disk write error. | Vercel's disk is read-only and no Blob token was set, so every logo, cover and dish upload failed. The bucket must be public: the saved address is what guests load. The keys live only in Vercel and `.env.local`. |
+
+## Staff "New order" (table, walk-up, takeaway)
+
+Built on `dev`. Staff with `orders.create` (owner, admins, Branch Manager, Waiter, and now Cashier; not Kitchen) get a **New order** button on the Overview, the Orders page and each table card. The screen is `/app/orders/new`.
+
+Decisions taken (all easy to reverse):
+- Walk-up and takeaway orders belong to a hidden per-outlet row in `tables` (`kind = walk_up | takeaway`, no QR, never listed as a table). Each gets its own session (`table_sessions.solo = true`), so strangers never share a bill. They show on the Tables board and the Billing desk as their own cards.
+- A table order joins the table's open session, so it is on the same bill as the guests' own orders. If the bill was asked for, staff must unlock ordering first.
+- Staff orders start `confirmed` (staff are the confirmation) and go straight to the kitchen.
+- Opening hours and the "accept orders from phones" switch do not block staff orders. Dish schedules and sold-out dishes still do.
+- A guest with no phone number is stored with an empty encrypted phone and the hash `none`, the same markers used when personal data is erased. No schema change to `session_participants`.
+- Migration `0019_staff_orders` also grants `orders.create` to existing Cashier access levels.
+- Not built: token numbers, a Counter QR and the Ready/Collected board from [counter-service.md](./counter-service.md).

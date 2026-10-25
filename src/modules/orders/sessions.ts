@@ -12,6 +12,52 @@ import { organizations } from "@/modules/tenancy/schema";
  */
 export type LiveSession = { id: string; status: SessionStatus; created: boolean; isTest: boolean };
 
+/** Checks that apply whenever a new session starts, shared by tables and by walk-up and takeaway orders. */
+async function assertNewSessionAllowedFor(tx: Tx, organizationId: string): Promise<void> {
+  const [org] = await tx
+    .select({ status: organizations.status })
+    .from(organizations)
+    .where(eq(organizations.id, organizationId))
+    .limit(1);
+  if (org?.status === "suspended") {
+    throw AppError.rule(
+      "Online ordering is paused for this restaurant. Active tables can still be served and billed. Contact management to resume ordering.",
+      { details: { reason: "restaurant_suspended" } },
+    );
+  }
+  // Past the plan's hard order limit, no new table starts a session (Tech_8.5.2).
+  // A session that is already open is never stopped.
+  await assertNewSessionAllowed(tx, organizationId);
+}
+
+/**
+ * A session of its own for one walk-up or takeaway order. Unlike a table's session it is never joined by anyone else, so
+ * strangers never share a bill.
+ */
+export async function openSoloSession(
+  tx: Tx,
+  at: { organizationId: string; branchId: string; tableId: string; isTest: boolean },
+): Promise<LiveSession> {
+  const [created] = await tx
+    .insert(tableSessions)
+    .values({
+      organizationId: at.organizationId,
+      branchId: at.branchId,
+      tableId: at.tableId,
+      isTest: at.isTest,
+      solo: true,
+    })
+    .returning({ id: tableSessions.id, status: tableSessions.status, isTest: tableSessions.isTest });
+  if (!created) throw new Error("Session insert returned no row");
+  await assertNewSessionAllowedFor(tx, at.organizationId);
+  return {
+    id: created.id,
+    status: created.status as SessionStatus,
+    created: true,
+    isTest: created.isTest,
+  };
+}
+
 export async function getOrCreateOpenSession(
   tx: Tx,
   at: { organizationId: string; branchId: string; tableId: string; isTest: boolean },
@@ -28,7 +74,7 @@ export async function getOrCreateOpenSession(
       // The partial unique index "one live session per table": a second creator joins instead of failing.
       .onConflictDoNothing({
         target: tableSessions.tableId,
-        where: sql`${tableSessions.status} <> 'closed'`,
+        where: sql`${tableSessions.status} <> 'closed' and not ${tableSessions.solo}`,
       })
       .returning({
         id: tableSessions.id,
@@ -37,20 +83,7 @@ export async function getOrCreateOpenSession(
       });
     const created = inserted[0];
     if (created) {
-      const [org] = await tx
-        .select({ status: organizations.status })
-        .from(organizations)
-        .where(eq(organizations.id, at.organizationId))
-        .limit(1);
-      if (org?.status === "suspended") {
-        throw AppError.rule(
-          "Online ordering is paused for this restaurant. Active tables can still be served and billed. Contact management to resume ordering.",
-          { details: { reason: "restaurant_suspended" } },
-        );
-      }
-      // Past the plan's hard order limit, no new table starts a session (Tech_8.5.2).
-      // A session that is already open is never stopped.
-      await assertNewSessionAllowed(tx, at.organizationId);
+      await assertNewSessionAllowedFor(tx, at.organizationId);
       return {
         id: created.id,
         status: created.status as SessionStatus,
@@ -62,7 +95,13 @@ export async function getOrCreateOpenSession(
     const [live] = await tx
       .select({ id: tableSessions.id, status: tableSessions.status, isTest: tableSessions.isTest })
       .from(tableSessions)
-      .where(and(eq(tableSessions.tableId, at.tableId), ne(tableSessions.status, "closed")))
+      .where(
+        and(
+          eq(tableSessions.tableId, at.tableId),
+          ne(tableSessions.status, "closed"),
+          eq(tableSessions.solo, false),
+        ),
+      )
       .limit(1);
     if (live)
       return {

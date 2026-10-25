@@ -10,7 +10,12 @@ import { TicketSlip } from "@/components/shared/ticket-slip";
 import { formatInZone } from "@/lib/time";
 import { useT } from "@/components/public/locale-context";
 import type { MessageKey } from "@/lib/i18n";
-import { customerStatusWord, type OrderView, type SessionTracking } from "@/modules/orders/client";
+import {
+  customerStatusWord,
+  STAFF_ORDER_NAME,
+  type OrderView,
+  type SessionTracking,
+} from "@/modules/orders/client";
 
 /** Internal status to the shared chip look. `settled` reads as served. */
 const CHIP: Record<string, StatusState> = {
@@ -52,7 +57,11 @@ export function OrderSlip({
       <TicketSlip.Header
         number={orderNumberText(order.orderNumber)}
         label={
-          order.placedBy.mine ? (tableLabel ?? "Your order") : `${order.placedBy.name}'s order`
+          order.placedBy.mine
+            ? (tableLabel ?? "Your order")
+            : order.placedBy.name === STAFF_ORDER_NAME
+              ? "Added by the restaurant"
+              : `${order.placedBy.name}'s order`
         }
         time={time}
         trailing={

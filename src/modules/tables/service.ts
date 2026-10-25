@@ -139,7 +139,7 @@ export const listTables = defineService("tables.listTables", async (ctx: TenantC
       .select({ t: tables, areaName: areas.name, live: sql<boolean>`exists (select 1 from qr_credentials q where q.table_id = ${tables.id} and q.revoked_at is null)` })
       .from(tables)
       .leftJoin(areas, eq(areas.id, tables.areaId))
-      .where(eq(tables.branchId, branchId))
+      .where(and(eq(tables.branchId, branchId), eq(tables.kind, "table")))
       .orderBy(asc(areas.sortOrder), asc(areas.name));
     // The database sorts labels as text ("Table 10" before "Table 2"), so labels are ordered here. Areas keep the order above.
     const areaRank = new Map<string | null, number>();
@@ -435,6 +435,44 @@ export const resolveQrToken = defineService(
   },
   { tenantScoped: false },
 );
+
+export type ServicePointKind = "walk_up" | "takeaway";
+
+const SERVICE_POINT_LABELS: Record<ServicePointKind, string> = { walk_up: "Walk-up", takeaway: "Takeaway" };
+
+/**
+ * The hidden service point that walk-up or takeaway orders of an outlet belong to, created the first time it is needed. It is a
+ * row in `tables` so that menus, tickets, bills and receipts keep working unchanged, but it has no QR code and never shows in
+ * the tables list. Safe to call again and again, also from two requests at once.
+ */
+export async function ensureServicePoint(
+  tx: Tx,
+  at: { organizationId: string; branchId: string; kind: ServicePointKind },
+): Promise<{ id: string; label: string }> {
+  const find = async () => {
+    const [row] = await tx
+      .select({ id: tables.id, label: tables.label })
+      .from(tables)
+      .where(and(eq(tables.branchId, at.branchId), eq(tables.kind, at.kind)))
+      .limit(1);
+    return row ?? null;
+  };
+  const existing = await find();
+  if (existing) return existing;
+  // A real table may already be called "Takeaway". The service point then takes a longer name instead of failing.
+  for (const label of [SERVICE_POINT_LABELS[at.kind], `${SERVICE_POINT_LABELS[at.kind]} counter`]) {
+    const [created] = await tx
+      .insert(tables)
+      .values({ organizationId: at.organizationId, branchId: at.branchId, label, seats: 1, kind: at.kind })
+      .onConflictDoNothing()
+      .returning({ id: tables.id, label: tables.label });
+    if (created) return created;
+    // Another request created it first.
+    const raced = await find();
+    if (raced) return raced;
+  }
+  throw AppError.conflict("We could not set up the counter for this outlet. Try again.");
+}
 
 /** One table inside an existing transaction, for the order flow, which has already proved the restaurant (Tech_4.7.2). */
 export async function readTableRow(tx: Tx, tableId: string): Promise<{ id: string; branchId: string; label: string; status: string } | null> {

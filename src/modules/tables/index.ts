@@ -8,6 +8,7 @@ export {
   createArea,
   createTable,
   deleteArea,
+  ensureServicePoint,
   getTableQr,
   listAreas,
   listQrCards,
@@ -22,6 +23,7 @@ export {
   tableInputSchema,
   updateTable,
   type AreaView,
+  type ServicePointKind,
   type TableQr,
   type TableView,
 } from "./service";

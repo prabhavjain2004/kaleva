@@ -65,6 +65,7 @@ export const AUDIT_ACTIONS = {
   "session.transferred": "A table in use was moved to another table",
   "session.manual_closed": "A table session was closed manually",
   "order.cancelled": "An order was cancelled or voided",
+  "order.created_by_staff": "A member of staff placed an order for a guest",
 
   // Billing and payments (Phase 6)
   "bill.split": "A bill was divided into split parts",

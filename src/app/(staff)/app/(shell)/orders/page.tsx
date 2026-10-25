@@ -16,6 +16,7 @@ export default async function OrdersPage() {
 
   const canView = can(ctx, "orders.view", { branchId: active.id });
   const canConfirm = can(ctx, "orders.confirm", { branchId: active.id });
+  const canCreate = can(ctx, "orders.create", { branchId: active.id });
   if (!canView && !canConfirm) return <NoAccess area="Orders" />;
 
   const { orderConfirmationRequired } = await getOrderConfirmationMode(ctx, active.id);
@@ -33,6 +34,7 @@ export default async function OrdersPage() {
       initialOrders={orders}
       branchId={active.id}
       canConfirm={canConfirm}
+      canCreate={canCreate}
       orderConfirmationRequired={orderConfirmationRequired}
     />
   );

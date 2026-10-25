@@ -1,12 +1,10 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
-import type { Tx } from "@/lib/db";
 import { forVerifiedTable } from "@/lib/db/scope";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { assertIdempotencyKey, withIdempotency } from "@/lib/idempotency";
 import { logger } from "@/lib/observability/logger";
-import { emitEvent } from "@/lib/outbox";
 import { businessDate } from "@/lib/time";
 import { customerSignInEnabled, rememberCustomerPhone, type CustomerIdentity } from "@/modules/identity";
 import { loadEffectiveMenu } from "@/modules/menu";
@@ -24,9 +22,7 @@ import {
 } from "./participants";
 import { customerSchema, displayNameFrom, phoneOnlySchema } from "./phone";
 import {
-  branchCounters,
   orderLines,
-  orderStatusHistory,
   orders,
   sessionParticipants,
   tableSessions,
@@ -38,7 +34,7 @@ import {
   type LiveSession,
 } from "./sessions";
 import type { TableContext } from "./table-context";
-import { createTicketsForOrder } from "./tickets";
+import { insertOrder } from "./create-order";
 import { toOrderView, type OrderView } from "./views";
 
 /**
@@ -69,25 +65,6 @@ export type PlaceOrderResult = {
   newParticipant: boolean;
   participantName: string;
 };
-
-/** The next short order number for an outlet and business day. Numbers restart each day (Tech_4.7.3). */
-async function nextOrderNumber(
-  tx: Tx,
-  organizationId: string,
-  branchId: string,
-  date: string,
-): Promise<number> {
-  const [row] = await tx
-    .insert(branchCounters)
-    .values({ organizationId, branchId, businessDate: date, lastNumber: 1 })
-    .onConflictDoUpdate({
-      target: [branchCounters.branchId, branchCounters.businessDate],
-      set: { lastNumber: sql`${branchCounters.lastNumber} + 1` },
-    })
-    .returning({ n: branchCounters.lastNumber });
-  if (!row) throw new Error("Order counter returned no row");
-  return row.n;
-}
 
 function customerRequired(message: string, fields: Record<string, string[]> = {}): AppError {
   return new AppError("validation_failed", message, {
@@ -302,150 +279,27 @@ export const placeOrder = defineService(
           if (!session || !participantId) throw new Error("No session for the order");
 
           const date = businessDate(now, branch.timezone, branch.businessDayCutoff);
-          const number = await nextOrderNumber(tx, table.organizationId, table.branchId, date);
-          const initialStatus = settings.orderConfirmationRequired
-            ? "pending_confirmation"
-            : "confirmed";
-
-          const [order] = await tx
-            .insert(orders)
-            .values({
-              organizationId: table.organizationId,
-              branchId: table.branchId,
-              tableSessionId: session.id,
-              tableId: table.tableId,
-              participantId,
-              orderNumber: number,
-              businessDate: date,
-              status: initialStatus,
-              statusChangedAt: now,
-              confirmationRequired: settings.orderConfirmationRequired,
-              confirmationTimeoutMinutes: settings.confirmationTimeoutMinutes,
-              pricesIncludeTax: settings.pricesIncludeTax,
-              serviceChargeBps: pricingSettings.serviceChargeBps,
-              serviceChargeTaxable: pricingSettings.serviceChargeTaxable,
-              subtotalPaise: priced.totals.subtotalPaise,
-              serviceChargePaise: priced.totals.serviceChargePaise,
-              taxPaise: priced.totals.taxPaise,
-              roundOffPaise: priced.totals.roundOffPaise,
-              totalPaise: priced.totals.totalPaise,
-              idempotencyKey: key,
-              isTest: table.test,
-              placedAt: now,
-            })
-            .returning({ id: orders.id });
-          if (!order) throw new Error("Order insert returned no row");
-
-          const insertedLines = await tx
-            .insert(orderLines)
-            .values(
-              priced.lines.map((l, index) => ({
-                organizationId: table.organizationId,
-                branchId: table.branchId,
-                orderId: order.id,
-                lineNo: index + 1,
-                itemId: l.itemId,
-                itemName: l.itemName,
-                variantId: l.variantId,
-                variantName: l.variantName,
-                dietaryMark: l.dietaryMark,
-                stationKey: l.stationKey,
-                unitPricePaise: l.unitPricePaise,
-                modifiers: l.modifiers.map((m) => ({
-                  id: m.id,
-                  name: m.name,
-                  pricePaise: m.pricePaise,
-                })),
-                unitTotalPaise: l.unitTotalPaise,
-                quantity: l.quantity,
-                note: l.note,
-                lineAmountPaise: l.lineAmountPaise,
-                taxRateBps: l.taxRateBps,
-                taxPaise: l.taxPaise,
-                taxIncluded: l.taxIncluded,
-                serviceChargeSharePaise: l.serviceChargeSharePaise,
-              })),
-            )
-            .returning();
-
-          if (initialStatus === "confirmed") {
-            await createTicketsForOrder(
-              tx,
-              {
-                id: order.id,
-                organizationId: table.organizationId,
-                branchId: table.branchId,
-                orderNumber: number,
-                tableId: table.tableId,
-                isTest: table.test,
-              },
-              insertedLines.map((l) => ({
-                id: l.id,
-                stationKey: l.stationKey,
-                itemName: l.itemName,
-                variantName: l.variantName,
-                dietaryMark: l.dietaryMark,
-                quantity: l.quantity,
-                modifiers: l.modifiers,
-                note: l.note,
-              })),
-            );
-          }
-
-          const history = [
-            {
-              organizationId: table.organizationId,
-              branchId: table.branchId,
-              orderId: order.id,
-              fromStatus: null,
-              toStatus: "pending_confirmation",
-              actorType: "customer",
-              actorId: participantId,
-              occurredAt: now,
-            },
-            ...(initialStatus === "confirmed"
-              ? [
-                  {
-                    organizationId: table.organizationId,
-                    branchId: table.branchId,
-                    orderId: order.id,
-                    fromStatus: "pending_confirmation",
-                    toStatus: "confirmed",
-                    actorType: "system",
-                    actorId: "auto_accept",
-                    occurredAt: now,
-                  },
-                ]
-              : []),
-          ];
-          await tx.insert(orderStatusHistory).values(history);
-
-          const payload = {
-            orderId: order.id,
-            orderNumber: number,
-            tableId: table.tableId,
-            sessionId: session.id,
-            isTest: table.test,
-          };
-          await emitEvent(tx, {
+          const { orderId } = await insertOrder(tx, {
             organizationId: table.organizationId,
             branchId: table.branchId,
-            type: "order.created",
-            aggregateType: "order",
-            aggregateId: order.id,
-            payload,
+            tableId: table.tableId,
+            tableSessionId: session.id,
+            participantId,
+            isTest: table.test,
+            now,
+            businessDate: date,
+            idempotencyKey: key,
+            initialStatus: settings.orderConfirmationRequired ? "pending_confirmation" : "confirmed",
+            placedBy: { type: "customer", id: participantId },
+            confirmedBy: { type: "system", id: "auto_accept" },
+            confirmation: {
+              required: settings.orderConfirmationRequired,
+              timeoutMinutes: settings.confirmationTimeoutMinutes,
+            },
+            pricing: pricingSettings,
+            priced,
           });
-          if (initialStatus === "confirmed") {
-            await emitEvent(tx, {
-              organizationId: table.organizationId,
-              branchId: table.branchId,
-              type: "order.confirmed",
-              aggregateType: "order",
-              aggregateId: order.id,
-              payload: { ...payload, by: "auto_accept" },
-            });
-          }
-          return { orderId: order.id, participantId, participantName, newParticipant };
+          return { orderId, participantId, participantName, newParticipant };
         },
       );
 

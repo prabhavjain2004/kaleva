@@ -57,6 +57,11 @@ export const tableSessions = pgTable(
     staleAlertedAt: timestamp("stale_alerted_at", { withTimezone: true }),
     /** Recorded when a session is closed manually with unpaid amount (Tech_5.8.3). */
     unpaidPaise: paise("unpaid_paise").notNull().default(0),
+    /**
+     * A solo session belongs to one walk-up or takeaway order and is never shared. Many can be live on the same hidden
+     * service point, so the one-live-session rule below leaves them out.
+     */
+    solo: boolean("solo").notNull().default(false),
     isTest: isTestColumn(),
     ...timestamps(),
   },
@@ -75,7 +80,7 @@ export const tableSessions = pgTable(
     // One live session per table, enforced by the database (HLD_4.6.3).
     uniqueIndex("table_sessions_one_live_uq")
       .on(t.tableId)
-      .where(sql`${t.status} <> 'closed'`),
+      .where(sql`${t.status} <> 'closed' and not ${t.solo}`),
     index("table_sessions_branch_status_idx").on(t.branchId, t.status),
     index("table_sessions_org_idx").on(t.organizationId, t.openedAt),
     check("table_sessions_status_chk", sql`${t.status} in ('open', 'bill_requested', 'closed')`),
