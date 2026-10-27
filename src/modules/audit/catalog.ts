@@ -77,6 +77,7 @@ export const AUDIT_ACTIONS = {
   "bill.line_voided": "An item was voided from a bill",
   "bill.voided": "An entire bill was voided",
   "payment.recorded": "A payment was recorded on a bill",
+  "bill.orders_added_after_payment": "Orders placed after a payment were added to the bill",
   "bill.refund_issued": "A refund was issued on a settled bill",
   "billing.reconciliation_recorded": "Daily cash count and reconciliation was recorded",
 

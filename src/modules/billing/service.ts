@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, not, notInArray } from "drizzle-orm";
+import { and, asc, eq, inArray, not, notExists, notInArray, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
@@ -305,6 +305,57 @@ export async function recalculateBillTx(
     .where(eq(bills.id, billId));
 }
 
+/** True when an order that belongs on the bill has no line on it yet. */
+export async function hasOrdersMissingFromBill(
+  tx: Tx,
+  bill: { id: string; tableSessionId: string },
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: orders.id })
+    .from(orders)
+    .where(
+      and(
+        eq(orders.tableSessionId, bill.tableSessionId),
+        inArray(orders.status, ["confirmed", "in_preparation", "ready", "served", "settled"]),
+        notExists(
+          tx
+            .select({ one: sql`1` })
+            .from(billLines)
+            .where(and(eq(billLines.billId, bill.id), eq(billLines.orderId, orders.id))),
+        ),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
+}
+
+/**
+ * A bill that already has a payment is frozen, so a later order at the table would be left off it, and then settled without being
+ * charged when the table closes (issue #31). When a frozen bill is missing an order, this works the bill out again, which raises
+ * the amount due; what was already paid stays paid. Discounts, comps and voids already on the bill are kept. Returns whether
+ * the bill changed. Does nothing to a bill that is not frozen (it is worked out again anyway), is paid or is void.
+ */
+export async function addLateOrdersToFrozenBillTx(
+  tx: Tx,
+  bill: typeof bills.$inferSelect,
+): Promise<boolean> {
+  if (!bill.frozenAt || bill.status === "paid" || bill.status === "void") return false;
+  if (!(await hasOrdersMissingFromBill(tx, bill))) return false;
+  const before = { totalPaise: bill.totalPaise, duePaise: bill.duePaise };
+  await recalculateBillTx(tx, bill.id, { force: true });
+  const [after] = await tx.select().from(bills).where(eq(bills.id, bill.id)).limit(1);
+  await audit(tx, {
+    organizationId: bill.organizationId,
+    branchId: bill.branchId,
+    actor: { type: "system" },
+    action: "bill.orders_added_after_payment",
+    entity: { type: "bill", id: bill.id },
+    before,
+    after: after ? { totalPaise: after.totalPaise, duePaise: after.duePaise } : undefined,
+  });
+  return true;
+}
+
 /**
  * Fetches or creates one live bill for an active table session (Tech_6.2.1, PRD_6.2).
  */
@@ -318,9 +369,11 @@ export async function ensureBillTx(tx: Tx, sessionId: string): Promise<string> {
 
   if (existingBill) {
     await assertBranchVisible(tx, existingBill.branchId);
-    // Recalculate bill if not frozen
+    // Recalculate bill if not frozen. A frozen bill only changes to take in an order that was left off it (issue #31).
     if (!existingBill.frozenAt) {
       await recalculateBillTx(tx, existingBill.id);
+    } else {
+      await addLateOrdersToFrozenBillTx(tx, existingBill);
     }
     return existingBill.id;
   }

@@ -12,6 +12,7 @@ import {
   getTableBoard,
   participantTokenFor,
   placeOrder,
+  unlockTableOrdering,
   type TableContext,
 } from "@/modules/orders";
 import { saveTaxMode } from "@/modules/outlets";
@@ -197,5 +198,72 @@ describe("#32 a payment is worked out from the orders at the table now", () => {
     expect(rest.billStatus).toBe("paid");
     expect(rest.sessionClosed).toBe(true);
     expect(await statusesOf(R, [first.order.id, second.order.id])).toEqual(["settled", "settled"]);
+  });
+});
+
+describe("#31 an order placed after a part-payment is billed, never settled for free", () => {
+  /** A table that has ordered 220 rupees and paid 100 of it, so its bill is frozen, then ordered another 220 after staff unlocked it. */
+  async function partPaidTableWithLateOrder(label: string) {
+    const R = await restaurant(label);
+    const table = await R.table("T-01");
+    const first = await order(R, table);
+    const sessionId = await sessionOf(R, table);
+    const bill = await getOrCreateBillForSession(R.T.ownerCtx, sessionId);
+    await recordPayment(R.T.ownerCtx, bill.id, {
+      method: "cash",
+      amountPaise: 10000,
+      idempotencyKey: `pay-${randomUUID()}`,
+    });
+    // Payment has started, so the table is locked. Staff open it again and the guests order more.
+    await unlockTableOrdering(R.T.ownerCtx, sessionId);
+    const late = await order(R, table, { sameGuestAs: first.key });
+    return { R, table, first, late, sessionId, billId: bill.id };
+  }
+
+  it("shows the late order on the bill the cashier opens, with the earlier payment kept", async () => {
+    const { R, first, late, sessionId } = await partPaidTableWithLateOrder("late-view");
+
+    const bill = await getOrCreateBillForSession(R.T.ownerCtx, sessionId);
+    expect(bill.lines).toHaveLength(2);
+    expect(bill.totalPaise).toBe(44000);
+    expect(bill.paidPaise).toBe(10000);
+    expect(bill.duePaise).toBe(34000);
+
+    const rest = await recordPayment(R.T.ownerCtx, bill.id, {
+      method: "cash",
+      amountPaise: 34000,
+      idempotencyKey: `pay-${randomUUID()}`,
+    });
+    expect(rest.billStatus).toBe("paid");
+    expect(rest.sessionClosed).toBe(true);
+    expect(await statusesOf(R, [first.order.id, late.order.id])).toEqual(["settled", "settled"]);
+  });
+
+  it("adds the late order when the cashier pays without reopening the bill, and does not close the table on the old total", async () => {
+    const { R, first, late, billId } = await partPaidTableWithLateOrder("late-pay");
+
+    // The cashier still has the old figure in mind: 120 rupees left. The bill is worked out again inside the payment, so 340
+    // is owed and 120 does not close the table. The late order stays unsettled.
+    const part = await recordPayment(R.T.ownerCtx, billId, {
+      method: "cash",
+      amountPaise: 12000,
+      idempotencyKey: `pay-${randomUUID()}`,
+    });
+    expect(part.billStatus).toBe("partially_paid");
+    expect(part.sessionClosed).toBe(false);
+    expect(part.duePaise).toBe(22000);
+    expect(await statusesOf(R, [first.order.id, late.order.id])).toEqual([
+      "confirmed",
+      "confirmed",
+    ]);
+
+    const rest = await recordPayment(R.T.ownerCtx, billId, {
+      method: "cash",
+      amountPaise: 22000,
+      idempotencyKey: `pay-${randomUUID()}`,
+    });
+    expect(rest.billStatus).toBe("paid");
+    expect(rest.sessionClosed).toBe(true);
+    expect(await statusesOf(R, [first.order.id, late.order.id])).toEqual(["settled", "settled"]);
   });
 });

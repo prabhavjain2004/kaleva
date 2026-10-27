@@ -8,8 +8,13 @@ import { assertBranchVisible, currentBusinessDate } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
 import { orders, tableSessions } from "@/modules/orders/schema";
 import { nextInvoiceNumber } from "./invoice";
-import { bills, payments, type PaymentMethod } from "./schema";
-import { ensureBillTx, recalculateBillTx } from "./service";
+import { billLines, bills, payments, type PaymentMethod } from "./schema";
+import {
+  addLateOrdersToFrozenBillTx,
+  ensureBillTx,
+  hasOrdersMissingFromBill,
+  recalculateBillTx,
+} from "./service";
 
 export type RecordPaymentInput = {
   method: PaymentMethod;
@@ -164,9 +169,10 @@ export async function recordPaymentTx(
 
     // Work the bill out again now. The cashier pays what is owed at this moment, not what was on the screen when the bill was
     // opened, so an order placed in between is on the bill rather than settled for free. A bill that already has a payment is
-    // frozen and is left alone by this step.
+    // frozen, so its lines stay as they are, except that an order left off it is added (issue #31).
     if (bill.status !== "paid") {
       await recalculateBillTx(tx, bill.id);
+      await addLateOrdersToFrozenBillTx(tx, bill);
       const [fresh] = await tx.select().from(bills).where(eq(bills.id, bill.id)).limit(1);
       if (!fresh) throw AppError.notFound("Bill not found.");
       bill = fresh;
@@ -244,6 +250,14 @@ export async function recordPaymentTx(
         );
       }
 
+      // Every order that should be charged is on the bill by now. If one is not, refuse to close the table rather than settle
+      // food that was never billed (issue #31). The locks above mean this cannot happen; the check is the safety net.
+      if (await hasOrdersMissingFromBill(tx, bill)) {
+        throw AppError.conflict(
+          "An order was added to this table while you were paying. Open the bill again to see the new total.",
+        );
+      }
+
       // Assign gapless invoice number if not already assigned
       if (!invoiceNumber) {
         const inv = await nextInvoiceNumber(tx, bill.branchId, bill.organizationId, now);
@@ -265,20 +279,30 @@ export async function recordPaymentTx(
 
       sessionClosed = true;
 
-      // Transition remaining active orders on this session to 'settled'
-      await tx
-        .update(orders)
-        .set({
-          status: "settled",
-          statusChangedAt: now,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(orders.tableSessionId, bill.tableSessionId),
-            inArray(orders.status, ["confirmed", "in_preparation", "ready", "served"]),
-          ),
-        );
+      // Settle the active orders that are on this bill, and only those.
+      const billed = await tx
+        .selectDistinct({ orderId: billLines.orderId })
+        .from(billLines)
+        .where(eq(billLines.billId, bill.id));
+      if (billed.length > 0) {
+        await tx
+          .update(orders)
+          .set({
+            status: "settled",
+            statusChangedAt: now,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(orders.tableSessionId, bill.tableSessionId),
+              inArray(
+                orders.id,
+                billed.map((b) => b.orderId),
+              ),
+              inArray(orders.status, ["confirmed", "in_preparation", "ready", "served"]),
+            ),
+          );
+      }
 
       await emitEvent(tx, {
         organizationId: bill.organizationId,
