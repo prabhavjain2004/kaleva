@@ -502,3 +502,11 @@ Built on `dev` from [counter-service.md](./counter-service.md). The screens are 
 | A110 | The "Floor View" card for a walk-up or takeaway order reads "Walk-up token 12" instead of "Walk-up #012". | The token is what staff call out. |
 
 Not built (see counter-service.md "Not in this scope"): Track my token, a Ready board display, UPI pay-now, web push, personal order QRs, an unpaid report, sound alerts. The integration test `tests/integration/counter-service.test.ts` clears `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for itself, because the typed-name path is what it covers. Other order tests that use the typed form need Google switched off in the environment too.
+
+## Billing money fixes (2026-10-27)
+
+Fixes for GitHub issues #31 to #34 and #38. Decisions taken while fixing, all easy to reverse:
+
+| # | Decision | Why and how to reverse |
+|---|---|---|
+| A111 | A table visit is priced under the tax mode and service charge of its **first order**. A later order at the same open table, and the bill, use those terms even if an Admin has changed the settings since. The next visit gets the new terms. Editing an order before confirming it also keeps the order's own terms. Issue #33. | The bill used the live settings while each order had saved a snapshot, so the two could disagree. One set of terms per visit keeps the bill equal to what the guests were shown. A session that mixed terms before this change is billed on its first order's terms. To reverse, price new orders from the live settings again and read them in `recalculateBillTx`. |

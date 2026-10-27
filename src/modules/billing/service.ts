@@ -1,4 +1,4 @@
-import { and, eq, inArray, not } from "drizzle-orm";
+import { and, asc, eq, inArray, not, notInArray } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
@@ -140,20 +140,48 @@ export async function recalculateBillTx(
       ? await tx.select().from(orderLines).where(inArray(orderLines.orderId, orderIds))
       : [];
 
-  // Fetch outlet settings
-  const [bSettings] = await tx
-    .select()
-    .from(branchSettings)
-    .where(eq(branchSettings.branchId, bill.branchId))
+  // The bill uses the tax and service-charge terms the table's first order was placed under, not whatever the outlet has set
+  // now, so an Admin changing them while the table is open cannot make the bill disagree with what the guests were shown.
+  // Orders placed later at the same table are priced under the same terms (readSessionPricing in orders/session-pricing.ts,
+  // which finds the same order). A session with no order yet has nothing to price, so it falls back to the outlet's settings.
+  const [firstOrder] = await tx
+    .select({
+      pricesIncludeTax: orders.pricesIncludeTax,
+      serviceChargeBps: orders.serviceChargeBps,
+      serviceChargeTaxable: orders.serviceChargeTaxable,
+    })
+    .from(orders)
+    .where(
+      and(
+        eq(orders.tableSessionId, bill.tableSessionId),
+        notInArray(orders.status, ["rejected", "cancelled"]),
+      ),
+    )
+    .orderBy(asc(orders.placedAt), asc(orders.orderNumber))
     .limit(1);
 
-  const [scSettings] = await tx
-    .select()
-    .from(serviceChargeSettings)
-    .where(eq(serviceChargeSettings.branchId, bill.branchId))
-    .limit(1);
+  let terms: { pricesIncludeTax: boolean; serviceChargeBps: number; serviceChargeTaxable: boolean };
+  if (firstOrder) {
+    terms = firstOrder;
+  } else {
+    const [bSettings] = await tx
+      .select()
+      .from(branchSettings)
+      .where(eq(branchSettings.branchId, bill.branchId))
+      .limit(1);
+    const [scSettings] = await tx
+      .select()
+      .from(serviceChargeSettings)
+      .where(eq(serviceChargeSettings.branchId, bill.branchId))
+      .limit(1);
+    terms = {
+      pricesIncludeTax: bSettings?.pricesIncludeTax ?? false,
+      serviceChargeBps: scSettings?.enabled ? scSettings.rateBp : 0,
+      serviceChargeTaxable: scSettings?.taxable ?? false,
+    };
+  }
 
-  const pricingMode = bSettings?.pricesIncludeTax ? "tax_inclusive" : "tax_exclusive";
+  const pricingMode = terms.pricesIncludeTax ? "tax_inclusive" : "tax_exclusive";
 
   // Fetch existing bill adjustments
   const adjustments = await tx
@@ -209,9 +237,9 @@ export async function recalculateBillTx(
     billDiscount,
     pricingMode,
     serviceCharge: {
-      enabled: scSettings?.enabled ?? false,
-      rateBp: scSettings?.rateBp ?? 0,
-      taxable: scSettings?.taxable ?? false,
+      enabled: terms.serviceChargeBps > 0,
+      rateBp: terms.serviceChargeBps,
+      taxable: terms.serviceChargeTaxable,
     },
     paidPaise: bill.paidPaise,
     refundedPaise: bill.refundedPaise,

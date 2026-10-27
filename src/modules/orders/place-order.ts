@@ -43,6 +43,7 @@ import {
 } from "./sessions";
 import type { TableContext } from "./table-context";
 import { insertOrder } from "./create-order";
+import { priceUnderSessionTerms } from "./session-pricing";
 import { TOKEN_HOLDING_STATUSES } from "./token";
 import { toOrderView, type OrderView } from "./views";
 
@@ -394,6 +395,11 @@ export const placeOrder = defineService(
           }
           if (!session || !participantId) throw new Error("No session for the order");
 
+          // A table already ordering keeps the tax and service-charge terms of its first order, so the bill matches what guests saw.
+          const terms = await priceUnderSessionTerms(tx, session.id, pricingSettings, priced, (p) =>
+            priceCart(input.cart, menu, p, now),
+          );
+
           const date = businessDate(now, branch.timezone, branch.businessDayCutoff);
           const { orderId } = await insertOrder(tx, {
             organizationId: table.organizationId,
@@ -414,8 +420,8 @@ export const placeOrder = defineService(
               required: !counter && settings.orderConfirmationRequired,
               timeoutMinutes: settings.confirmationTimeoutMinutes,
             },
-            pricing: pricingSettings,
-            priced,
+            pricing: terms.pricing,
+            priced: terms.priced,
             issueToken: counter,
           });
           return { orderId, participantId, participantName, newParticipant };
