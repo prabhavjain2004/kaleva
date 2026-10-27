@@ -8,7 +8,7 @@ import { formatInZone } from "@/lib/time";
 import { registerOutboxConsumer } from "@/lib/outbox";
 import { can, forTenant, type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
-import { getReceiptViewData } from "@/modules/billing";
+import { getReceiptViewData, taxDisplayLines } from "@/modules/billing";
 import { bills } from "@/modules/billing/schema";
 import { preparationTickets, ticketItems } from "@/modules/orders/schema";
 import { stations } from "@/modules/stations/schema";
@@ -255,6 +255,7 @@ export const printReceipt = defineService(
       const doc = receiptDocument(
         {
           restaurantName: data.restaurantName,
+          legalName: data.legalName,
           branchName: data.branchName,
           branchAddress: data.branchAddress,
           gstin: data.gstin,
@@ -271,6 +272,7 @@ export const printReceipt = defineService(
           discountPaise: data.discountPaise,
           serviceChargePaise: data.serviceChargePaise,
           taxTotalPaise: data.taxTotalPaise,
+          taxLines: taxDisplayLines(data.taxBreakup),
           roundOffPaise: data.roundOffPaise,
           totalPaise: data.totalPaise,
           payments: data.payments.map((p) => ({ method: p.method, amountPaise: p.amountPaise })),

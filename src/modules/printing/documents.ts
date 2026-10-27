@@ -35,6 +35,8 @@ export function ticketDocument(data: TicketPrintData): PrintDocument {
 
 export type ReceiptPrintData = {
   restaurantName: string;
+  /** The registered business name, printed under the restaurant name when it is different. */
+  legalName?: string | null;
   branchName: string;
   branchAddress: string | null;
   gstin: string | null;
@@ -47,6 +49,8 @@ export type ReceiptPrintData = {
   discountPaise: number;
   serviceChargePaise: number;
   taxTotalPaise: number;
+  /** The tax as it is printed, for example CGST and SGST lines. When empty, one "Tax" line is printed. */
+  taxLines?: { label: string; taxPaise: number }[];
   roundOffPaise: number;
   totalPaise: number;
   payments: { method: string; amountPaise: number }[];
@@ -65,8 +69,11 @@ export function receiptDocument(data: ReceiptPrintData, paperWidthMm: number): P
   const rule: PrintLine = { text: "-".repeat(width) };
   const lines: PrintLine[] = [
     { text: data.restaurantName, align: "center", bold: true, large: true },
-    { text: data.branchName, align: "center" },
   ];
+  if (data.legalName && data.legalName.toLowerCase() !== data.restaurantName.toLowerCase()) {
+    lines.push({ text: data.legalName, align: "center" });
+  }
+  lines.push({ text: data.branchName, align: "center" });
   if (data.branchAddress) lines.push({ text: data.branchAddress, align: "center" });
   if (data.gstin) lines.push({ text: `GSTIN ${data.gstin}`, align: "center" });
   lines.push(rule);
@@ -80,7 +87,11 @@ export function receiptDocument(data: ReceiptPrintData, paperWidthMm: number): P
   lines.push({ text: twoColumns("Subtotal", formatInr(data.subtotalPaise), width) });
   if (data.discountPaise > 0) lines.push({ text: twoColumns("Discount", `-${formatInr(data.discountPaise)}`, width) });
   if (data.serviceChargePaise > 0) lines.push({ text: twoColumns("Service charge", formatInr(data.serviceChargePaise), width) });
-  if (data.taxTotalPaise > 0) lines.push({ text: twoColumns("Tax", formatInr(data.taxTotalPaise), width) });
+  if (data.taxLines && data.taxLines.length > 0) {
+    for (const t of data.taxLines) lines.push({ text: twoColumns(t.label, formatInr(t.taxPaise), width) });
+  } else if (data.taxTotalPaise > 0) {
+    lines.push({ text: twoColumns("Tax", formatInr(data.taxTotalPaise), width) });
+  }
   if (data.roundOffPaise !== 0) lines.push({ text: twoColumns("Round off", formatInr(data.roundOffPaise), width) });
   lines.push({ text: twoColumns("TOTAL", formatInr(data.totalPaise), width), bold: true });
   for (const p of data.payments) {

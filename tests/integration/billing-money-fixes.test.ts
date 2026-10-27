@@ -18,7 +18,14 @@ import {
 import { saveTaxMode } from "@/modules/outlets";
 import { createTable, getTableQr } from "@/modules/tables";
 import { addTaxRate, saveServiceCharge, saveTaxDetails } from "@/modules/taxes";
-import { getOrCreateBillForSession, recordPayment } from "@/modules/billing";
+import {
+  getOrCreateBillForSession,
+  getReceiptViewData,
+  recordPayment,
+  taxDisplayLines,
+} from "@/modules/billing";
+import { eq } from "drizzle-orm";
+import { branches } from "@/modules/tenancy/schema";
 import { withScope } from "@/lib/db/scope";
 import { orders } from "@/modules/orders/schema";
 import { makeTenant, type Tenant } from "../support/fixtures";
@@ -265,5 +272,43 @@ describe("#31 an order placed after a part-payment is billed, never settled for 
     expect(rest.billStatus).toBe("paid");
     expect(rest.sessionClosed).toBe(true);
     expect(await statusesOf(R, [first.order.id, late.order.id])).toEqual(["settled", "settled"]);
+  });
+});
+
+describe("#34 a receipt carries the restaurant's registration details and the tax split", () => {
+  it("shows the legal name, GSTIN and outlet address, and splits GST into CGST and SGST", async () => {
+    const R = await restaurant("receipt");
+    await withScope({ orgId: R.T.orgId, userId: R.T.owner.id, branchIds: "*" }, (tx) =>
+      tx
+        .update(branches)
+        .set({
+          addressLine1: "12 MG Road",
+          city: "Pune",
+          state: "Maharashtra",
+          postalCode: "411001",
+        })
+        .where(eq(branches.id, R.T.branchId)),
+    );
+    const table = await R.table("T-01");
+    await order(R, table);
+    const bill = await getOrCreateBillForSession(R.T.ownerCtx, await sessionOf(R, table));
+    await recordPayment(R.T.ownerCtx, bill.id, {
+      method: "cash",
+      amountPaise: bill.duePaise,
+      idempotencyKey: `pay-${randomUUID()}`,
+    });
+
+    const receipt = await getReceiptViewData(bill.id, R.T.orgId);
+    expect(receipt.legalName).toBe("Kaleva Hospitality Pvt Ltd");
+    expect(receipt.gstin).toBe("27AAPFU0939F1ZV");
+    expect(receipt.branchAddress).toBe("12 MG Road, Pune, Maharashtra 411001");
+
+    // 5% GST on a 200 rupee dish is 10 rupees, shown as 5 CGST and 5 SGST. The bill's total tax is not changed.
+    const tax = taxDisplayLines(receipt.taxBreakup);
+    expect(tax).toEqual([
+      { label: "CGST 2.5%", taxPaise: 500 },
+      { label: "SGST 2.5%", taxPaise: 500 },
+    ]);
+    expect(tax.reduce((sum, t) => sum + t.taxPaise, 0)).toBe(receipt.taxTotalPaise);
   });
 });

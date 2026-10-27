@@ -30,3 +30,5 @@ export type {
 export type {
   ReceiptViewData,
 } from "./receipt";
+
+export { taxDisplayLines, type TaxDisplayLine } from "./tax-split";
