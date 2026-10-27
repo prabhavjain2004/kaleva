@@ -15,6 +15,8 @@ export type OrderLineView = {
 export type OrderView = {
   id: string;
   orderNumber: number;
+  /** The small number a counter guest is called by, 1 to 999. Null for a table order. */
+  tokenNumber: number | null;
   status: OrderStatusValue;
   /** Set when the restaurant declined the order and said why. */
   rejectedReason: string | null;
@@ -53,6 +55,7 @@ export function toOrderView(
   return {
     id: r.id,
     orderNumber: r.orderNumber,
+    tokenNumber: r.tokenNumber,
     status: r.status as OrderStatusValue,
     rejectedReason: r.rejectedReason,
     placedAt: r.placedAt.toISOString(),

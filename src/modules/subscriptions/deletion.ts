@@ -233,6 +233,7 @@ export const executeDueDeletions = defineService(
               outletBand: null,
               menuSameness: null,
               prepStyle: null,
+              serviceStyle: null,
               teamSize: null,
               menuStart: null,
               updatedAt: now,

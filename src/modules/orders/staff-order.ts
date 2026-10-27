@@ -29,6 +29,8 @@ import { getOrCreateOpenSession, openSoloSession, type LiveSession } from "./ses
 export type StaffOrderResult = {
   orderId: string;
   orderNumber: number;
+  /** The small number to call out for a walk-up or takeaway order. Null for a table order. */
+  tokenNumber: number | null;
   totalPaise: number;
   serviceType: ServiceType;
   /** "Table 4", "Walk-up" or "Takeaway". */
@@ -230,7 +232,9 @@ export const placeStaffOrder = defineService(
             phone,
           });
 
-          const { orderId, orderNumber } = await insertOrder(tx, {
+          const { orderId, orderNumber, tokenNumber } = await insertOrder(tx, {
+            // A walk-up or takeaway guest is called by a small token; a table is found by its table.
+            issueToken: input.serviceType !== "dine_in",
             organizationId: ctx.orgId,
             branchId: input.branchId,
             tableId,
@@ -259,6 +263,7 @@ export const placeStaffOrder = defineService(
             entity: { type: "order", id: orderId },
             after: {
               orderNumber,
+              tokenNumber,
               serviceType: input.serviceType,
               place: placeLabel,
               totalPaise: priced.totals.totalPaise,
@@ -269,6 +274,7 @@ export const placeStaffOrder = defineService(
           return {
             orderId,
             orderNumber,
+            tokenNumber,
             totalPaise: priced.totals.totalPaise,
             serviceType: input.serviceType,
             placeLabel,

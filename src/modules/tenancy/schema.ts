@@ -42,6 +42,8 @@ export const organizations = pgTable(
     outletBand: text("outlet_band"),
     menuSameness: text("menu_sameness"),
     prepStyle: text("prep_style"),
+    /** How guests get their order: `table`, `counter` or `both`. Empty means `table` (counter-service.md D1). */
+    serviceStyle: text("service_style"),
     teamSize: text("team_size"),
     gstRegistered: boolean("gst_registered"),
     menuStart: text("menu_start"),
@@ -54,6 +56,10 @@ export const organizations = pgTable(
   },
   (t) => [
     check("organizations_outlet_mode_chk", sql`${t.outletMode} in ('single', 'multi')`),
+    check(
+      "organizations_service_style_chk",
+      sql`${t.serviceStyle} is null or ${t.serviceStyle} in ('table', 'counter', 'both')`,
+    ),
     check(
       "organizations_status_chk",
       sql`${t.status} in ('active', 'suspended', 'pending_deletion', 'deleted')`,

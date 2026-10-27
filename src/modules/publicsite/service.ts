@@ -196,6 +196,8 @@ export type TableMenu = {
   brand: PublicBrand;
   outlet: PublicOutlet;
   table: { id: string; label: string };
+  /** True for the Counter QR: no table, one order per guest, a small token (counter-service.md). */
+  counter: boolean;
   menu: PublicMenu;
   /** Whether guests can order right now, and if not, why (UX_4.4.2). */
   ordering: { open: boolean; reason: "closed" | "off" | null };
@@ -228,6 +230,7 @@ export async function loadTableMenu(
       brand,
       outlet,
       table: { id: scanned.tableId, label: scanned.label },
+      counter: scanned.kind === "walk_up",
       menu,
       ordering: { open: reason === null, reason },
     };

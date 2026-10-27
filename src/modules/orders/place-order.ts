@@ -1,5 +1,6 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
+import type { Tx } from "@/lib/db";
 import { forVerifiedTable } from "@/lib/db/scope";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
@@ -20,7 +21,13 @@ import {
   participantTokenHash,
   phoneLookupHash,
 } from "./participants";
-import { customerSchema, displayNameFrom, phoneOnlySchema } from "./phone";
+import {
+  counterCustomerSchema,
+  customerSchema,
+  displayNameFrom,
+  optionalPhoneSchema,
+  phoneOnlySchema,
+} from "./phone";
 import {
   orderLines,
   orders,
@@ -31,10 +38,12 @@ import {
   assertAcceptsOrders,
   findParticipant,
   getOrCreateOpenSession,
+  openSoloSession,
   type LiveSession,
 } from "./sessions";
 import type { TableContext } from "./table-context";
 import { insertOrder } from "./create-order";
+import { TOKEN_HOLDING_STATUSES } from "./token";
 import { toOrderView, type OrderView } from "./views";
 
 /**
@@ -134,6 +143,88 @@ function guestFromGoogle(
   return { name: displayNameFrom(identity.name, identity.email), phone };
 }
 
+/** Name, and a number only if the guest gave one, from the typed form at the counter. */
+function counterGuestFromForm(customerInput: unknown): { name: string; phone: string | null } {
+  if (customerInput === undefined || customerInput === null) {
+    throw customerRequired("Add your name to place your order.");
+  }
+  const customer = counterCustomerSchema.safeParse(customerInput);
+  if (!customer.success) {
+    const fields: Record<string, string[]> = {};
+    for (const issue of customer.error.issues) {
+      (fields[String(issue.path[0] ?? "customer")] ??= []).push(issue.message);
+    }
+    throw new AppError("validation_failed", customer.error.issues[0]?.message ?? "Check your details.", {
+      fields,
+      details: { reason: "customer_required" },
+    });
+  }
+  return { name: customer.data.name, phone: customer.data.phone || null };
+}
+
+/** Name from the Google account. A number is used if the guest typed one or one is remembered, and never asked for. */
+function counterGuestFromGoogle(
+  identity: CustomerIdentity | null,
+  customerInput: unknown,
+): { name: string; phone: string | null } {
+  if (!identity) throw signInRequired();
+  let phone: string | null = null;
+  if (customerInput !== undefined && customerInput !== null) {
+    const typed = optionalPhoneSchema.safeParse(customerInput);
+    if (!typed.success) {
+      throw new AppError("validation_failed", typed.error.issues[0]?.message ?? "Check your number.", {
+        fields: { phone: [typed.error.issues[0]?.message ?? "Check your number."] },
+        details: { reason: "customer_required" },
+      });
+    }
+    phone = typed.data.phone || null;
+  }
+  return { name: displayNameFrom(identity.name, identity.email), phone: phone ?? rememberedPhone(identity) };
+}
+
+/**
+ * A guest at the counter can have one order being made at a time (counter-service.md D10). Without prepayment this is the cheap
+ * guard against orders placed from far away: the same Google account, the same phone, or the same device must collect the order
+ * before placing another.
+ */
+async function assertNoOpenCounterOrder(
+  tx: Tx,
+  at: {
+    branchId: string;
+    identityId: string | null;
+    deviceToken: string | null;
+    phoneHash: string | null;
+  },
+): Promise<void> {
+  const same = [
+    at.identityId ? eq(sessionParticipants.customerUserId, at.identityId) : undefined,
+    at.deviceToken ? eq(sessionParticipants.deviceTokenHash, participantTokenHash(at.deviceToken)) : undefined,
+    at.phoneHash ? eq(sessionParticipants.phoneHash, at.phoneHash) : undefined,
+  ].filter((c): c is NonNullable<typeof c> => c !== undefined);
+  if (same.length === 0) return;
+  const [open] = await tx
+    .select({ id: orders.id })
+    .from(orders)
+    .innerJoin(sessionParticipants, eq(sessionParticipants.id, orders.participantId))
+    .innerJoin(tableSessions, eq(tableSessions.id, orders.tableSessionId))
+    .where(
+      and(
+        eq(orders.branchId, at.branchId),
+        eq(tableSessions.solo, true),
+        inArray(orders.status, [...TOKEN_HOLDING_STATUSES]),
+        or(...same),
+      ),
+    )
+    .limit(1);
+  if (open) {
+    throw new AppError(
+      "rule_violation",
+      "You already have an order being made. Collect it, then you can order again.",
+      { details: { reason: "open_order_exists" } },
+    );
+  }
+}
+
 export const placeOrder = defineService(
   "orders.placeOrder",
   async (
@@ -197,13 +288,18 @@ export const placeOrder = defineService(
             );
           }
 
+          // The Counter QR: every order is its own session, called by a small token, and goes straight to the kitchen.
+          const counter = tableRow.kind === "walk_up";
+          const validToken =
+            participantToken && isParticipantToken(participantToken) ? participantToken : null;
+
           // Who is ordering, and in which session.
           let session: LiveSession | null = null;
           let participantId: string | null = null;
           let participantName = "";
           let newParticipant = false;
-          if (participantToken && isParticipantToken(participantToken)) {
-            const known = await findParticipant(tx, table.tableId, participantToken);
+          if (!counter && validToken) {
+            const known = await findParticipant(tx, table.tableId, validToken);
             if (known) {
               session = {
                 id: known.sessionId,
@@ -217,18 +313,37 @@ export const placeOrder = defineService(
           }
           if (!participantId) {
             // The first order of a visit needs a Google sign-in and a number (UX_4.5.1). Without Google configured it
-            // falls back to a typed name and number.
-            const guest = viaGoogle
-              ? guestFromGoogle(identity, input.customer)
-              : guestFromForm(input.customer);
-            session = await getOrCreateOpenSession(tx, {
-              organizationId: table.organizationId,
-              branchId: table.branchId,
-              tableId: table.tableId,
-              isTest: table.test,
-            });
+            // falls back to a typed name and number. At the counter the number is optional.
+            const guest: { name: string; phone: string | null } = counter
+              ? viaGoogle
+                ? counterGuestFromGoogle(identity, input.customer)
+                : counterGuestFromForm(input.customer)
+              : viaGoogle
+                ? guestFromGoogle(identity, input.customer)
+                : guestFromForm(input.customer);
+            if (counter) {
+              await assertNoOpenCounterOrder(tx, {
+                branchId: table.branchId,
+                identityId: viaGoogle ? (identity?.id ?? null) : null,
+                deviceToken: validToken,
+                phoneHash: guest.phone ? phoneLookupHash(guest.phone) : null,
+              });
+            }
+            session = counter
+              ? await openSoloSession(tx, {
+                  organizationId: table.organizationId,
+                  branchId: table.branchId,
+                  tableId: table.tableId,
+                  isTest: table.test,
+                })
+              : await getOrCreateOpenSession(tx, {
+                  organizationId: table.organizationId,
+                  branchId: table.branchId,
+                  tableId: table.tableId,
+                  isTest: table.test,
+                });
             // A real guest never joins a leftover test session; a test order never joins real guests.
-            if (session.isTest !== table.test) {
+            if (!counter && session.isTest !== table.test) {
               if (table.test) {
                 throw AppError.rule(
                   "This table has guests right now. Use a free table for your test order.",
@@ -259,8 +374,9 @@ export const placeOrder = defineService(
                 branchId: table.branchId,
                 tableSessionId: session.id,
                 displayName: guest.name,
-                phoneEncrypted: encryptPhone(guest.phone),
-                phoneHash: phoneLookupHash(guest.phone),
+                // A guest at the counter who gave no number is stored with the same empty markers staff orders use.
+                phoneEncrypted: guest.phone ? encryptPhone(guest.phone) : "",
+                phoneHash: guest.phone ? phoneLookupHash(guest.phone) : "none",
                 deviceTokenHash: participantTokenHash(token),
                 customerUserId: viaGoogle ? (identity?.id ?? null) : null,
               })
@@ -289,15 +405,18 @@ export const placeOrder = defineService(
             now,
             businessDate: date,
             idempotencyKey: key,
-            initialStatus: settings.orderConfirmationRequired ? "pending_confirmation" : "confirmed",
+            // The counter has no accept step: the order is on the board the moment it is placed (counter-service.md D6).
+            initialStatus:
+              !counter && settings.orderConfirmationRequired ? "pending_confirmation" : "confirmed",
             placedBy: { type: "customer", id: participantId },
             confirmedBy: { type: "system", id: "auto_accept" },
             confirmation: {
-              required: settings.orderConfirmationRequired,
+              required: !counter && settings.orderConfirmationRequired,
               timeoutMinutes: settings.confirmationTimeoutMinutes,
             },
             pricing: pricingSettings,
             priced,
+            issueToken: counter,
           });
           return { orderId, participantId, participantName, newParticipant };
         },

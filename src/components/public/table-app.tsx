@@ -5,7 +5,7 @@ import * as React from "react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Armchair, Bell, Check, Receipt, ShoppingBag } from "lucide-react";
+import { Armchair, Bell, Check, Receipt, ShoppingBag, Store } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -61,6 +61,7 @@ export function TableApp({
   token,
   testMode,
   table,
+  counter,
   brand,
   outlet,
   menu,
@@ -73,6 +74,8 @@ export function TableApp({
   token: string;
   testMode: boolean;
   table: { id: string; label: string };
+  /** The Counter QR: no table, no waiter, no shared bill. Each order is the guest's own and is called by a small token. */
+  counter: boolean;
   brand: { name: string; handle: string };
   outlet: { name: string; timezone: string };
   menu: PublicMenu;
@@ -321,7 +324,11 @@ export function TableApp({
     const err = failure?.error;
     if (err?.code === "not_found" || err?.details?.reason === "table_context_missing") {
       entered.current = null;
-      setGeneralError("Your table session ended. Scan the code on your table again.");
+      setGeneralError(
+        counter
+          ? "This page timed out. Scan the QR code at the counter again."
+          : "Your table session ended. Scan the code on your table again.",
+      );
       return;
     }
     if (err?.details?.reason === "sign_in_required") {
@@ -379,7 +386,7 @@ export function TableApp({
     ? t("banner.closed")
     : paused
       ? t("banner.paused")
-      : people >= 2
+      : people >= 2 && !counter
         ? t("banner.people", { table: table.label, count: people })
         : t("banner.canOrder");
 
@@ -402,8 +409,12 @@ export function TableApp({
           </h1>
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-restaurant-on-accent px-3.5 text-base font-semibold text-restaurant-accent">
-              <Armchair className="size-4" aria-hidden="true" />
-              {table.label}
+              {counter ? (
+                <Store className="size-4" aria-hidden="true" />
+              ) : (
+                <Armchair className="size-4" aria-hidden="true" />
+              )}
+              {counter ? "Order at the counter" : table.label}
             </span>
             <span
               role="status"
@@ -427,6 +438,7 @@ export function TableApp({
 
       {closedTable ? (
         <ThankYou
+          counter={counter}
           brand={brand}
           receiptPath={tracking?.receiptPath ?? null}
           canOrder={ordering.open}
@@ -486,8 +498,11 @@ export function TableApp({
               timezone={outlet.timezone}
               tableLabel={table.label}
               canOrder={canOrder}
+              allowAddMore={!counter}
               onAddMore={() => setView("menu")}
               actions={
+                // No waiter and no shared bill at the counter: the guest collects and pays there.
+                counter ? null : (
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
@@ -508,11 +523,13 @@ export function TableApp({
                     {paused ? t("status.billRequested") : (requestBillStatus ?? t("action.requestBill"))}
                   </Button>
                 </div>
+                )
               }
             />
           ) : null}
           {view === "sent" && lastOrder ? (
             <OrderSent
+              counter={counter}
               order={lastOrder}
               table={table.label}
               timezone={outlet.timezone}
@@ -660,6 +677,7 @@ export function TableApp({
                 <p className="text-sm text-text-muted">
                   {menu.pricesIncludeTax ? t("cart.taxesIncluded") : t("cart.taxesAdded")} The
                   restaurant confirms the final price.
+                  {counter ? " You pay at the counter when you collect your order." : ""}
                 </p>
               </div>
             ) : null}
@@ -695,6 +713,7 @@ export function TableApp({
         busy={submitting}
         serverErrors={customerErrors}
         signedInName={signIn.enabled ? signIn.customerName : null}
+        phoneOptional={counter}
         onSubmit={(c) => {
           void place(c);
         }}
@@ -718,12 +737,14 @@ function Row({ label, paise, strong = false }: { label: string; paise: number; s
 
 /** "Sent to the restaurant" or "Order received" on a ticket slip (UX_4.7.6). */
 function OrderSent({
+  counter,
   order,
   table,
   timezone,
   onMore,
   onOrders,
 }: {
+  counter: boolean;
   order: OrderView;
   table: string;
   timezone: string;
@@ -731,6 +752,32 @@ function OrderSent({
   onOrders: () => void;
 }) {
   const copy = orderSentCopy(order.confirmationRequired);
+  if (counter && order.tokenNumber !== null) {
+    // The token is the whole point of this screen: it is what the guest is called by (counter-service.md D4).
+    return (
+      <div className="flex flex-col gap-4 px-4 py-6" role="status">
+        <div className="flex flex-col items-center gap-1 rounded-(--card-radius) border border-border bg-surface px-4 py-8 text-center">
+          <p className="flex items-center gap-2 text-lg font-semibold">
+            <Check className="size-5 text-success" aria-hidden="true" />
+            Order received
+          </p>
+          <p className="text-text-muted">Your token</p>
+          <p className="font-mono text-8xl leading-none font-bold tracking-tight" aria-label={`Token ${order.tokenNumber}`}>
+            {order.tokenNumber}
+          </p>
+          <p className="max-w-prose pt-2 text-text-muted">
+            We are making it now. Come to the counter when your token is called, and pay there.
+          </p>
+        </div>
+        <OrderSlip order={order} timezone={timezone} />
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={onOrders}>
+            See your order
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-4 px-4 py-6" role="status">
       <div className="flex flex-col gap-1">
@@ -766,11 +813,13 @@ function OrderSent({
  * new session at the table and asks for their name and number like any first order.
  */
 function ThankYou({
+  counter,
   brand,
   receiptPath,
   canOrder,
   onOrderAgain,
 }: {
+  counter: boolean;
   brand: { name: string; handle: string };
   receiptPath: string | null;
   canOrder: boolean;
@@ -778,9 +827,11 @@ function ThankYou({
 }) {
   return (
     <div className="flex flex-col items-center gap-3 px-4 py-16 text-center" role="status">
-      <h2 className="text-2xl font-semibold">Thank you for dining at {brand.name}</h2>
+      <h2 className="text-2xl font-semibold">
+        {counter ? `Thank you for ordering from ${brand.name}` : `Thank you for dining at ${brand.name}`}
+      </h2>
       <p className="max-w-prose text-text-muted">
-        Your table has been settled. We hope to see you again.
+        {counter ? "Your order has been collected. We hope to see you again." : "Your table has been settled. We hope to see you again."}
       </p>
       <div className="flex flex-wrap items-center justify-center gap-2">
         {canOrder ? (

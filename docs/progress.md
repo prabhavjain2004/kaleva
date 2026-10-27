@@ -972,3 +972,9 @@ Prabhav said to remove all cron jobs from `vercel.json`. The `crons` array is go
 # Note from Prabhav (2026-10-25): screens hidden
 
 Prabhav asked to hide, not remove: the Back office group (Stock, Purchases, Expenses, Guests), Settings "Plan & subscription", "Printers" and "Integrations", and the "Send to printer" button. They do not show in any dashboard or role and their addresses answer 404 (`src/lib/hidden-features.ts`, `src/proxy.ts`). All code, tables, services and tests were kept. The service-day E2E now checks that the addresses answer 404. See `braindump.md`, A97 to A100, for what was hidden, what still runs on the server, and how to bring each back. Phase 9's status above still means "built"; the screens are switched off.
+
+---
+
+# Note from Prabhav (2026-10-27): counter service
+
+A pilot cafe has no tables: a walking crowd, 2 or 3 staff, orders remembered by face. Built on `dev`: the "How do your guests get their order?" setup question, one Counter QR, a separate order and a small daily token (1 to 999) for every guest, staff Quick Order tokens, the two-tap Counter board (Ready, then Collected), no payment before the order (Collected takes it), and table-only screens hidden for counter orders. The brief is [counter-service.md](./counter-service.md); decisions are A101 to A110 in `braindump.md`. Migration `0020_counter_service`. Not built: track-my-token page, Ready board display, UPI pay-now, web push, personal order QRs, unpaid report, sound alerts.

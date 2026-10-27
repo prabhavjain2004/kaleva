@@ -1,9 +1,11 @@
-import { sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
+import { AppError } from "@/lib/errors";
 import { emitEvent } from "@/lib/outbox";
 import type { PricedCart, PricingSettings } from "@/modules/pricing";
 import { branchCounters, orderLines, orderStatusHistory, orders } from "./schema";
 import { createTicketsForOrder } from "./tickets";
+import { pickFreeToken, TOKEN_HOLDING_STATUSES } from "./token";
 
 /** The next short order number for an outlet and business day. Numbers restart each day (Tech_4.7.3). */
 export async function nextOrderNumber(
@@ -22,6 +24,45 @@ export async function nextOrderNumber(
     .returning({ n: branchCounters.lastNumber });
   if (!row) throw new Error("Order counter returned no row");
   return row.n;
+}
+
+/**
+ * The next free counter token for an outlet and business day (counter-service.md D4). The counter row is taken first, so two
+ * orders placed at the same moment get different tokens. Tokens still held by an order that is being made or waiting to be
+ * collected are skipped, so a token never points at two guests.
+ */
+export async function allocateToken(
+  tx: Tx,
+  organizationId: string,
+  branchId: string,
+  date: string,
+): Promise<number> {
+  const [counter] = await tx
+    .insert(branchCounters)
+    .values({ organizationId, branchId, businessDate: date, lastNumber: 0, lastToken: 0 })
+    .onConflictDoUpdate({
+      target: [branchCounters.branchId, branchCounters.businessDate],
+      // Changes nothing; it only takes the row lock until this transaction ends.
+      set: { lastToken: sql`${branchCounters.lastToken}` },
+    })
+    .returning({ last: branchCounters.lastToken });
+  if (!counter) throw new Error("Token counter returned no row");
+  const held = await tx
+    .select({ token: orders.tokenNumber })
+    .from(orders)
+    .where(
+      and(eq(orders.branchId, branchId), inArray(orders.status, [...TOKEN_HOLDING_STATUSES])),
+    );
+  const inUse = new Set(held.flatMap((h) => (h.token === null ? [] : [h.token])));
+  const token = pickFreeToken(counter.last, inUse);
+  if (token === null) {
+    throw AppError.rule("Every counter token is in use right now. Collect a few orders and try again.");
+  }
+  await tx
+    .update(branchCounters)
+    .set({ lastToken: token })
+    .where(and(eq(branchCounters.branchId, branchId), eq(branchCounters.businessDate, date)));
+  return token;
 }
 
 export type NewOrder = {
@@ -43,6 +84,8 @@ export type NewOrder = {
   confirmation: { required: boolean; timeoutMinutes: number };
   pricing: PricingSettings;
   priced: PricedCart;
+  /** True for walk-up and takeaway orders, which are called by a small counter token. */
+  issueToken?: boolean;
 };
 
 /**
@@ -53,9 +96,12 @@ export type NewOrder = {
 export async function insertOrder(
   tx: Tx,
   input: NewOrder,
-): Promise<{ orderId: string; orderNumber: number }> {
+): Promise<{ orderId: string; orderNumber: number; tokenNumber: number | null }> {
   const { organizationId, branchId, tableId, now } = input;
   const number = await nextOrderNumber(tx, organizationId, branchId, input.businessDate);
+  const tokenNumber = input.issueToken
+    ? await allocateToken(tx, organizationId, branchId, input.businessDate)
+    : null;
 
   const [order] = await tx
     .insert(orders)
@@ -66,6 +112,7 @@ export async function insertOrder(
       tableId,
       participantId: input.participantId,
       orderNumber: number,
+      tokenNumber,
       businessDate: input.businessDate,
       status: input.initialStatus,
       statusChangedAt: now,
@@ -121,7 +168,8 @@ export async function insertOrder(
   if (input.initialStatus === "confirmed") {
     await createTicketsForOrder(
       tx,
-      { id: order.id, organizationId, branchId, orderNumber: number, tableId, isTest: input.isTest },
+      // The kitchen calls a counter order by its token, the number the guest was given.
+      { id: order.id, organizationId, branchId, orderNumber: tokenNumber ?? number, tableId, isTest: input.isTest },
       insertedLines.map((l) => ({
         id: l.id,
         stationKey: l.stationKey,
@@ -166,6 +214,7 @@ export async function insertOrder(
   const payload = {
     orderId: order.id,
     orderNumber: number,
+    tokenNumber,
     tableId,
     sessionId: input.tableSessionId,
     isTest: input.isTest,
@@ -188,5 +237,5 @@ export async function insertOrder(
       payload: { ...payload, by: input.confirmedBy.id === "auto_accept" ? "auto_accept" : input.confirmedBy.type },
     });
   }
-  return { orderId: order.id, orderNumber: number };
+  return { orderId: order.id, orderNumber: number, tokenNumber };
 }

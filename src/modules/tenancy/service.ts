@@ -92,6 +92,8 @@ export type OrganizationSummary = {
   name: string;
   outletMode: "single" | "multi";
   status: string;
+  /** `table`, `counter` or `both`; empty means `table`. */
+  serviceStyle: string | null;
 };
 
 /** Reads the organisation the scope belongs to. Used inside `forTenant` transactions by other modules. */
@@ -106,6 +108,7 @@ export async function readOrganization(scope: {
         name: organizations.name,
         outletMode: organizations.outletMode,
         status: organizations.status,
+        serviceStyle: organizations.serviceStyle,
       })
       .from(organizations)
       .where(eq(organizations.id, scope.orgId))

@@ -280,57 +280,60 @@ export async function recalculateBillTx(
 /**
  * Fetches or creates one live bill for an active table session (Tech_6.2.1, PRD_6.2).
  */
+export async function ensureBillTx(tx: Tx, sessionId: string): Promise<string> {
+  // 1. Check if an active bill already exists for this session
+  const [existingBill] = await tx
+    .select()
+    .from(bills)
+    .where(and(eq(bills.tableSessionId, sessionId), not(eq(bills.status, "void"))))
+    .limit(1);
+
+  if (existingBill) {
+    await assertBranchVisible(tx, existingBill.branchId);
+    // Recalculate bill if not frozen
+    if (!existingBill.frozenAt) {
+      await recalculateBillTx(tx, existingBill.id);
+    }
+    return existingBill.id;
+  }
+
+  // 2. Fetch session
+  const [session] = await tx
+    .select()
+    .from(tableSessions)
+    .where(eq(tableSessions.id, sessionId))
+    .limit(1);
+
+  if (!session) {
+    throw AppError.notFound("Table session not found.");
+  }
+
+  await assertBranchVisible(tx, session.branchId);
+
+  // Create new bill row
+  const now = new Date();
+  const [created] = await tx
+    .insert(bills)
+    .values({
+      organizationId: session.organizationId,
+      branchId: session.branchId,
+      tableSessionId: session.id,
+      status: "open",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+
+  // Recalculate and populate lines
+  await recalculateBillTx(tx, created!.id);
+  return created!.id;
+}
+
 export const getOrCreateBillForSession = defineService(
   "billing.getOrCreateBillForSession",
   async (ctx: TenantContext, sessionId: string): Promise<BillDetailView> => {
     return forTenant(ctx, async (tx: Tx) => {
-      // 1. Check if an active bill already exists for this session
-      const [existingBill] = await tx
-        .select()
-        .from(bills)
-        .where(and(eq(bills.tableSessionId, sessionId), not(eq(bills.status, "void"))))
-        .limit(1);
-
-      if (existingBill) {
-        await assertBranchVisible(tx, existingBill.branchId);
-        // Recalculate bill if not frozen
-        if (!existingBill.frozenAt) {
-          await recalculateBillTx(tx, existingBill.id);
-        }
-        return await loadBillDetails(tx, existingBill.id);
-      }
-
-      // 2. Fetch session
-      const [session] = await tx
-        .select()
-        .from(tableSessions)
-        .where(eq(tableSessions.id, sessionId))
-        .limit(1);
-
-      if (!session) {
-        throw AppError.notFound("Table session not found.");
-      }
-
-      await assertBranchVisible(tx, session.branchId);
-
-      // Create new bill row
-      const now = new Date();
-      const [created] = await tx
-        .insert(bills)
-        .values({
-          organizationId: session.organizationId,
-          branchId: session.branchId,
-          tableSessionId: session.id,
-          status: "open",
-          createdAt: now,
-          updatedAt: now,
-        })
-        .returning();
-
-      // Recalculate and populate lines
-      await recalculateBillTx(tx, created!.id);
-
-      return await loadBillDetails(tx, created!.id);
+      return await loadBillDetails(tx, await ensureBillTx(tx, sessionId));
     });
   },
 );

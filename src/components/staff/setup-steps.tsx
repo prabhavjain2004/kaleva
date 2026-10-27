@@ -7,17 +7,22 @@ import { Label } from "@/components/ui/label";
 import { ChoiceCards } from "@/components/shared/choice-cards";
 import { TextField } from "@/components/shared/action-form";
 import { CounterPicker } from "@/components/staff/counter-picker";
-import { MENU_SAMENESS, OUTLET_BANDS, PREP_STYLES, VENUE_TYPES } from "@/modules/onboarding/client";
+import { MENU_SAMENESS, OUTLET_BANDS, PREP_STYLES, SERVICE_STYLES, VENUE_TYPES } from "@/modules/onboarding/client";
 
-/** Questions 1 to 3 of the wizard: the kind of place, how many outlets, and (for several) whether the menu is the same. */
+/**
+ * Questions 1 to 4 of the wizard: the kind of place, how many outlets, (for several) whether the menu is the same, and how
+ * guests get their order. The last one decides whether the setup makes tables, a Counter QR code, or both.
+ */
 export function AboutAnswers({
   venueType,
   outletBand,
   menuSameness,
+  serviceStyle,
 }: {
   venueType: string | null;
   outletBand: string | null;
   menuSameness: string | null;
+  serviceStyle: string | null;
 }) {
   const [band, setBand] = useState(outletBand ?? "one");
   return (
@@ -47,6 +52,12 @@ export function AboutAnswers({
           options={MENU_SAMENESS.map((v) => ({ value: v.value, label: v.label }))}
         />
       ) : null}
+      <ChoiceCards
+        name="serviceStyle"
+        legend="How do your guests get their order?"
+        defaultValue={serviceStyle ?? "table"}
+        options={SERVICE_STYLES.map((v) => ({ value: v.value, label: v.label, description: v.description }))}
+      />
     </>
   );
 }

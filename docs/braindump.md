@@ -471,7 +471,7 @@ Decisions taken (all easy to reverse):
 - Opening hours and the "accept orders from phones" switch do not block staff orders. Dish schedules and sold-out dishes still do.
 - A guest with no phone number is stored with an empty encrypted phone and the hash `none`, the same markers used when personal data is erased. No schema change to `session_participants`.
 - Migration `0019_staff_orders` also grants `orders.create` to existing Cashier access levels.
-- Not built: token numbers, a Counter QR and the Ready/Collected board from [counter-service.md](./counter-service.md).
+- Token numbers, the Counter QR and the Ready/Collected board were built afterwards. See "Counter service" below.
 
 ## Hidden screens (2026-10-25)
 
@@ -483,3 +483,22 @@ Prabhav asked to **hide, not delete**, these from every dashboard. Only the UI i
 | A98 | **Not hidden, still on:** limits and billing rules run on the server as before (plan limits, suspension, the daily subscription run). Only the screens are gone, so an owner cannot change plan from the app. Browser "Print receipt" and "Print QR codes" stay: they use the browser, not a printer setup. | Said plainly so nobody thinks the plan checks were removed. |
 | A99 | Emails about the plan used to link to `/app/settings/subscription`. They now link to `/app` with the label "Open Kaleva", because the old page answers 404. | Reverse together with A97. |
 | A100 | "Printer integration" was read as both **Printers** and **Integrations** (API keys and web addresses), since both sit next to each other in Settings. Both are hidden. | If only Printers was meant, remove `/app/settings/integrations` from the list and put its link back in `settings/layout.tsx`. |
+
+## Counter service (2026-10-27)
+
+Built on `dev` from [counter-service.md](./counter-service.md). The screens are `/app/counter` (the board) and the Counter QR at `/t/<token>`. Decisions taken while building, all easy to reverse:
+
+| # | Decision | Why and how to reverse |
+|---|---|---|
+| A101 | The Counter QR is a normal QR credential on the hidden `walk_up` service point, not a new table kind. Scanning it resolves to `kind = walk_up`, and `placeOrder` treats that as the counter. | The walk-up point already had solo sessions and billing cards. A new kind would have meant a second path through menus, tickets and bills. Reverse by revoking the credential. |
+| A102 | `organizations.service_style` (`table`, `counter`, `both`; empty means `table`) is asked on the About step and editable in Settings. Choosing counter or both creates the Counter QR for the outlet (setup) or for every outlet (Settings). The Counter item in the menu shows only for counter or both. | One answer per restaurant, like the other onboarding answers. Per-outlet styles can come later. |
+| A103 | Tokens are 1 to 999, counting up each business day from 1 and wrapping to 1 after 999, skipping any token still held by an order that is not yet handed over. They are a separate column (`orders.token_number`) from `order_number`, and a partial unique index (`orders_token_active_uq`) enforces that no two held orders share one. Staff orders for walk-up **and takeaway** get a token too. The kitchen ticket shows the token as its number for those orders. | The unique index on `order_number` would break on a wrap. Takeaway guests are called out the same way as walk-ups. |
+| A104 | A Counter QR order skips confirmation: it starts `confirmed` and goes straight to the kitchen and the board, whatever the outlet's "confirm orders" switch says. | counter-service.md D6. The optional "staff accept first" step stays cut. |
+| A105 | **Collected** moves the order to served, then collects the whole bill in one payment, with method `other` and the reference "Collected at the counter". That closes the session as paid, settles the order and gives the gapless invoice number, exactly like a payment at the billing desk. An order of zero rupees closes the session as `no_billable_orders` instead. | counter-service.md D7. The counter does not ask cash or UPI, so payment-method reports show these as "other". If the owner wants the split later, add an optional method to the Collected tap. |
+| A106 | **Ready** marks every open kitchen ticket of the order ready, then the order ready. Anyone with `orders.create`, `tickets.update` or `payments.record` may use it. **Collected** needs `orders.create` or `payments.record`, so kitchen-only staff can make food ready but not take money. | Kitchen staff should not close a bill. |
+| A107 | A guest at the counter keeps to one order at a time: the same Google account, the same phone number or the same device (participant cookie) cannot place another while one is being made or waiting to be collected. | counter-service.md D10, the guard against orders placed from far away without prepayment. It is not a defence against someone with a second phone and account. |
+| A108 | Phone is optional at the counter. With Google sign-in the name comes from the account and no number is asked (a remembered one is used). Without Google the sheet asks for a name only. A guest with no number is stored with the same empty markers staff orders use (`phone_encrypted = ''`, `phone_hash = 'none'`). | counter-service.md D9. No schema change to `session_participants`. |
+| A109 | After **Collected**, the guest's page shows the thank-you screen with "Order again" for 12 hours, the same as a settled table. | Reuses the existing behaviour. A returning guest taps once more to order. |
+| A110 | The "Floor View" card for a walk-up or takeaway order reads "Walk-up token 12" instead of "Walk-up #012". | The token is what staff call out. |
+
+Not built (see counter-service.md "Not in this scope"): Track my token, a Ready board display, UPI pay-now, web push, personal order QRs, an unpaid report, sound alerts. The integration test `tests/integration/counter-service.test.ts` clears `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for itself, because the typed-name path is what it covers. Other order tests that use the typed form need Google switched off in the environment too.

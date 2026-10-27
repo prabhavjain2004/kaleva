@@ -135,6 +135,7 @@ export function holdsAll(
 export const SHIPPED_ROUTES: ReadonlySet<string> = new Set([
   "/app/dashboard",
   "/app/orders",
+  "/app/counter",
   "/app/kitchen",
   "/app/team",
   "/app/access",
@@ -191,6 +192,13 @@ const NAV: Array<NavItem & { anyOf: PermissionId[]; admin?: boolean }> = [
     href: "/app/orders",
     group: "Today",
     anyOf: ["orders.view", "orders.confirm"],
+  },
+  {
+    key: "counter",
+    label: "Counter",
+    href: "/app/counter",
+    group: "Today",
+    anyOf: ["orders.create", "tickets.update", "payments.record"],
   },
   {
     key: "kitchen",

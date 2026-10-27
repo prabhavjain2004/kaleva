@@ -89,6 +89,7 @@ export const getTableBoard = defineService(
                 id: orders.id,
                 sessionId: orders.tableSessionId,
                 orderNumber: orders.orderNumber,
+                tokenNumber: orders.tokenNumber,
                 status: orders.status,
                 totalPaise: orders.totalPaise,
                 placedAt: orders.placedAt,
@@ -153,7 +154,8 @@ export const getTableBoard = defineService(
         const totalPaise = ords
           .filter((o) => o.status !== "rejected" && o.status !== "cancelled")
           .reduce((sum, o) => sum + o.totalPaise, 0);
-        const firstNumber = ords.length > 0 ? Math.min(...ords.map((o) => o.orderNumber)) : null;
+        // A counter guest is known by their token, so the card says that, not the long order number.
+        const first = ords.length > 0 ? ords.reduce((a, b) => (a.orderNumber <= b.orderNumber ? a : b)) : null;
         const guest = soloNameBySession.get(session.id) ?? null;
         return [
           {
@@ -161,9 +163,11 @@ export const getTableBoard = defineService(
             guestName: guest && guest !== STAFF_ORDER_NAME ? guest : null,
             tableId: point.id,
             tableLabel:
-              firstNumber === null
+              first === null
                 ? point.label
-                : `${point.label} #${String(firstNumber).padStart(3, "0")}`,
+                : first.tokenNumber !== null
+                  ? `${point.label} token ${first.tokenNumber}`
+                  : `${point.label} #${String(first.orderNumber).padStart(3, "0")}`,
             seats: 0,
             areaId: null,
             areaName: SERVICE_POINT_AREA,

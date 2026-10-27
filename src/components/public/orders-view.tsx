@@ -11,6 +11,7 @@ import { formatInZone } from "@/lib/time";
 import { useT } from "@/components/public/locale-context";
 import type { MessageKey } from "@/lib/i18n";
 import {
+  counterStatusWord,
   customerStatusWord,
   STAFF_ORDER_NAME,
   type OrderView,
@@ -52,10 +53,12 @@ export function OrderSlip({
     hour: "numeric",
     minute: "2-digit",
   });
+  // A counter order is known by its small token, and has only two steps for the guest: being made, then ready.
+  const token = order.tokenNumber;
   return (
-    <TicketSlip aria-label={`Order ${orderNumberText(order.orderNumber)}`}>
+    <TicketSlip aria-label={token !== null ? `Token ${token}` : `Order ${orderNumberText(order.orderNumber)}`}>
       <TicketSlip.Header
-        number={orderNumberText(order.orderNumber)}
+        number={token !== null ? String(token) : orderNumberText(order.orderNumber)}
         label={
           order.placedBy.mine
             ? (tableLabel ?? "Your order")
@@ -67,7 +70,7 @@ export function OrderSlip({
         trailing={
           <StatusChip
             state={CHIP[order.status] ?? "confirmed"}
-            label={statusLabel(t, order.status)}
+            label={token !== null ? counterStatusWord(order.status) : statusLabel(t, order.status)}
           />
         }
       />
@@ -122,8 +125,11 @@ export function OrdersView({
   tableLabel,
   onAddMore,
   canOrder,
+  allowAddMore = true,
   actions,
 }: {
+  /** False at the counter, where a guest collects an order before placing the next one. */
+  allowAddMore?: boolean;
   tracking: SessionTracking | null;
   /** The time of the last refresh, so waiting times are worked out from data and not from the clock during render. */
   nowMs: number;
@@ -172,7 +178,7 @@ export function OrdersView({
         ))}
       </ol>
       <div className="sticky bottom-0 flex flex-wrap gap-2 border-t border-border bg-bg py-3 pb-safe">
-        {canOrder ? (
+        {canOrder && allowAddMore ? (
           <Button
             onClick={onAddMore}
             className="bg-restaurant-accent text-restaurant-on-accent hover:opacity-90"

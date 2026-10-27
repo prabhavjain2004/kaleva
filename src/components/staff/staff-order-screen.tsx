@@ -458,10 +458,12 @@ export function StaffOrderScreen({
           {placed ? (
             <div className="flex flex-col items-center gap-1 py-2">
               <p className="text-sm text-text-muted">
-                {placed.serviceType === "dine_in" ? "Order number" : "Call out"}
+                {placed.serviceType === "dine_in" ? "Order number" : "Token. Call it out"}
               </p>
               <p className="font-mono text-6xl font-bold tracking-tight">
-                {String(placed.orderNumber).padStart(3, "0")}
+                {placed.tokenNumber !== null
+                  ? placed.tokenNumber
+                  : String(placed.orderNumber).padStart(3, "0")}
               </p>
             </div>
           ) : null}

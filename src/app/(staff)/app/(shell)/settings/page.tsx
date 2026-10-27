@@ -3,7 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ActionForm, SelectField, TextField } from "@/components/shared/action-form";
 import { HandleField } from "@/components/staff/handle-field";
 import { can, reachableBranchIds, requireTenantContext } from "@/modules/access";
-import { VENUE_TYPES, getOnboarding } from "@/modules/onboarding";
+import { SERVICE_STYLES, VENUE_TYPES, getOnboarding } from "@/modules/onboarding";
 import { getCurrentHandle } from "@/modules/publicpage";
 import { readOrganization } from "@/modules/tenancy";
 import { publicHost, publicPageUrl } from "@/lib/public-url";
@@ -38,6 +38,12 @@ export default async function RestaurantSettingsPage() {
                 label="What kind of place is it?"
                 defaultValue={profile.venueType ?? "restaurant"}
                 options={VENUE_TYPES.map((v) => ({ value: v.value, label: v.label }))}
+              />
+              <SelectField
+                name="serviceStyle"
+                label="How do your guests get their order?"
+                defaultValue={profile.serviceStyle ?? "table"}
+                options={SERVICE_STYLES.map((v) => ({ value: v.value, label: v.label }))}
               />
             </ActionForm>
           ) : (

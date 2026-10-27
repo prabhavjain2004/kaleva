@@ -20,7 +20,10 @@ export default async function ShellLayout({ children }: { children: React.ReactN
   const { ctx, session } = req;
   const scope = { orgId: ctx.orgId, userId: ctx.userId, branchIds: reachableBranchIds(ctx) };
   const [org, outlets] = await Promise.all([readOrganization(scope), listBranchesInScope(scope)]);
-  const nav = navigationFor(ctx);
+  // The Counter screen is for restaurants where guests collect at a counter. A table-only restaurant never sees it.
+  const nav = navigationFor(ctx).filter(
+    (item) => item.key !== "counter" || org?.serviceStyle === "counter" || org?.serviceStyle === "both",
+  );
   const jar = await cookies();
   const wanted = jar.get("kaleva-outlet")?.value;
   const activeOutlet = outlets.find((o) => o.id === wanted) ?? outlets[0];

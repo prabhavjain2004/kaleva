@@ -259,6 +259,7 @@ A restaurant business. It owns its outlets, team, menu and everything below.
 | `outlet_band` | text | No |  | Onboarding answer: roughly how many outlets it has. |
 | `menu_sameness` | text | No |  | Onboarding answer: whether all outlets share the same menu. |
 | `prep_style` | text | No |  | Onboarding answer: how food is prepared (for example one kitchen or several counters). |
+| `service_style` | text | No |  | Onboarding answer: how guests get their order: table, counter or both. Empty means table. |
 | `team_size` | text | No |  | Onboarding answer: roughly how big the team is. |
 | `gst_registered` | boolean | No |  | Whether the business is registered for GST. Empty until the owner decides. |
 | `menu_start` | text | No |  | Onboarding answer: how the owner wants to start building the menu. |
@@ -913,6 +914,7 @@ Keeps the last order number handed out for an outlet on a business day.
 | `branch_id` | uuid | Yes | PK, FK → `branches` | The outlet. |
 | `business_date` | date | Yes | PK | The business day. |
 | `last_number` | integer | Yes |  | The last order number used that day. |
+| `last_token` | integer | Yes |  | The last counter token given out that day, 1 to 999, then back to 1. |
 
 ### orders
 
@@ -927,6 +929,7 @@ An order placed by a guest, with its totals frozen at the time it was placed.
 | `table_id` | uuid | Yes |  | The table. |
 | `participant_id` | uuid | Yes | FK → `session_participants` | The guest who placed it. |
 | `order_number` | integer | Yes |  | Short number said out loud, per outlet and business day. |
+| `token_number` | integer | No |  | The small number a counter guest is called by, 1 to 999. Only walk-up and takeaway orders have one. It is free again once the order is collected. |
 | `business_date` | date | Yes |  | The business day it belongs to. |
 | `status` | text | Yes |  | Where the order is: pending_confirmation, confirmed, in_preparation, ready, served, settled, rejected or cancelled. |
 | `status_changed_at` | timestamptz | Yes |  | When the status last changed. |

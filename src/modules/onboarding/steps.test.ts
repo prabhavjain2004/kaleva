@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { STEPS, describeMinutesLeft, minutesLeft, nextStep, stepDefinition, suggestedCounters, visibleSteps } from "./steps";
+import {
+  SERVICE_STYLES,
+  STEPS,
+  describeMinutesLeft,
+  minutesLeft,
+  nextStep,
+  stepDefinition,
+  suggestedCounters,
+  visibleSteps,
+  wantsCounter,
+  wantsTables,
+} from "./steps";
 
 describe("onboarding steps (onboarding-ux.md, Tech_2.1.1)", () => {
   it("lists only steps whose screens exist", () => {
@@ -35,6 +46,28 @@ describe("onboarding steps (onboarding-ux.md, Tech_2.1.1)", () => {
   it("never lets a step needed for go-live be skipped by definition", () => {
     const required = STEPS.filter((s) => s.requiredForGoLive).map((s) => s.id);
     expect(required).toEqual(["about", "tables", "taxes", "menu"]);
+  });
+
+  it("words the tables step for the way guests order (counter-service.md D1)", () => {
+    const title = (serviceStyle: string | null) => visibleSteps({ teamSize: "small", serviceStyle }).find((s) => s.id === "tables")?.title;
+    expect(title(null)).toBe("Tables");
+    expect(title("table")).toBe("Tables");
+    expect(title("counter")).toBe("Counter QR code");
+    expect(title("both")).toBe("Tables and counter QR code");
+    // The step stays required and in the same place whichever way they answer.
+    for (const style of ["table", "counter", "both"]) {
+      const ids = visibleSteps({ teamSize: "small", serviceStyle: style }).map((s) => s.id);
+      expect(ids).toEqual(["about", "outlet", "kitchen", "tables", "taxes", "menu", "team"]);
+    }
+    expect(visibleSteps({ teamSize: "small", serviceStyle: "counter" }).find((s) => s.id === "tables")?.requiredForGoLive).toBe(true);
+  });
+
+  it("knows which codes each answer wants", () => {
+    expect([wantsTables(null), wantsCounter(null)]).toEqual([true, false]);
+    expect([wantsTables("table"), wantsCounter("table")]).toEqual([true, false]);
+    expect([wantsTables("counter"), wantsCounter("counter")]).toEqual([false, true]);
+    expect([wantsTables("both"), wantsCounter("both")]).toEqual([true, true]);
+    expect(SERVICE_STYLES.map((s) => s.value)).toEqual(["table", "counter", "both"]);
   });
 
   it("suggests counters from the kind of place", () => {

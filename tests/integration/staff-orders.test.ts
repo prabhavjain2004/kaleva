@@ -264,7 +264,9 @@ describe("walk-up and takeaway orders", () => {
     const board = await getTableBoard(A.ownerCtx, A.branchId);
     const card = board.find((b) => b.kind === "takeaway" && b.guestName === "Meena");
     expect(card).toMatchObject({ status: "ordering", openOrderCount: 1, totalPaise: placed.totalPaise });
-    expect(card?.tableLabel).toBe(`Takeaway #${String(placed.orderNumber).padStart(3, "0")}`);
+    // A walk-up or takeaway guest is known by their small token (counter-service.md D4).
+    expect(placed.tokenNumber).toBeGreaterThanOrEqual(1);
+    expect(card?.tableLabel).toBe(`Takeaway token ${placed.tokenNumber}`);
     expect(board.filter((b) => b.kind === "table").every((b) => b.seats > 0)).toBe(true);
   });
 

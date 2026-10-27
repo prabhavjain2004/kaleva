@@ -1,6 +1,8 @@
 # Counter service (walk-up cafes)
 
-Status: agreed scope, not yet built. This file is the working brief. When the work is split into tasks, give them IDs in [progress.md](./progress.md) and point the `PRD_`, `HLD_`, `Tech_` and `UX_` items back here.
+Status: **built on `dev` (2026-10-27)**. Features 1 to 11 below are in. The decisions made while building are A101 to A110 in [braindump.md](./braindump.md). This file stays the brief; when the work is split into tasks, give them IDs in [progress.md](./progress.md) and point the `PRD_`, `HLD_`, `Tech_` and `UX_` items back here.
+
+Where to find it: the setup question on the About step (and in Settings), the Counter QR on the setup step and the Counter screen, the board at `/app/counter`, staff Quick Order at `/app/orders/new`, tokens in `src/modules/orders/token.ts`, the board and the two taps in `src/modules/orders/counter.ts`, and the checks in `tests/integration/counter-service.test.ts`.
 
 ## The problem
 
@@ -73,7 +75,7 @@ Postponed until the first outlet has used the basics:
 
 ## Assumptions and open points
 
-- **Collected means paid.** The billing code has not been read for this yet. Before building D7, confirm that an order can be closed as paid without a normal bill, and record the outcome in [braindump.md](./braindump.md).
+- **Collected means paid.** Built (A105): it records one payment with method "other" through the normal bill, so the invoice number and the reports work. The cash or UPI split is not asked.
 - **Token ceiling.** 999 a day is assumed to be far above any real day for these outlets. If an outlet wraps in normal use, lower the display range or add a letter prefix.
 - **Prank orders.** D10 and the Google sign-in are the only guards. If it becomes a problem, add the optional "staff accept first" step, which the existing confirmation setting already supports.
 - **Customers who did not scan** get no phone view of their order. They rely on the staff calling the token.

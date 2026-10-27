@@ -9,6 +9,7 @@ import { audit } from "@/modules/audit";
 import { orders, tableSessions } from "@/modules/orders/schema";
 import { nextInvoiceNumber } from "./invoice";
 import { bills, payments, type PaymentMethod } from "./schema";
+import { ensureBillTx } from "./service";
 
 export type RecordPaymentInput = {
   method: PaymentMethod;
@@ -71,6 +72,34 @@ export const recordPayment = defineService(
     );
   },
 );
+
+/**
+ * Collects everything still due on one session's bill in a single step, for the counter where the guest pays when they pick up
+ * (counter-service.md D7). Makes the bill if there is none, records the payment, and so closes the session and gives the invoice
+ * number, exactly as a payment at the billing desk does. The method is recorded as "other" because the counter does not ask
+ * whether it was cash or UPI. Returns null when nothing is due (an order of zero rupees), so the caller can close the session itself.
+ * The permission check is the caller's.
+ */
+export async function collectSessionBillTx(
+  tx: Tx,
+  actor: PaymentActor,
+  sessionId: string,
+): Promise<{ billId: string; paidPaise: number; invoiceNumber: string | null } | null> {
+  const billId = await ensureBillTx(tx, sessionId);
+  const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).limit(1);
+  if (!bill) throw AppError.notFound("Bill not found.");
+  if (bill.status === "paid") {
+    return { billId, paidPaise: bill.paidPaise, invoiceNumber: bill.invoiceNumber };
+  }
+  if (bill.duePaise <= 0) return null;
+  const result = await recordPaymentTx(tx, actor, billId, {
+    method: "other",
+    amountPaise: bill.duePaise,
+    reference: "Collected at the counter",
+    idempotencyKey: `counter-collect:${sessionId}`,
+  });
+  return { billId, paidPaise: result.amountPaise, invoiceNumber: result.invoiceNumber };
+}
 
 /** Who is recording a payment: a person at the desk, or the system confirming an online payment. */
 export type PaymentActor = { type: "staff"; userId: string } | { type: "system" };

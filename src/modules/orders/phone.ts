@@ -34,17 +34,30 @@ const phoneField = z
     return normalised;
   });
 
+const nameField = z
+  .string()
+  .trim()
+  .min(2, NAME_ERROR)
+  .max(40, NAME_ERROR)
+  // Names are shown to other people at the table, so no markup and no control characters.
+  .refine((v) => !/[<>\u0000-\u001F\u007F]/.test(v), NAME_ERROR);
+
 export const customerSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(2, NAME_ERROR)
-    .max(40, NAME_ERROR)
-    // Names are shown to other people at the table, so no markup and no control characters.
-    .refine((v) => !/[<>\u0000-\u001F\u007F]/.test(v), NAME_ERROR),
+  name: nameField,
   phone: phoneField,
 });
 export type CustomerInput = z.input<typeof customerSchema>;
+
+/** At the counter nobody has time to type a number, so the mobile number is optional (counter-service.md D9). */
+export const counterCustomerSchema = z.object({
+  name: nameField,
+  phone: z.union([z.literal(""), phoneField]).optional(),
+});
+
+/** Like `phoneOnlySchema`, but an empty number is allowed and means none. */
+export const optionalPhoneSchema = z.object({
+  phone: z.union([z.literal(""), phoneField]).optional(),
+});
 
 /** After "Continue with Google" the name comes from the account, so only the number is asked. */
 export const phoneOnlySchema = z.object({ phone: phoneField });

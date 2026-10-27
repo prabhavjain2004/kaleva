@@ -47,6 +47,7 @@ export const AUDIT_ACTIONS = {
   "table.updated": "Table was changed",
   "qr.rotated": "Table QR code was replaced",
   "qr.revoked": "Table QR code was switched off",
+  "qr.counter_created": "The Counter QR code was created",
   "station.created": "Kitchen counter was added",
   "station.updated": "Kitchen counter was changed",
   "station.deleted": "Kitchen counter was removed",
@@ -66,6 +67,8 @@ export const AUDIT_ACTIONS = {
   "session.manual_closed": "A table session was closed manually",
   "order.cancelled": "An order was cancelled or voided",
   "order.created_by_staff": "A member of staff placed an order for a guest",
+  "order.counter_ready": "A counter order was marked ready",
+  "order.counter_collected": "A counter order was collected and paid",
 
   // Billing and payments (Phase 6)
   "bill.split": "A bill was divided into split parts",

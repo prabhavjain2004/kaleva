@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ActionForm, SelectField, TextField } from "@/components/shared/action-form";
 import { SubmitButton } from "@/components/shared/form";
 import { ChoiceCards } from "@/components/shared/choice-cards";
+import { QrCard } from "@/components/shared/qr-card";
 import { HandleField } from "@/components/staff/handle-field";
 import { HelpDialog } from "@/components/staff/help-dialog";
 import { HoursEditor } from "@/components/staff/hours-editor";
@@ -14,10 +15,10 @@ import { TableGroupsEditor } from "@/components/staff/table-groups-editor";
 import { AboutAnswers, KitchenAnswers, TaxAnswers } from "@/components/staff/setup-steps";
 import { forTenant, requireTenantContext } from "@/modules/access";
 import { getBuilderMenu } from "@/modules/menu";
-import { TEAM_SIZES, getOnboarding, hasPublishedMenu, recordStepViewed, stepDefinition, suggestedCounters, type StepId } from "@/modules/onboarding";
+import { TEAM_SIZES, getOnboarding, hasPublishedMenu, recordStepViewed, stepDefinition, suggestedCounters, wantsCounter, type StepId } from "@/modules/onboarding";
 import { getOutletSettings, listOutlets } from "@/modules/outlets";
 import { getCurrentHandle } from "@/modules/publicpage";
-import { countTablesWithLiveQr } from "@/modules/tables";
+import { getCounterQr, listTables } from "@/modules/tables";
 import { getTaxDetails } from "@/modules/taxes";
 import { INDIAN_STATE_OPTIONS, matchIndianState } from "@/lib/indian-states";
 import { publicHost } from "@/lib/public-url";
@@ -37,7 +38,11 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
   if (!def) redirect("/app/dashboard");
   await recordStepViewed(ctx, current);
 
-  const status = state.steps.find((s) => s.id === current)?.status ?? "todo";
+  const shown = state.steps.find((s) => s.id === current);
+  const status = shown?.status ?? "todo";
+  // The tables step is worded for the way guests order (counter-service.md D1), so title and reason come from the step as shown.
+  const title = shown?.title ?? def.title;
+  const why = shown?.why ?? def.why;
 
   return (
     <div className="grid gap-6 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-10">
@@ -45,17 +50,17 @@ export default async function SetupPage({ searchParams }: { searchParams: Promis
         <SetupStepper state={state} current={current} />
       </aside>
       <section className="flex max-w-xl flex-col gap-5" aria-labelledby="step-title">
-        {state.welcomeBack && !requested ? <p className="text-text-muted">Welcome back. You are on {def.title.toLowerCase()}.</p> : null}
+        {state.welcomeBack && !requested ? <p className="text-text-muted">Welcome back. You are on {title.toLowerCase()}.</p> : null}
         <div className="flex flex-col gap-1">
           <h1 id="step-title" className="text-2xl font-semibold">
-            {def.title}
+            {title}
           </h1>
-          <p className="text-text-muted">{def.why}</p>
+          <p className="text-text-muted">{why}</p>
           {def.requiredForGoLive ? <p className="text-sm text-text-muted">Needed before you can take orders.</p> : <p className="text-sm text-text-muted">You can skip this and finish it later.</p>}
         </div>
         {await stepBody(ctx, current, state, status)}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-          <HelpDialog step={def.title} />
+          <HelpDialog step={title} />
           {!def.requiredForGoLive ? (
             <ActionForm action={skipStepAction} hideSubmit className="gap-0">
               <input type="hidden" name="step" value={current} />
@@ -82,7 +87,7 @@ async function stepBody(ctx: Ctx, step: StepId, state: State, status: string) {
       return (
         <ActionForm action={saveAboutStepAction} submit={submit} pending="Saving">
           <TextField name="name" label="Restaurant name" defaultValue={profile.name} autoComplete="organization" required />
-          <AboutAnswers venueType={profile.venueType} outletBand={profile.outletBand} menuSameness={profile.menuSameness} />
+          <AboutAnswers venueType={profile.venueType} outletBand={profile.outletBand} menuSameness={profile.menuSameness} serviceStyle={profile.serviceStyle} />
           <HandleField prefix={publicHost()} defaultValue={handle ?? ""} changing={Boolean(handle)} />
         </ActionForm>
       );
@@ -121,12 +126,44 @@ async function stepBody(ctx: Ctx, step: StepId, state: State, status: string) {
       );
     }
     case "tables": {
-      const live = await forTenant(ctx, (tx) => countTablesWithLiveQr(tx));
+      const outlet = (await listOutlets(ctx))[0];
+      if (!outlet) return null;
+      const style = profile.serviceStyle;
+      const [tableList, counterQr] = await Promise.all([
+        listTables(ctx, outlet.id),
+        wantsCounter(style) ? getCounterQr(ctx, outlet.id) : Promise.resolve(null),
+      ]);
+      // Only real tables count here: the Counter QR is not a table.
+      const live = tableList.filter((t) => t.hasLiveQr).length;
+      if (style === "counter") {
+        return (
+          <div className="flex flex-col gap-4">
+            <p>
+              {counterQr
+                ? "This is your Counter QR code. Print it and stick it where guests queue. Each guest who scans it gets their own order and a token number."
+                : "We make your Counter QR code when you continue. Print it from the Counter screen and stick it where guests queue."}
+            </p>
+            {counterQr ? (
+              <div className="flex flex-col items-start gap-3">
+                <QrCard label={counterQr.label} svg={counterQr.svg} className="w-full max-w-xs" />
+                <Button asChild variant="outline">
+                  <a href={`/app/tables/print?table=${counterQr.tableId}`} target="_blank" rel="noreferrer">
+                    <Printer aria-hidden="true" />
+                    Print the Counter QR code
+                  </a>
+                </Button>
+              </div>
+            ) : null}
+            <ActionForm action={saveTablesStepAction} submit="Continue" pending="Saving" />
+          </div>
+        );
+      }
       if (live > 0) {
         return (
           <div className="flex flex-col gap-4">
             <p>
               You have {live} {live === 1 ? "table" : "tables"} with QR codes. Print them now or add more any time on the Tables screen.
+              {style === "both" ? " Your Counter QR code is made when you continue." : ""}
             </p>
             <div className="flex flex-wrap gap-2">
               <Button asChild variant="outline">
@@ -148,6 +185,7 @@ async function stepBody(ctx: Ctx, step: StepId, state: State, status: string) {
           <p className="text-sm text-text-muted">Not every table seats the same? Add a row for each size, for example 5 tables with 4 seats and 6 tables with 6 seats.</p>
           <TableGroupsEditor />
           <p className="text-sm text-text-muted">Areas are for example Indoor, Rooftop or Garden. You can add more areas later.</p>
+          {style === "both" ? <p className="text-sm text-text-muted">Your Counter QR code is made for you when you continue.</p> : null}
         </ActionForm>
       );
     }

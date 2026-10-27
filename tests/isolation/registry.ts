@@ -146,8 +146,10 @@ import {
   bulkCreateTableGroups,
   bulkCreateTables,
   createArea,
+  createCounterQr,
   createTable,
   deleteArea,
+  getCounterQr,
   getTableQr,
   listAreas,
   listQrCards,
@@ -214,6 +216,7 @@ import {
   confirmOrder,
   declineOrder,
   editAndConfirmOrder,
+  getCounterBoard,
   getSessionTracking,
   getTableBoard,
   listOrderableTables,
@@ -222,6 +225,8 @@ import {
   listTickets,
   loadStaffOrderMenu,
   manualCloseTableSession,
+  markCounterOrderCollected,
+  markCounterOrderReady,
   markOrderServed,
   placeOrder,
   placeStaffOrder,
@@ -548,6 +553,9 @@ export const REGISTRY: Record<string, Entry> = {
     negative: async (f) => refused(updateTable(f.bCtx, f.aTableId, { label: "hijack" })),
   },
   "tables.getTableQr": { negative: async (f) => refused(getTableQr(f.bCtx, f.aTableId)) },
+  // The Counter QR (counter-service.md): B cannot make or read A's counter code.
+  "tables.createCounterQr": { negative: async (f) => refused(createCounterQr(f.bCtx, f.A.branchId)) },
+  "tables.getCounterQr": { negative: async (f) => refused(getCounterQr(f.bCtx, f.A.branchId)) },
   "tables.listQrCards": { negative: async (f) => refused(listQrCards(f.bCtx, f.A.branchId)) },
   "tables.rotateQr": { negative: async (f) => refused(rotateQr(f.bCtx, f.aTableId)) },
   "tables.revokeQr": { negative: async (f) => refused(revokeQr(f.bCtx, f.aTableId)) },
@@ -1162,6 +1170,14 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
       await refused(markOrderServed(f.bCtx, f.aOrderId));
     },
   },
+  // The counter board (counter-service.md): B cannot see A's counter or move A's orders.
+  "orders.getCounterBoard": { negative: async (f) => refused(getCounterBoard(f.bCtx, f.A.branchId)) },
+  "orders.markCounterOrderReady": { negative: async (f) => refused(markCounterOrderReady(f.bCtx, f.aOrderId)) },
+  "orders.markCounterOrderCollected": {
+    negative: async (f) => refused(markCounterOrderCollected(f.bCtx, f.aOrderId)),
+  },
+  "counter.markReadyAction": { coveredBy: "orders.markCounterOrderReady" },
+  "counter.markCollectedAction": { coveredBy: "orders.markCounterOrderCollected" },
   "tickets.listTickets": {
     negative: async (f) => {
       await refused(listTickets(f.bCtx, f.A.branchId));

@@ -58,6 +58,7 @@ export default async function TablePage({
           token={token}
           testMode={sp.test === "1"}
           table={menu.table}
+          counter={menu.counter}
           brand={{ name: menu.brand.name, handle: menu.brand.handle }}
           outlet={{ name: menu.outlet.name, timezone: menu.outlet.timezone }}
           menu={menu.menu}
