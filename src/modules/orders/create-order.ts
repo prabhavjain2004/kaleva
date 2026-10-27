@@ -3,7 +3,15 @@ import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { emitEvent } from "@/lib/outbox";
 import type { PricedCart, PricingSettings } from "@/modules/pricing";
-import { branchCounters, orderLines, orderStatusHistory, orders } from "./schema";
+import {
+  branchCounters,
+  orderLines,
+  orderStatusHistory,
+  orders,
+  tableSessions,
+  type SessionStatus,
+} from "./schema";
+import { assertAcceptsOrders } from "./sessions";
 import { createTicketsForOrder } from "./tickets";
 import { pickFreeToken, TOKEN_HOLDING_STATUSES } from "./token";
 
@@ -98,6 +106,18 @@ export async function insertOrder(
   input: NewOrder,
 ): Promise<{ orderId: string; orderNumber: number; tokenNumber: number | null }> {
   const { organizationId, branchId, tableId, now } = input;
+
+  // Share-lock the session and check it again. A payment that is settling the table holds this row, so an order placed at the
+  // same moment waits for it and then finds the table no longer open for orders, instead of being settled without a bill (#32).
+  const [session] = await tx
+    .select({ status: tableSessions.status })
+    .from(tableSessions)
+    .where(eq(tableSessions.id, input.tableSessionId))
+    .for("share")
+    .limit(1);
+  if (!session) throw AppError.notFound("This table is not taking orders. Please ask a member of staff.");
+  assertAcceptsOrders(session.status as SessionStatus);
+
   const number = await nextOrderNumber(tx, organizationId, branchId, input.businessDate);
   const tokenNumber = input.issueToken
     ? await allocateToken(tx, organizationId, branchId, input.businessDate)

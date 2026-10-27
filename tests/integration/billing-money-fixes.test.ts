@@ -17,7 +17,9 @@ import {
 import { saveTaxMode } from "@/modules/outlets";
 import { createTable, getTableQr } from "@/modules/tables";
 import { addTaxRate, saveServiceCharge, saveTaxDetails } from "@/modules/taxes";
-import { getOrCreateBillForSession } from "@/modules/billing";
+import { getOrCreateBillForSession, recordPayment } from "@/modules/billing";
+import { withScope } from "@/lib/db/scope";
+import { orders } from "@/modules/orders/schema";
 import { makeTenant, type Tenant } from "../support/fixtures";
 import { withTestDatabase } from "../support/harness";
 
@@ -139,5 +141,61 @@ describe("#33 a bill uses the terms its orders were placed under", () => {
     const freshBill = await getOrCreateBillForSession(R.T.ownerCtx, await sessionOf(R, tableTwo));
     expect(freshBill.pricingMode).toBe("tax_inclusive");
     expect(freshBill.totalPaise).toBe(22400);
+  });
+});
+
+/** The status of every order id given, read straight from the table. */
+async function statusesOf(R: Restaurant, orderIds: string[]): Promise<string[]> {
+  const rows = await withScope({ orgId: R.T.orgId, branchIds: [R.T.branchId] }, (tx) =>
+    tx.select({ id: orders.id, status: orders.status }).from(orders),
+  );
+  return orderIds.map((id) => rows.find((r) => r.id === id)?.status ?? "missing");
+}
+
+describe("#32 a payment is worked out from the orders at the table now", () => {
+  it("bills an order placed while the cashier had the bill open, and stops new orders once payment starts", async () => {
+    const R = await restaurant("pay-now");
+    const table = await R.table("T-01");
+    const first = await order(R, table);
+    const sessionId = await sessionOf(R, table);
+
+    // The cashier opens the bill: 220 rupees due.
+    const bill = await getOrCreateBillForSession(R.T.ownerCtx, sessionId);
+    expect(bill.duePaise).toBe(22000);
+
+    // A guest orders again while that bill is on the screen.
+    const second = await order(R, table, { sameGuestAs: first.key });
+
+    // The cashier takes the 220 rupees they saw. The payment is worked out again, so the new order is on the bill and 220
+    // rupees is still owed. The table is not closed and the second order is not settled for free.
+    const part = await recordPayment(R.T.ownerCtx, bill.id, {
+      method: "cash",
+      amountPaise: 22000,
+      idempotencyKey: `pay-${randomUUID()}`,
+    });
+    expect(part.billStatus).toBe("partially_paid");
+    expect(part.duePaise).toBe(22000);
+    expect(part.sessionClosed).toBe(false);
+    expect(await statusesOf(R, [first.order.id, second.order.id])).toEqual([
+      "confirmed",
+      "confirmed",
+    ]);
+
+    // Payment has started, so phones no longer add to the table.
+    const board = await getTableBoard(R.T.ownerCtx, R.T.branchId);
+    expect(board.find((t) => t.tableId === table.tableId)?.status).toBe("bill_requested");
+    await expect(order(R, table, { sameGuestAs: first.key })).rejects.toThrow(
+      /bill has been requested/i,
+    );
+
+    // Paying the rest closes the table and settles both orders.
+    const rest = await recordPayment(R.T.ownerCtx, bill.id, {
+      method: "cash",
+      amountPaise: 22000,
+      idempotencyKey: `pay-${randomUUID()}`,
+    });
+    expect(rest.billStatus).toBe("paid");
+    expect(rest.sessionClosed).toBe(true);
+    expect(await statusesOf(R, [first.order.id, second.order.id])).toEqual(["settled", "settled"]);
   });
 });

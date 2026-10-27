@@ -9,7 +9,7 @@ import { audit } from "@/modules/audit";
 import { orders, tableSessions } from "@/modules/orders/schema";
 import { nextInvoiceNumber } from "./invoice";
 import { bills, payments, type PaymentMethod } from "./schema";
-import { ensureBillTx } from "./service";
+import { ensureBillTx, recalculateBillTx } from "./service";
 
 export type RecordPaymentInput = {
   method: PaymentMethod;
@@ -119,7 +119,7 @@ export async function recordPaymentTx(
   const actorId = actor.type === "staff" ? actor.userId : null;
   {
     // 1. Lock bill row
-    const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).for("update");
+    let [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).for("update");
 
     if (!bill) throw AppError.notFound("Bill not found.");
     await assertBranchVisible(tx, bill.branchId);
@@ -151,6 +151,25 @@ export async function recordPaymentTx(
         invoiceNumber: bill.invoiceNumber,
         sessionClosed: bill.status === "paid",
       };
+    }
+
+    // Hold the table's session until this payment ends. Taking an order for the table needs a shared lock on the same row (see
+    // insertOrder), so no order can slip in between the totals read below and the moment the table is closed (issue #32).
+    const [session] = await tx
+      .select()
+      .from(tableSessions)
+      .where(eq(tableSessions.id, bill.tableSessionId))
+      .for("update")
+      .limit(1);
+
+    // Work the bill out again now. The cashier pays what is owed at this moment, not what was on the screen when the bill was
+    // opened, so an order placed in between is on the bill rather than settled for free. A bill that already has a payment is
+    // frozen and is left alone by this step.
+    if (bill.status !== "paid") {
+      await recalculateBillTx(tx, bill.id);
+      const [fresh] = await tx.select().from(bills).where(eq(bills.id, bill.id)).limit(1);
+      if (!fresh) throw AppError.notFound("Bill not found.");
+      bill = fresh;
     }
 
     if (bill.status === "paid" || bill.duePaise === 0) {
@@ -285,6 +304,21 @@ export async function recordPaymentTx(
           sessionId: bill.tableSessionId,
           reason: "paid",
         },
+      });
+    } else if (session?.status === "open") {
+      // Part of the bill is paid, so phones stop adding orders to this table until staff open it again (issue #32). Without
+      // this, a guest could order after the cashier started taking payment.
+      await tx
+        .update(tableSessions)
+        .set({ status: "bill_requested", updatedAt: now })
+        .where(eq(tableSessions.id, bill.tableSessionId));
+      await emitEvent(tx, {
+        organizationId: bill.organizationId,
+        branchId: bill.branchId,
+        type: "session.bill_requested",
+        aggregateType: "table_session",
+        aggregateId: bill.tableSessionId,
+        payload: { sessionId: bill.tableSessionId, tableId: session.tableId },
       });
     }
 
