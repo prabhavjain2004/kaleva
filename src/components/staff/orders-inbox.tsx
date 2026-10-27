@@ -169,7 +169,7 @@ export function OrdersInbox({
       } else if ((e.key === "c" || e.key === "C") && canConfirm && orders[focusedIndex]) {
         e.preventDefault();
         void handleConfirm(orders[focusedIndex].id);
-      } else if ((e.key === "d" || e.key === "D") && orders[focusedIndex]) {
+      } else if ((e.key === "d" || e.key === "D") && canConfirm && orders[focusedIndex]) {
         e.preventDefault();
         setDeclineTarget(orders[focusedIndex]);
       }
@@ -412,46 +412,48 @@ export function OrdersInbox({
                     />
                   </TicketSlip.Footer>
 
-                  {/* Actions */}
-                  <div className="flex items-center gap-2 border-t border-border bg-surface-sunken/40 p-3">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeclineTarget(order);
-                      }}
-                      className="text-text-muted hover:text-state-late"
-                    >
-                      Decline
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openEditModal(order);
-                      }}
-                    >
-                      <Pencil className="size-3.5" aria-hidden="true" />
-                      <span>Edit</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleConfirm(order.id);
-                      }}
-                      disabled={submitting}
-                      className="ml-auto font-semibold"
-                    >
-                      <Check className="size-4" aria-hidden="true" />
-                      <span>Confirm order</span>
-                    </Button>
-                  </div>
+                  {/* Actions. Only people who may confirm orders are offered them (UX_1.2.2). */}
+                  {canConfirm ? (
+                    <div className="flex items-center gap-2 border-t border-border bg-surface-sunken/40 p-3">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeclineTarget(order);
+                        }}
+                        className="text-text-muted hover:text-state-late"
+                      >
+                        Decline
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openEditModal(order);
+                        }}
+                      >
+                        <Pencil className="size-3.5" aria-hidden="true" />
+                        <span>Edit</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleConfirm(order.id);
+                        }}
+                        disabled={submitting}
+                        className="ml-auto font-semibold"
+                      >
+                        <Check className="size-4" aria-hidden="true" />
+                        <span>Confirm order</span>
+                      </Button>
+                    </div>
+                  ) : null}
                 </TicketSlip>
               </div>
             );
