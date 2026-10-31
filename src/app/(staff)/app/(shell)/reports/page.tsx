@@ -66,6 +66,7 @@ export default async function ReportsPage({
         initialDate={businessDate}
         initialFrom={from}
         initialTo={to}
+        today={today}
       />
     </div>
   );

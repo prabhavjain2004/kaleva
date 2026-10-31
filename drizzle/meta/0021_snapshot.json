@@ -1,5 +1,5 @@
 {
-  "id": "2f92e243-155e-4c26-95d6-6f53f48ffe81",
+  "id": "0ff5a805-15f7-4911-9420-8e684c63a1b5",
   "prevId": "930d0d59-9b73-4349-a197-5509801784b4",
   "version": "7",
   "dialect": "postgresql",
@@ -2583,7 +2583,7 @@
       "checkConstraints": {
         "online_attempts_status_chk": {
           "name": "online_attempts_status_chk",
-          "value": "\"online_payment_attempts\".\"status\" in ('created', 'paid', 'failed', 'expired')"
+          "value": "\"online_payment_attempts\".\"status\" in ('created', 'paid', 'failed', 'expired', 'refund_needed')"
         },
         "online_attempts_amount_chk": {
           "name": "online_attempts_amount_chk",
@@ -2667,7 +2667,7 @@
           "name": "recorded_by_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "business_date": {
           "name": "business_date",
@@ -17881,12 +17881,6 @@
           "notNull": true,
           "default": "'04:00'"
         },
-        "invoice_code": {
-          "name": "invoice_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "address_line1": {
           "name": "address_line1",
           "type": "text",
@@ -17951,27 +17945,6 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "branches_org_invoice_code_uq": {
-          "name": "branches_org_invoice_code_uq",
-          "columns": [
-            {
-              "expression": "organization_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "invoice_code",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}

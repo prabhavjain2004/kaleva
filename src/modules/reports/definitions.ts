@@ -34,8 +34,8 @@ export const REPORT_GLOSSARY: Record<string, MetricDefinition> = {
     label: "Net Sales",
     shortDescription: "Revenue after discounts",
     fullDefinition:
-      "Gross sales minus total discounts. Represents actual food and beverage revenue before taxes and service charges.",
-    formula: "Gross Sales - Discounts",
+      "What the food and drink on paid bills sold for, before tax, service charge and round-off. When menu prices include tax, the tax inside the price is taken out. Open bills and practice orders are not counted.",
+    formula: "Total - Round-Off - Service Charge - Taxes (paid bills)",
   },
   taxes: {
     key: "taxes",
@@ -66,7 +66,7 @@ export const REPORT_GLOSSARY: Record<string, MetricDefinition> = {
     label: "Total Billed",
     shortDescription: "Final bill amount to guests",
     fullDefinition:
-      "The final payable amount charged to guests across all issued bills.",
+      "The final payable amount on bills paid in full on the business days in the range. A day runs from the outlet's day cut-off, not from midnight UTC.",
     formula: "Net Sales + Taxes + Service Charge + Round-Off",
   },
   collected: {
@@ -74,7 +74,7 @@ export const REPORT_GLOSSARY: Record<string, MetricDefinition> = {
     label: "Collected",
     shortDescription: "Total payments received",
     fullDefinition:
-      "All money collected from guests across all payment methods (Cash, UPI, Card, Other).",
+      "All money taken from guests across all payment methods (Cash, UPI, Card, Other), counted on the business day it was taken.",
     formula: "Sum(Cash + UPI + Card + Other Payments)",
   },
   refunds: {
@@ -82,7 +82,7 @@ export const REPORT_GLOSSARY: Record<string, MetricDefinition> = {
     label: "Refunds",
     shortDescription: "Total money returned to guests",
     fullDefinition:
-      "Total payments returned to guests against settled bills with audit reasons.",
+      "Total payments returned to guests, counted on the business day the refund was paid out, whichever day the payment was taken.",
     formula: "Sum(Issued Refunds)",
   },
   netCollected: {
@@ -98,7 +98,7 @@ export const REPORT_GLOSSARY: Record<string, MetricDefinition> = {
     label: "Still to Collect",
     shortDescription: "Unpaid balance on bills",
     fullDefinition:
-      "The remaining balance due on open or partially paid bills for dining sessions.",
+      "The balance due on bills that are open or part paid right now. These bills are not sales until they are paid.",
     formula: "Total Billed - Total Paid (for open bills)",
   },
   unsettled: {

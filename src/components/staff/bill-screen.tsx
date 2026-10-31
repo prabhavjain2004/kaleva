@@ -312,8 +312,12 @@ export function BillScreen({
       fd.set("amountPaise", String(refundPaise));
       fd.set("reason", refundReason);
       if (refundNotes.trim()) fd.set("notes", refundNotes.trim());
-      await issueRefundAction({ status: "idle" }, fd);
-      setRefundOpen(false);
+      const res = await issueRefundAction({ status: "idle" }, fd);
+      if (res.status === "error") {
+        setNote({ tone: "error", text: res.message });
+      } else {
+        setRefundOpen(false);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -378,6 +382,11 @@ export function BillScreen({
           >
             {bill.status === "partially_paid" ? "Part paid" : bill.status}
           </Badge>
+          {bill.refundedPaise > 0 ? (
+            <Badge tone="warning">
+              {bill.refundedPaise >= bill.paidPaise ? "Refunded" : "Part refunded"}
+            </Badge>
+          ) : null}
           {bill.frozenAt ? (
             <Badge tone="neutral" className="flex items-center gap-1">
               <Lock className="h-3 w-3" />
@@ -420,6 +429,23 @@ export function BillScreen({
             {pendingOrdersCount} order is still waiting for confirmation. Confirm or decline it
             before closing this table.
           </p>
+        </div>
+      ) : null}
+
+      {online?.attempts?.some((a) => a.status === "refund_needed") ? (
+        <div className="flex items-start gap-3 rounded-(--card-radius) border border-danger/30 bg-danger/10 p-4 text-danger">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+          <div className="flex flex-col gap-1 text-sm">
+            <p className="font-medium">A guest paid online but the payment could not be recorded. Refund it at the payment gateway.</p>
+            {online.attempts
+              .filter((a) => a.status === "refund_needed")
+              .map((a) => (
+                <p key={a.id}>
+                  <MoneyText paise={a.amountPaise} />
+                  {a.failureReason ? `: ${a.failureReason}` : null}
+                </p>
+              ))}
+          </div>
         </div>
       ) : null}
 
@@ -1147,7 +1173,7 @@ export function BillScreen({
               <ul className="flex flex-col gap-1 border-t border-border pt-3 text-xs">
                 {online.attempts.map((a) => (
                   <li key={a.id}>
-                    <span className="font-medium capitalize">{a.status}</span>{" "}
+                    <span className="font-medium capitalize">{a.status.replace("_", " ")}</span>{" "}
                     <MoneyText paise={a.amountPaise} />
                     {a.failureReason ? (
                       <span className="text-danger">: {a.failureReason}</span>

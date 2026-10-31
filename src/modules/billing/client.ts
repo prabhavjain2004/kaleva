@@ -12,6 +12,8 @@ export {
 
 export type {
   BillDetailView,
+  SessionBillPreview,
+  SessionBillScreen,
 } from "./service";
 
 export type {

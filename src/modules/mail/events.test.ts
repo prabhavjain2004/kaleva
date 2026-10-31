@@ -51,6 +51,20 @@ describe("outbox events become email jobs (Tech_7.6.3)", () => {
     const job = jobFromEvent(event({ type: "subscription.notice", payload: { kind: "grace", email: "x@y.test" } }));
     expect(JSON.stringify(job)).not.toContain("x@y.test");
   });
+  it("tells the admins at once when an online payment needs a refund (issue #54)", () => {
+    const job = jobFromEvent(
+      event({
+        type: "online_payment.refund_needed",
+        payload: { billId: "b1", amountPaise: 26_250, reason: "An order is waiting." },
+      }),
+    );
+    expect(job).toMatchObject({
+      template: "online_refund_needed",
+      audience: "org_admins",
+      category: "critical",
+      payload: { amountPaise: 26_250, reason: "An order is waiting." },
+    });
+  });
   it("hashes addresses the same however they are typed", () => {
     expect(hashEmail(" A@B.test ")).toBe(hashEmail("a@b.test"));
   });

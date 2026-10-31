@@ -21,14 +21,14 @@ export function SuspendTenantDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="sm" className="text-red-600 hover:text-red-700 dark:text-red-400">
+        <Button variant="ghost" size="sm" className="text-danger hover:text-danger">
           <PowerOff className="size-3.5 mr-1" aria-hidden="true" />
           Suspend
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-red-600 dark:text-red-400">
+          <DialogTitle className="flex items-center gap-2 text-danger">
             <AlertTriangle className="size-5" aria-hidden="true" />
             Suspend {restaurantName}
           </DialogTitle>
@@ -77,7 +77,7 @@ export function ReactivateTenantDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="text-emerald-600 hover:text-emerald-700">
+        <Button variant="outline" size="sm">
           <Power className="size-3.5 mr-1" aria-hidden="true" />
           Reactivate
         </Button>
