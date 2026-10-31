@@ -101,6 +101,14 @@ export const REPORT_GLOSSARY: Record<string, MetricDefinition> = {
       "The balance due on bills that are open or part paid right now. These bills are not sales until they are paid.",
     formula: "Total Billed - Total Paid (for open bills)",
   },
+  writtenOff: {
+    key: "writtenOff",
+    label: "Written Off",
+    shortDescription: "Unpaid amounts given up at table close",
+    fullDefinition:
+      "The part of a bill that was never paid when staff closed the table, for example when guests left without paying. The bill is settled as a sale and the amount given up is shown here, so Total Billed less Collected less Written Off is what is still to collect.",
+    formula: "Sum(Written-off amounts on paid bills)",
+  },
   unsettled: {
     key: "unsettled",
     label: "Unsettled",

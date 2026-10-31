@@ -107,7 +107,14 @@ export const manualCloseTableAction = staffFormAction(
 
     return {
       status: "ok",
-      message: `Table closed. Recorded unpaid amount of ₹${(result.unpaidPaise / 100).toFixed(2)}.`,
+      message: [
+        `Table closed. Written off ₹${(result.unpaidPaise / 100).toFixed(2)} unpaid.`,
+        result.declinedOrders > 0 ? `${result.declinedOrders} waiting ${result.declinedOrders === 1 ? "order was" : "orders were"} declined.` : "",
+        result.cancelledOrders > 0 ? `${result.cancelledOrders} ${result.cancelledOrders === 1 ? "order was" : "orders were"} cancelled.` : "",
+        result.refundDuePaise > 0 ? `Refund the guest ₹${(result.refundDuePaise / 100).toFixed(2)} for cancelled food they had paid for.` : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
     };
   },
   { sensitive: true },

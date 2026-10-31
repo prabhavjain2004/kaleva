@@ -42,6 +42,8 @@ export type OverviewReport = {
   collectedPaise: number;
   refundedPaise: number;
   netCollectedPaise: number;
+  /** Unpaid amounts given up when staff closed a table, on the bills paid in the range (issue #55). */
+  writtenOffPaise: number;
   /** Bills that are open or part paid right now, with what is still to collect on them. They are not sales yet. */
   openBillsCount: number;
   outstandingPaise: number;
@@ -114,6 +116,8 @@ export type DailyCloseView = {
   serviceChargePaise: number;
   discountsPaise: number;
   roundOffPaise: number;
+  /** Unpaid amounts given up when staff closed a table, on the bills settled on this day (issue #55). */
+  writtenOffPaise: number;
   expectedCashPaise: number;
   countedCashPaise: number | null;
   variancePaise: number | null;
@@ -182,6 +186,7 @@ export const getOverviewReport = defineService(
       let taxesPaise = 0;
       let serviceChargePaise = 0;
       let roundOffPaise = 0;
+      let writtenOffPaise = 0;
 
       const dailyMap = new Map<
         string,
@@ -205,6 +210,7 @@ export const getOverviewReport = defineService(
         taxesPaise += b.taxTotalPaise;
         serviceChargePaise += b.serviceChargePaise;
         roundOffPaise += b.roundOffPaise;
+        writtenOffPaise += b.writtenOffPaise;
 
         const stat = dayStat(b.invoiceDate ?? "");
         stat.totalBilledPaise += b.totalPaise;
@@ -269,6 +275,7 @@ export const getOverviewReport = defineService(
         collectedPaise,
         refundedPaise,
         netCollectedPaise,
+        writtenOffPaise,
         openBillsCount,
         outstandingPaise,
         aovPaise,
@@ -599,6 +606,7 @@ function viewOfClose(existing: DailyCloseRow, branchId: string, businessDate: st
     serviceChargePaise: existing.serviceChargePaise,
     discountsPaise: existing.discountsPaise,
     roundOffPaise: existing.roundOffPaise,
+    writtenOffPaise: existing.writtenOffPaise,
     expectedCashPaise: existing.expectedCashPaise,
     countedCashPaise: existing.countedCashPaise,
     variancePaise: existing.variancePaise,
@@ -639,6 +647,7 @@ async function computeLiveDayTx(
   let serviceChargePaise = 0;
   let discountsPaise = 0;
   let roundOffPaise = 0;
+  let writtenOffPaise = 0;
 
   for (const b of dateBills) {
     totalBilledPaise += b.totalPaise;
@@ -647,6 +656,7 @@ async function computeLiveDayTx(
     serviceChargePaise += b.serviceChargePaise;
     discountsPaise += b.discountPaise;
     roundOffPaise += b.roundOffPaise;
+    writtenOffPaise += b.writtenOffPaise;
   }
 
   const datePayments = await tx
@@ -746,6 +756,7 @@ async function computeLiveDayTx(
       serviceChargePaise,
       discountsPaise,
       roundOffPaise,
+      writtenOffPaise,
       expectedCashPaise,
       countedCashPaise: null,
       variancePaise: null,
@@ -881,6 +892,7 @@ export const closeDay = defineService(
             taxesPaise: live.taxesPaise,
             serviceChargePaise: live.serviceChargePaise,
             roundOffPaise: live.roundOffPaise,
+            writtenOffPaise: live.writtenOffPaise,
             expectedCashPaise: live.expectedCashPaise,
             countedCashPaise: input.countedCashPaise,
             variancePaise,
@@ -914,6 +926,7 @@ export const closeDay = defineService(
             taxesPaise: live.taxesPaise,
             serviceChargePaise: live.serviceChargePaise,
             roundOffPaise: live.roundOffPaise,
+            writtenOffPaise: live.writtenOffPaise,
             expectedCashPaise: live.expectedCashPaise,
             countedCashPaise: input.countedCashPaise,
             variancePaise,

@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { emitEvent } from "@/lib/outbox";
-import { orders, orderStatusHistory, type OrderStatus } from "./schema";
+import { orders, orderStatusHistory, tableSessions, type OrderStatus } from "./schema";
 
 /**
  * Order state machine (Tech_5.1.1, HLD_5.1.1, PRD_5.1.1).
@@ -61,6 +61,19 @@ export async function transitionOrder(
     throw AppError.rule(
       `Cannot transition order from ${currentStatus} to ${toStatus}.`,
     );
+  }
+
+  // An order cannot be confirmed, and so cannot be cooked, on a table that has been closed (issue #55). Every way of confirming an
+  // order goes through here, so this is the one place that keeps it from happening.
+  if (toStatus === "confirmed") {
+    const [session] = await tx
+      .select({ status: tableSessions.status })
+      .from(tableSessions)
+      .where(eq(tableSessions.id, order.tableSessionId))
+      .limit(1);
+    if (session?.status === "closed") {
+      throw AppError.rule("This table is closed, so its orders can no longer be confirmed.");
+    }
   }
 
   const now = new Date();
