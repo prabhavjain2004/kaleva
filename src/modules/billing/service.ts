@@ -2,7 +2,7 @@ import { and, asc, eq, inArray, not, notExists, notInArray, sql } from "drizzle-
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
-import { forTenant, type TenantContext } from "@/modules/access";
+import { can, forTenant, type TenantContext } from "@/modules/access";
 import { assertBranchVisible } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
 import { branchSettings } from "@/modules/tenancy/schema";
@@ -81,7 +81,8 @@ export type BillDetailView = {
     changePaise: number | null;
     reference: string | null;
     status: string;
-    recordedById: string;
+    /** Null when the system recorded it (an online payment confirmed by the gateway). */
+    recordedById: string | null;
     createdAt: string;
   }[];
   refunds: {
@@ -95,34 +96,21 @@ export type BillDetailView = {
   }[];
 };
 
+/** What a bill's figures are worked out from: the table session, plus what is already paid and refunded on it. */
+type BillBasis = {
+  id: string | null;
+  tableSessionId: string;
+  branchId: string;
+  paidPaise: number;
+  refundedPaise: number;
+};
+
 /**
- * Recalculates an open bill inside a transaction.
- * If frozen, skips recalculation of lines unless forced.
+ * Works out a session's bill from its confirmed orders and the adjustments on the bill. Reads only: it is what both the stored
+ * bill (`recalculateBillTx`) and the read-only preview (`previewSessionBill`) are built from, so the two cannot disagree.
+ * A session with no bill yet has no adjustments.
  */
-export async function recalculateBillTx(
-  tx: Tx,
-  billId: string,
-  options: { force?: boolean } = {},
-): Promise<void> {
-  const [bill] = await tx
-    .select()
-    .from(bills)
-    .where(eq(bills.id, billId))
-    .for("update");
-
-  if (!bill) {
-    throw AppError.notFound("Bill not found.");
-  }
-
-  if (bill.status === "void") {
-    return;
-  }
-
-  if (bill.frozenAt && !options.force) {
-    // Bill is frozen by payment: amounts cannot change under cashier
-    return;
-  }
-
+async function computeBillTx(tx: Tx, bill: BillBasis) {
   // Fetch session orders that are confirmed and not cancelled
   const eligibleOrders = await tx
     .select()
@@ -184,10 +172,9 @@ export async function recalculateBillTx(
   const pricingMode = terms.pricesIncludeTax ? "tax_inclusive" : "tax_exclusive";
 
   // Fetch existing bill adjustments
-  const adjustments = await tx
-    .select()
-    .from(billAdjustments)
-    .where(eq(billAdjustments.billId, billId));
+  const adjustments = bill.id
+    ? await tx.select().from(billAdjustments).where(eq(billAdjustments.billId, bill.id))
+    : [];
 
   // Determine line inputs for calc
   const calcInputs: BillingLineInput[] = eligibleLines.map((ol) => {
@@ -244,6 +231,40 @@ export async function recalculateBillTx(
     paidPaise: bill.paidPaise,
     refundedPaise: bill.refundedPaise,
   });
+
+
+  return { calc, eligibleLines, adjustments, pricingMode };
+}
+
+/**
+ * Recalculates an open bill inside a transaction.
+ * If frozen, skips recalculation of lines unless forced.
+ */
+export async function recalculateBillTx(
+  tx: Tx,
+  billId: string,
+  options: { force?: boolean } = {},
+): Promise<void> {
+  const [bill] = await tx
+    .select()
+    .from(bills)
+    .where(eq(bills.id, billId))
+    .for("update");
+
+  if (!bill) {
+    throw AppError.notFound("Bill not found.");
+  }
+
+  if (bill.status === "void") {
+    return;
+  }
+
+  if (bill.frozenAt && !options.force) {
+    // Bill is frozen by payment: amounts cannot change under cashier
+    return;
+  }
+
+  const { calc, eligibleLines, adjustments, pricingMode } = await computeBillTx(tx, bill);
 
   const now = new Date();
 
@@ -391,6 +412,12 @@ export async function ensureBillTx(tx: Tx, sessionId: string): Promise<string> {
 
   await assertBranchVisible(tx, session.branchId);
 
+  // A table staff already closed has nothing left to bill. Opening one here would hand a closed table an invoice, and paying it
+  // would overwrite the real close reason (issue #60). A bill that already exists is returned above, so a paid table still shows.
+  if (session.status === "closed") {
+    throw AppError.rule("This table is already closed, so a bill cannot be opened for it.");
+  }
+
   // Create new bill row
   const now = new Date();
   const [created] = await tx
@@ -410,11 +437,107 @@ export async function ensureBillTx(tx: Tx, sessionId: string): Promise<string> {
   return created!.id;
 }
 
+/**
+ * Opens the bill for a table, or brings an open one up to date. This writes (a bill, an audit row, counters), so it runs only from
+ * the explicit "Open bill" action and never while a page is being rendered (issue #12). Safe to repeat: there is one live bill
+ * per session.
+ */
 export const getOrCreateBillForSession = defineService(
   "billing.getOrCreateBillForSession",
   async (ctx: TenantContext, sessionId: string): Promise<BillDetailView> => {
+    if (!can(ctx, "billing.view")) {
+      throw AppError.forbidden("You do not have permission to open bills.");
+    }
     return forTenant(ctx, async (tx: Tx) => {
       return await loadBillDetails(tx, await ensureBillTx(tx, sessionId));
+    });
+  },
+);
+
+export type SessionBillPreview = {
+  subtotalPaise: number;
+  discountPaise: number;
+  serviceChargePaise: number;
+  taxTotalPaise: number;
+  roundOffPaise: number;
+  totalPaise: number;
+  /** Dishes on the bill, counting each unit. */
+  itemCount: number;
+  /** False when the table is closed: nothing can be opened for it. */
+  canOpen: boolean;
+};
+
+export type SessionBillScreen = {
+  /** The stored bill, when one has been opened. */
+  bill: BillDetailView | null;
+  /** True when orders have changed since the stored bill was worked out, so it needs "Open bill" to bring it up to date. */
+  stale: boolean;
+  /** What the bill would be, when none is open yet. */
+  preview: SessionBillPreview | null;
+};
+
+/**
+ * Reads what the cashier screen shows for a table, and writes nothing (issue #12). With a bill, it is the stored bill plus a flag
+ * saying whether the stored totals still match the orders. Without one, it is a preview worked out from the open orders.
+ */
+export const previewSessionBill = defineService(
+  "billing.previewSessionBill",
+  async (ctx: TenantContext, sessionId: string): Promise<SessionBillScreen> => {
+    if (!can(ctx, "billing.view")) {
+      throw AppError.forbidden("You do not have permission to see bills.");
+    }
+    return forTenant(ctx, async (tx: Tx) => {
+      const [bill] = await tx
+        .select()
+        .from(bills)
+        .where(and(eq(bills.tableSessionId, sessionId), not(eq(bills.status, "void"))))
+        .limit(1);
+
+      if (bill) {
+        await assertBranchVisible(tx, bill.branchId);
+        let stale = false;
+        if (bill.status !== "paid") {
+          if (bill.frozenAt) {
+            stale = await hasOrdersMissingFromBill(tx, bill);
+          } else {
+            const { calc } = await computeBillTx(tx, bill);
+            stale = calc.totalPaise !== bill.totalPaise || calc.duePaise !== bill.duePaise;
+          }
+        }
+        return { bill: await loadBillDetails(tx, bill.id), stale, preview: null };
+      }
+
+      const [session] = await tx
+        .select()
+        .from(tableSessions)
+        .where(eq(tableSessions.id, sessionId))
+        .limit(1);
+      if (!session) throw AppError.notFound("Table session not found.");
+      await assertBranchVisible(tx, session.branchId);
+
+      const { calc } = await computeBillTx(tx, {
+        id: null,
+        tableSessionId: session.id,
+        branchId: session.branchId,
+        paidPaise: 0,
+        refundedPaise: 0,
+      });
+      return {
+        bill: null,
+        stale: false,
+        preview: {
+          subtotalPaise: calc.subtotalPaise,
+          discountPaise: calc.discountPaise,
+          serviceChargePaise: calc.serviceChargePaise,
+          taxTotalPaise: calc.taxTotalPaise,
+          roundOffPaise: calc.roundOffPaise,
+          totalPaise: calc.totalPaise,
+          itemCount: calc.lines
+            .filter((l) => l.status === "active")
+            .reduce((sum, l) => sum + l.quantity, 0),
+          canOpen: session.status !== "closed",
+        },
+      };
     });
   },
 );

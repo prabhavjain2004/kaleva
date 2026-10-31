@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { forSystem, withScope } from "@/lib/db/scope";
 import { clearOutboxConsumers } from "@/lib/outbox";
+import { outboxEvents } from "@/lib/outbox/schema";
 import { dispatchPendingOutboxEvents } from "@/lib/outbox/dispatcher";
 import { createCategory, createItem, setCategoryStatus, setItemStatus } from "@/modules/menu";
 import { addTaxRate } from "@/modules/taxes";
@@ -11,6 +12,7 @@ import { setHandle } from "@/modules/publicpage";
 import { confirmOrder, getTableBoard, placeOrder, type TableContext } from "@/modules/orders";
 import {
   createPayLink,
+  getOnlinePaymentSetup,
   getOrCreateBillForSession,
   getPayPage,
   handlePaymentWebhook,
@@ -550,7 +552,7 @@ describe("Online customer payments (Tech_8.4)", () => {
     expect(await harness.db().owner.db.select().from(payments).where(eq(payments.billId, bill.id))).toHaveLength(1);
   });
 
-  it("flags an amount that does not match instead of recording it", async () => {
+  it("flags an amount that does not match as a payment to refund, instead of recording it", async () => {
     const { bill } = await openBill(w, "Pay-3");
     const token = (await createPayLink(w.T.ownerCtx, bill.id)).url.split("/pay/")[1]!;
     const attempt = await startOnlinePayment(token);
@@ -561,9 +563,9 @@ describe("Online customer payments (Tech_8.4)", () => {
       providerPaymentId: "gw_pay_mismatch",
       amountPaise: attempt.amountPaise - 100,
     });
-    expect(await handlePaymentWebhook(raw, createHmac("sha256", PAYMENT_SECRET).update(raw).digest("hex"))).toMatchObject({ outcome: "failed" });
+    expect(await handlePaymentWebhook(raw, createHmac("sha256", PAYMENT_SECRET).update(raw).digest("hex"))).toMatchObject({ outcome: "refund_needed" });
     const [row] = await harness.db().owner.db.select().from(onlinePaymentAttempts).where(eq(onlinePaymentAttempts.id, attempt.attemptId));
-    expect(row?.status).toBe("failed");
+    expect(row?.status).toBe("refund_needed");
     expect(row?.failureReason).toMatch(/did not match/);
     expect(await harness.db().owner.db.select().from(payments).where(eq(payments.billId, bill.id))).toHaveLength(0);
   });
@@ -580,6 +582,79 @@ describe("Online customer payments (Tech_8.4)", () => {
     await expect(
       issueRefund(w.T.ownerCtx, bill.id, { paymentId: pay!.id, amountPaise: pay!.amountPaise + 1, reason: "Too much" }),
     ).rejects.toMatchObject({ code: "rule_violation" });
+  });
+
+  it("records an online payment as the system, not as a person (#60)", async () => {
+    const { bill } = await openBill(w, "Pay-5");
+    const token = (await createPayLink(w.T.ownerCtx, bill.id)).url.split("/pay/")[1]!;
+    await startOnlinePayment(token);
+    await simulateGatewayPayment(token, "success");
+    const [pay] = await harness.db().owner.db.select().from(payments).where(eq(payments.billId, bill.id));
+    expect(pay?.method).toBe("online");
+    expect(pay?.recordedById).toBeNull();
+  });
+
+  it("will not make a pay link or start a payment while an order waits for confirmation (#54)", async () => {
+    const { bill, table } = await openBill(w, "Pay-6");
+    const token = (await createPayLink(w.T.ownerCtx, bill.id)).url.split("/pay/")[1]!;
+
+    await order(w, table); // a second order, left unconfirmed
+    await expect(createPayLink(w.T.ownerCtx, bill.id)).rejects.toMatchObject({ code: "rule_violation" });
+    await expect(startOnlinePayment(token)).rejects.toMatchObject({ code: "rule_violation" });
+    expect(await getPayPage(token)).toMatchObject({ status: "unavailable" });
+    const attempts = await harness.db().owner.db.select().from(onlinePaymentAttempts).where(eq(onlinePaymentAttempts.billId, bill.id));
+    expect(attempts).toHaveLength(0);
+  });
+
+  it("makes a link for an out-of-date bill useless, and a new link is for the new total (#54, #61)", async () => {
+    const { bill, table } = await openBill(w, "Pay-7");
+    const oldToken = (await createPayLink(w.T.ownerCtx, bill.id)).url.split("/pay/")[1]!;
+
+    const second = await order(w, table);
+    await confirmOrder(w.T.ownerCtx, second.order.id); // the bill now has to include it
+    await expect(startOnlinePayment(oldToken)).rejects.toMatchObject({ code: "rule_violation" });
+
+    const newToken = (await createPayLink(w.T.ownerCtx, bill.id)).url.split("/pay/")[1]!;
+    const attempt = await startOnlinePayment(newToken);
+    expect(attempt.amountPaise).toBeGreaterThan(bill.duePaise); // both orders are on it now
+  });
+
+  it("turns a payment it cannot record into a refund task with an alert (#54)", async () => {
+    const { bill, table } = await openBill(w, "Pay-8");
+    const token = (await createPayLink(w.T.ownerCtx, bill.id)).url.split("/pay/")[1]!;
+    const attempt = await startOnlinePayment(token);
+
+    // The guest is paying while someone at the table orders again; that order is waiting for the restaurant.
+    await order(w, table);
+
+    const raw = JSON.stringify({
+      id: "evt_pay_pending",
+      type: "payment.captured",
+      providerOrderId: attempt.providerOrderId,
+      providerPaymentId: "gw_pay_pending",
+      amountPaise: attempt.amountPaise,
+    });
+    const sig = createHmac("sha256", PAYMENT_SECRET).update(raw).digest("hex");
+    expect(await handlePaymentWebhook(raw, sig)).toMatchObject({ outcome: "refund_needed" });
+
+    const [row] = await harness.db().owner.db.select().from(onlinePaymentAttempts).where(eq(onlinePaymentAttempts.id, attempt.attemptId));
+    expect(row?.status).toBe("refund_needed");
+    expect(row?.providerPaymentId).toBe("gw_pay_pending");
+    expect(row?.failureReason).toMatch(/waiting for confirmation/);
+    expect(await harness.db().owner.db.select().from(payments).where(eq(payments.billId, bill.id))).toHaveLength(0);
+
+    // The owners are told: an event for the email, and a line in the audit trail.
+    const events = await harness.db().owner.db.select().from(outboxEvents).where(eq(outboxEvents.aggregateId, attempt.attemptId));
+    expect(events.filter((e) => e.type === "online_payment.refund_needed")).toHaveLength(1);
+    expect(events[0]?.payload).toMatchObject({ billId: bill.id, amountPaise: attempt.amountPaise });
+
+    // The cashier sees it on the bill, and a repeat from the gateway does not raise a second alert.
+    const setup = await getOnlinePaymentSetup(w.T.ownerCtx, bill.id);
+    expect(setup.attempts.some((a) => a.status === "refund_needed")).toBe(true);
+    const again = JSON.stringify({ ...JSON.parse(raw), id: "evt_pay_pending_2" });
+    await handlePaymentWebhook(again, createHmac("sha256", PAYMENT_SECRET).update(again).digest("hex"));
+    const after = await harness.db().owner.db.select().from(outboxEvents).where(eq(outboxEvents.aggregateId, attempt.attemptId));
+    expect(after.filter((e) => e.type === "online_payment.refund_needed")).toHaveLength(1);
   });
 });
 

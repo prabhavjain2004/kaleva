@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import type { Tx } from "@/lib/db";
 import { and, desc, eq } from "drizzle-orm";
+import { emitEvent } from "@/lib/outbox";
 import { forPublicReader, forSystem, withScope } from "@/lib/db/scope";
 import { serverEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
@@ -13,9 +14,10 @@ import { audit } from "@/modules/audit";
 import { featureFlagOverrides, featureFlags, markWebhookProcessed, recordWebhookEvent, verifyHmacSignature } from "@/modules/subscriptions";
 import { tables } from "@/modules/tables/schema";
 import { organizations } from "@/modules/tenancy/schema";
-import { tableSessions } from "@/modules/orders/schema";
+import { orders, tableSessions } from "@/modules/orders/schema";
 import { recordPaymentTx } from "./payments";
 import { bills, onlinePaymentAttempts } from "./schema";
+import { addLateOrdersToFrozenBillTx, recalculateBillTx } from "./service";
 
 /**
  * Online customer payments (Tech_8.4). A guest (or the cashier for them) opens a pay link, the
@@ -98,20 +100,55 @@ export function getOnlinePaymentProvider(): OnlinePaymentProvider {
   return new GenericOnlinePaymentProvider();
 }
 
+/**
+ * Pay links are signed with their own secret, not the data-encryption key (issue #61): one secret should not do two jobs, and
+ * rotating the encryption key must not break every link that is open.
+ */
 function secret(): string {
-  const value = serverEnv().DATA_ENCRYPTION_KEY;
-  if (!value || value.length < 32) throw new Error("DATA_ENCRYPTION_KEY is missing or too short.");
+  const value = serverEnv().PAYLINK_SIGNING_SECRET;
+  if (!value || value.length < 32) throw new Error("PAYLINK_SIGNING_SECRET is missing or too short.");
   return value;
 }
 
-type PayLinkPayload = { billId: string; branchId: string; organizationId: string };
+/** `totalPaise` ties a link to the bill as it was when the link was made: if the bill changes, the old link stops working. */
+type PayLinkPayload = { billId: string; branchId: string; organizationId: string; totalPaise: number };
 
 export function readPayToken(token: string | null | undefined): PayLinkPayload | null {
   const parsed = verifyValue<PayLinkPayload>(token, secret(), PAY_LINK_PURPOSE);
-  if (!parsed || !isUuid(parsed.billId) || !isUuid(parsed.organizationId) || !isUuid(parsed.branchId)) {
+  if (
+    !parsed ||
+    !isUuid(parsed.billId) ||
+    !isUuid(parsed.organizationId) ||
+    !isUuid(parsed.branchId) ||
+    !Number.isInteger(parsed.totalPaise)
+  ) {
     return null;
   }
   return parsed;
+}
+
+/**
+ * Locks the bill and brings it up to date, so money is asked for against what is owed now and not against an old total
+ * (issues #54, #32). A bill that already has a payment only takes in an order left off it. Returns null for an unknown bill.
+ */
+async function lockAndRefreshBill(tx: Tx, billId: string): Promise<typeof bills.$inferSelect | null> {
+  const [locked] = await tx.select().from(bills).where(eq(bills.id, billId)).for("update");
+  if (!locked) return null;
+  if (locked.status !== "void" && locked.status !== "paid") {
+    if (locked.frozenAt) await addLateOrdersToFrozenBillTx(tx, locked);
+    else await recalculateBillTx(tx, locked.id);
+  }
+  const [fresh] = await tx.select().from(bills).where(eq(bills.id, billId)).limit(1);
+  return fresh ?? null;
+}
+
+async function hasOrderAwaitingConfirmation(tx: Tx, sessionId: string): Promise<boolean> {
+  const [pending] = await tx
+    .select({ id: orders.id })
+    .from(orders)
+    .where(and(eq(orders.tableSessionId, sessionId), eq(orders.status, "pending_confirmation")))
+    .limit(1);
+  return Boolean(pending);
 }
 
 /**
@@ -146,16 +183,25 @@ export const createPayLink = defineService(
       throw AppError.forbidden("You do not have permission to record payments.");
     }
     return forTenant(ctx, async (tx) => {
-      const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).limit(1);
-      if (!bill) throw AppError.notFound("Bill not found.");
+      const [found] = await tx.select().from(bills).where(eq(bills.id, billId)).limit(1);
+      if (!found) throw AppError.notFound("Bill not found.");
       if (!(await onlinePaymentsEnabled(tx, ctx.orgId))) {
         throw AppError.rule("Online payment is not switched on for this restaurant.");
       }
+      // Work the bill out again first, so the link is for what is owed now (issue #54).
+      const bill = await lockAndRefreshBill(tx, found.id);
+      if (!bill) throw AppError.notFound("Bill not found.");
       if (bill.status === "void" || bill.status === "paid" || bill.duePaise <= 0) {
         throw AppError.rule("This bill has nothing left to pay.");
       }
+      // The guest could pay, and the payment could then not be recorded while an order is waiting (issue #54).
+      if (await hasOrderAwaitingConfirmation(tx, bill.tableSessionId)) {
+        throw AppError.rule(
+          "An order at this table is still waiting for confirmation. Confirm or decline it before sending a payment link.",
+        );
+      }
       const token = signValue(
-        { billId: bill.id, branchId: bill.branchId, organizationId: bill.organizationId },
+        { billId: bill.id, branchId: bill.branchId, organizationId: bill.organizationId, totalPaise: bill.totalPaise },
         secret(),
         PAY_LINK_PURPOSE,
         PAY_LINK_TTL_MS,
@@ -231,6 +277,7 @@ export const getPayPage = defineService(
           totalPaise: bills.totalPaise,
           duePaise: bills.duePaise,
           status: bills.status,
+          tableSessionId: bills.tableSessionId,
           restaurant: organizations.name,
           table: tables.label,
         })
@@ -242,12 +289,20 @@ export const getPayPage = defineService(
         .limit(1);
       if (!row) return null;
       const online = await onlinePaymentsEnabled(tx, link.organizationId);
+      // A bill that changed since the link was made, or one with an order still waiting, cannot be paid from this link.
+      const changed =
+        row.totalPaise !== link.totalPaise || (await hasOrderAwaitingConfirmation(tx, row.tableSessionId));
       return {
         restaurant: row.restaurant,
         table: row.table,
         totalPaise: row.totalPaise,
         duePaise: row.duePaise,
-        status: row.status === "paid" || row.duePaise <= 0 ? "paid" : row.status === "void" ? "unavailable" : "payable",
+        status:
+          row.status === "paid" || row.duePaise <= 0
+            ? "paid"
+            : row.status === "void" || changed
+              ? "unavailable"
+              : "payable",
         online,
         sandbox: online && devUiEnabled(process.env),
       };
@@ -269,9 +324,18 @@ export const startOnlinePayment = defineService(
       if (!(await onlinePaymentsEnabled(tx, link.organizationId))) {
         throw AppError.rule("Online payment is not available. Please pay at the counter.");
       }
-      const [bill] = await tx.select().from(bills).where(eq(bills.id, link.billId)).for("update");
+      const bill = await lockAndRefreshBill(tx, link.billId);
       if (!bill || bill.status === "void") throw AppError.notFound("This payment link has expired or is not valid.");
       if (bill.status === "paid" || bill.duePaise <= 0) throw AppError.rule("This bill is already paid.");
+      // The link was made for a bill that has since changed, so what is owed no longer matches what the link was made for.
+      if (bill.totalPaise !== link.totalPaise) {
+        throw AppError.rule("The bill has changed since this link was made. Please ask the staff for a new payment link.");
+      }
+      if (await hasOrderAwaitingConfirmation(tx, bill.tableSessionId)) {
+        throw AppError.rule(
+          "An order at your table is still waiting for the restaurant to confirm it. Please ask the staff, then try again.",
+        );
+      }
 
       const now = new Date();
       const [live] = await tx
@@ -313,9 +377,13 @@ export const startOnlinePayment = defineService(
 
 /* ---------- The gateway's webhook ---------- */
 
-export type PaymentWebhookResult = { outcome: "recorded" | "failed" | "ignored" | "duplicate"; eventId: string } | { outcome: "unparsed" };
+export type PaymentWebhookResult =
+  | { outcome: "recorded" | "failed" | "refund_needed" | "ignored" | "duplicate"; eventId: string }
+  | { outcome: "unparsed" };
 
-async function applyGatewayEvent(event: GatewayEvent): Promise<"recorded" | "failed" | "ignored"> {
+async function applyGatewayEvent(
+  event: GatewayEvent,
+): Promise<"recorded" | "failed" | "refund_needed" | "ignored"> {
   const found = await forSystem((tx) =>
     tx
       .select({ id: onlinePaymentAttempts.id, organizationId: onlinePaymentAttempts.organizationId })
@@ -330,6 +398,8 @@ async function applyGatewayEvent(event: GatewayEvent): Promise<"recorded" | "fai
     const [attempt] = await tx.select().from(onlinePaymentAttempts).where(eq(onlinePaymentAttempts.id, ref.id)).for("update");
     if (!attempt) return "ignored";
     if (attempt.status === "paid") return "recorded";
+    // Already flagged: another event for the same payment must not raise a second alert.
+    if (attempt.status === "refund_needed") return "refund_needed";
     const now = new Date();
 
     if (event.type === "payment.failed") {
@@ -340,16 +410,37 @@ async function applyGatewayEvent(event: GatewayEvent): Promise<"recorded" | "fai
       return "failed";
     }
 
-    // Money was captured. If we cannot apply it cleanly, say so loudly instead of guessing.
-    const fail = async (reason: string) => {
+    // Money was captured. If we cannot apply it cleanly, the guest has paid and the bill is still open, so this is more than a
+    // failure note: the attempt becomes a "refund needed" record, the audit trail and the outbox carry it, and the owners are
+    // emailed (issue #54). Without that, the refund would wait for someone to open the attempt list.
+    const refundNeeded = async (reason: string) => {
       await tx
         .update(onlinePaymentAttempts)
-        .set({ status: "failed", failureReason: reason, providerPaymentId: event.providerPaymentId, updatedAt: now })
+        .set({ status: "refund_needed", failureReason: reason, providerPaymentId: event.providerPaymentId, updatedAt: now })
         .where(eq(onlinePaymentAttempts.id, attempt.id));
-      return "failed" as const;
+      await audit(tx, {
+        organizationId: attempt.organizationId,
+        branchId: attempt.branchId,
+        actor: { type: "system" },
+        action: "online_payment.refund_needed",
+        entity: { type: "online_payment_attempt", id: attempt.id },
+        after: { billId: attempt.billId, amountPaise: event.amountPaise, providerPaymentId: event.providerPaymentId, reason },
+      });
+      await emitEvent(tx, {
+        organizationId: attempt.organizationId,
+        branchId: attempt.branchId,
+        type: "online_payment.refund_needed",
+        aggregateType: "online_payment_attempt",
+        aggregateId: attempt.id,
+        payload: { billId: attempt.billId, attemptId: attempt.id, amountPaise: event.amountPaise, reason },
+        dedupeKey: `online-refund-needed:${attempt.id}`,
+      });
+      return "refund_needed" as const;
     };
     if (event.amountPaise !== attempt.amountPaise) {
-      return fail("The amount taken did not match the bill. Refund it at the gateway and ask the guest to pay again.");
+      return refundNeeded(
+        "The amount taken did not match the bill. Refund it at the gateway and ask the guest to pay again.",
+      );
     }
     try {
       const result = await tx.transaction((sp) =>
@@ -375,7 +466,9 @@ async function applyGatewayEvent(event: GatewayEvent): Promise<"recorded" | "fai
       return "recorded";
     } catch (error) {
       if (error instanceof AppError) {
-        return fail("The guest paid online after the bill was already settled or changed. Refund the online payment at the gateway.");
+        return refundNeeded(
+          `The guest paid online but the payment could not be recorded: ${error.message} Refund the online payment at the gateway.`,
+        );
       }
       throw error;
     }

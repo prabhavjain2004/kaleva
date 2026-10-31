@@ -9,6 +9,7 @@ import {
   compBillLine,
   createPayLink,
   createBillSplits,
+  getOrCreateBillForSession,
   issueRefund,
   recordDailyReconciliation,
   recordPayment,
@@ -23,6 +24,17 @@ const splitInputSchema = z.array(
     label: z.string().trim().min(1),
     amountPaise: z.number().int().min(1),
   }),
+);
+
+/** The only way a bill is opened from the cashier screen: viewing a table writes nothing (issue #12). */
+export const openBillAction = staffFormAction(
+  "billing.openBillAction",
+  async (ctx, fd) => {
+    await getOrCreateBillForSession(ctx, formText(fd, "sessionId"));
+    revalidatePath("/app/billing");
+    revalidatePath("/app/tables");
+    return { status: "ok", message: "Bill opened." };
+  },
 );
 
 export const createPayLinkAction = staffFormAction(

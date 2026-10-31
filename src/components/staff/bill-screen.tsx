@@ -411,6 +411,23 @@ export function BillScreen({
         </div>
       ) : null}
 
+      {online?.attempts?.some((a) => a.status === "refund_needed") ? (
+        <div className="flex items-start gap-3 rounded-(--card-radius) border border-danger/30 bg-danger/10 p-4 text-danger">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+          <div className="flex flex-col gap-1 text-sm">
+            <p className="font-medium">A guest paid online but the payment could not be recorded. Refund it at the payment gateway.</p>
+            {online.attempts
+              .filter((a) => a.status === "refund_needed")
+              .map((a) => (
+                <p key={a.id}>
+                  <MoneyText paise={a.amountPaise} />
+                  {a.failureReason ? `: ${a.failureReason}` : null}
+                </p>
+              ))}
+          </div>
+        </div>
+      ) : null}
+
       {/* 3. Main Two-Column Layout */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left Column: Itemised Lines & Charges Breakdown (8 cols) */}
@@ -1114,7 +1131,7 @@ export function BillScreen({
               <ul className="flex flex-col gap-1 border-t border-border pt-3 text-xs">
                 {online.attempts.map((a) => (
                   <li key={a.id}>
-                    <span className="font-medium capitalize">{a.status}</span>{" "}
+                    <span className="font-medium capitalize">{a.status.replace("_", " ")}</span>{" "}
                     <MoneyText paise={a.amountPaise} />
                     {a.failureReason ? (
                       <span className="text-danger">: {a.failureReason}</span>
