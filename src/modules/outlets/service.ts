@@ -155,6 +155,28 @@ async function readOpenNow(tx: Tx, branchId: string, timezone: string, now: Date
   return { on: override.on, since: override.since, open: isOpenNow(schedule, now, timezone), timezone };
 }
 
+/**
+ * Whether guests can order right now at each of the given outlets, for the Business view. An outlet is left out when the
+ * person may not see its reports. The Open now switch counts as open.
+ */
+export const getOutletOpenStates = defineService(
+  "outlets.getOutletOpenStates",
+  async (ctx: TenantContext, branchIds: string[]): Promise<Record<string, boolean>> => {
+    return forTenant(ctx, async (tx) => {
+      const now = new Date();
+      const states: Record<string, boolean> = {};
+      for (const id of branchIds) {
+        if (!can(ctx, "reports.view", { branchId: id })) continue;
+        const details = await getBranchDetails(tx, id);
+        if (!details) continue;
+        const state = await readOpenNow(tx, id, details.timezone, now);
+        states[id] = state.on || state.open;
+      }
+      return states;
+    });
+  },
+);
+
 /** Admins, and anyone whose access level allows changing opening hours or settings, at this outlet. */
 export function canChangeHours(ctx: TenantContext, branchId: string): boolean {
   return ctx.kind === "admin" || can(ctx, "settings.hours", { branchId }) || can(ctx, "settings.manage", { branchId });

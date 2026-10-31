@@ -118,6 +118,7 @@ import {
 } from "@/modules/tenancy";
 import {
   addOutlet,
+  getOutletOpenStates,
   getOutletSettings,
   getOpenNowState,
   getOrderConfirmationMode,
@@ -259,6 +260,7 @@ import {
 import {
   closeDay,
   exportReportCsv,
+  getBusinessView,
   getDailyCloseStatus,
   getDiscountsAndVoidsReport,
   getItemPerformanceReport,
@@ -630,6 +632,12 @@ export const REGISTRY: Record<string, Entry> = {
     negative: async (f) => {
       const list = await listOutlets(f.bCtx);
       expect(list.some((o) => o.id === f.A.branchId || o.id === f.A.secondBranchId)).toBe(false);
+    },
+  },
+  "outlets.getOutletOpenStates": {
+    negative: async (f) => {
+      // Another restaurant's outlets are left out, not reported as closed.
+      expect(await getOutletOpenStates(f.bCtx, [f.A.branchId, f.A.secondBranchId])).toEqual({});
     },
   },
   "outlets.getOrderConfirmationMode": {
@@ -1426,6 +1434,13 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "reports.getOverviewReport": {
     negative: async (f) => {
       await refused(getOverviewReport(f.bCtx, { branchId: f.A.branchId }));
+    },
+  },
+  "reports.getBusinessView": {
+    negative: async (f) => {
+      const view = await getBusinessView(f.bCtx);
+      expect(view.outlets.some((o) => o.branchId === f.A.branchId || o.branchId === f.A.secondBranchId)).toBe(false);
+      expect(view.exceptions.some((e) => e.branchId === f.A.branchId)).toBe(false);
     },
   },
   "reports.getItemPerformanceReport": {

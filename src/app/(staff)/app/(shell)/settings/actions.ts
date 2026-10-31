@@ -36,7 +36,7 @@ const OUTLET_COOKIE = "kaleva-outlet";
 
 export const saveRestaurantAction = staffFormAction("settings.saveRestaurant", async (ctx, fd) => {
   const patch: Record<string, string> = { name: formText(fd, "name") };
-  for (const key of ["venueType", "outletBand", "menuSameness", "prepStyle", "serviceStyle", "teamSize"]) {
+  for (const key of ["venueType", "outletBand", "prepStyle", "serviceStyle", "teamSize"]) {
     const v = formText(fd, key);
     if (v) patch[key] = v;
   }

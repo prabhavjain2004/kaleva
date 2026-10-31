@@ -21,7 +21,6 @@ import {
 import { hasPublishedMenu } from "./checklist";
 import { onboardingEvents, onboardingProgress } from "./schema";
 import {
-  MENU_SAMENESS_VALUES,
   MENU_START_VALUES,
   OUTLET_BAND_VALUES,
   PREP_STYLE_VALUES,
@@ -212,7 +211,6 @@ export const profileSchema = z.object({
   name: z.string().trim().min(2, "Enter the restaurant name.").max(80).optional(),
   venueType: z.enum(VENUE_TYPE_VALUES).optional(),
   outletBand: z.enum(OUTLET_BAND_VALUES).optional(),
-  menuSameness: z.enum(MENU_SAMENESS_VALUES).optional(),
   prepStyle: z.enum(PREP_STYLE_VALUES).optional(),
   serviceStyle: z.enum(SERVICE_STYLE_VALUES).optional(),
   teamSize: z.enum(TEAM_SIZE_VALUES).optional(),

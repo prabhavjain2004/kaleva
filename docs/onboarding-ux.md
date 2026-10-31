@@ -27,9 +27,9 @@ Each answer is stored on the organisation as its onboarding profile and drives t
 
 | # | Question | Answers | What it changes |
 |---|---|---|---|
-| 1 | What kind of place is it? | Restaurant, café, bar / pub, quick-service, other | Pre-selects a starter menu template and suggested kitchen counters. |
+| 1 | What kind of place is it? | Restaurant, café, bar / pub, quick-service, other | Suggested kitchen counters, and the starting answer to the service question below (quick-service: counter, café: both, others: tables). |
 | 2 | How many outlets do you run? | **One outlet**, **2–5 outlets**, **6 or more** | See section 3. The biggest personalisation. |
-| 3 | *(Multiple outlets only)* Is the menu the same at every outlet? | Same everywhere, same with price differences, different per outlet | Shared menu with or without branch overrides, or separate menus. |
+| 3 | *(No longer asked.)* Is the menu the same at every outlet? | — | Removed: the answer was stored and never read. Every outlet shares the menu, and prices or availability are changed per outlet on the Menu screen (outlet overrides). |
 | 4 | How is food prepared? | One kitchen, several counters (kitchen, bar, dosa, tandoor, desserts, coffee) | One kitchen: a single default station and the station screens are hidden. Several: station picker, menu items assigned to stations. |
 | 5 | How do you seat guests? | Number of tables, and areas such as indoor, outdoor, rooftop | Bulk-creates tables (for example "Tables 1–20") and areas. Prints the QR sheet. |
 | 6 | Who will use Kaleva? | Just me, a small team (2–10), a larger team | Just me: skip staff invites and simplify screens. Team: show the invite step and suggest starter permission sets. |

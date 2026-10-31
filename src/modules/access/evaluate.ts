@@ -145,16 +145,33 @@ export const SHIPPED_ROUTES: ReadonlySet<string> = new Set([
   "/app/menu",
   "/app/billing",
   "/app/reports",
+  "/app/business",
 ]);
 
 /** The first screen after sign-in comes from the permissions the person holds (Tech_1.4.6, UX_1.2.2). */
-export function homeRouteFor(ctx: TenantContext, shipped: ReadonlySet<string> = SHIPPED_ROUTES): string {
-  const route = preferredHomeRoute(ctx);
+export function homeRouteFor(
+  ctx: TenantContext,
+  shipped: ReadonlySet<string> = SHIPPED_ROUTES,
+  options: { multiOutlet?: boolean } = {},
+): string {
+  const route = preferredHomeRoute(ctx, options.multiOutlet === true);
   return shipped.has(route) ? route : "/app/dashboard";
 }
 
-function preferredHomeRoute(ctx: TenantContext): string {
-  if (ctx.kind === "admin") return "/app/dashboard";
+/**
+ * Whether the person can see reports for more than one outlet. Only then is a screen across outlets worth opening
+ * first (it would show a single row otherwise).
+ */
+export function seesSeveralOutlets(ctx: TenantContext, multiOutlet: boolean): boolean {
+  if (!multiOutlet) return false;
+  if (ctx.kind === "admin") return true;
+  const reports = branchesWith(ctx, "reports.view");
+  return reports === "*" || reports.length > 1;
+}
+
+function preferredHomeRoute(ctx: TenantContext, multiOutlet: boolean): string {
+  // An Admin of a restaurant with several outlets starts from the whole business, not from one floor.
+  if (ctx.kind === "admin") return multiOutlet ? "/app/business" : "/app/dashboard";
   if (
     canAny(ctx, ["tickets.update", "tickets.view"]) &&
     !canAny(ctx, ["orders.confirm", "billing.manage"])
@@ -165,6 +182,8 @@ function preferredHomeRoute(ctx: TenantContext): string {
     return "/app/billing";
   if (can(ctx, "orders.confirm")) return "/app/orders";
   if (canAny(ctx, ["tickets.update", "tickets.view"])) return "/app/kitchen";
+  // Someone who looks over several outlets and runs none of them (an owner or area manager).
+  if (can(ctx, "reports.view") && seesSeveralOutlets(ctx, multiOutlet)) return "/app/business";
   if (canAny(ctx, ["reports.view", "settings.view", "menu.view", "tables.view"]))
     return "/app/dashboard";
   return "/app/dashboard";
@@ -221,6 +240,13 @@ const NAV: Array<NavItem & { anyOf: PermissionId[]; admin?: boolean }> = [
     href: "/app/billing",
     group: "Money",
     anyOf: ["billing.view"],
+  },
+  {
+    key: "business",
+    label: "All outlets",
+    href: "/app/business",
+    group: "Money",
+    anyOf: ["reports.view"],
   },
   {
     key: "reports",
