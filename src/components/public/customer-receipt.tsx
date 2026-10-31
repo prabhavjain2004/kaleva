@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Printer, CheckCircle2, Receipt } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/components/public/locale-context";
 import { PublicHero } from "@/components/shared/public-hero";
 import { taxDisplayLines, type ReceiptViewData } from "@/modules/billing/client";
 
@@ -23,6 +24,7 @@ export function CustomerReceiptView({
   /** A rating form, shown once the bill is paid. */
   feedback?: React.ReactNode;
 }) {
+  const t = useT();
   const isPaid = receipt.duePaise === 0;
 
   return (
@@ -32,7 +34,7 @@ export function CustomerReceiptView({
         <div className="mx-auto flex w-full max-w-md items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Receipt className="size-5" aria-hidden="true" />
-            <span className="font-medium text-sm">Digital Receipt</span>
+            <span className="font-medium text-sm">{t("receipt.title")}</span>
           </div>
           <Button
             variant="outline"
@@ -42,7 +44,7 @@ export function CustomerReceiptView({
             className="gap-2"
           >
             <Printer className="size-4" />
-            Print / Save PDF
+            {t("receipt.print")}
           </Button>
         </div>
       </PublicHero>
@@ -62,13 +64,13 @@ export function CustomerReceiptView({
             <p className="text-xs text-text-muted">{receipt.branchAddress}</p>
           )}
           {receipt.gstin && (
-            <p className="text-xs text-text-muted font-mono">GSTIN: {receipt.gstin}</p>
+            <p className="text-xs text-text-muted font-mono">{t("receipt.gstin", { gstin: receipt.gstin })}</p>
           )}
 
           {isPaid && (
             <div className="inline-flex items-center gap-1.5 px-3 py-1 mt-2 rounded-full bg-success/10 text-success text-xs font-semibold uppercase tracking-wider print:border print:border-current">
               <CheckCircle2 className="size-3.5" />
-              Paid
+              {t("receipt.paid")}
             </div>
           )}
         </div>
@@ -76,17 +78,17 @@ export function CustomerReceiptView({
         {/* Invoice / Bill Meta */}
         <div className="py-3 border-b border-dashed border-border-strong text-xs space-y-1">
           <div className="flex justify-between">
-            <span className="text-text-muted">Invoice No:</span>
+            <span className="text-text-muted">{t("receipt.invoiceNo")}</span>
             <span className="font-semibold">
-              {receipt.invoiceNumber ?? `Bill #${receipt.billNumber}`}
+              {receipt.invoiceNumber ?? t("receipt.billNo", { number: receipt.billNumber })}
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-text-muted">Date:</span>
+            <span className="text-text-muted">{t("receipt.date")}</span>
             <span>{receipt.invoiceDate ?? receipt.billDate}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-text-muted">Table:</span>
+            <span className="text-text-muted">{t("receipt.table")}</span>
             <span className="font-semibold">{receipt.tableLabel}</span>
           </div>
         </div>
@@ -94,9 +96,9 @@ export function CustomerReceiptView({
         {/* Line Items */}
         <div className="py-3 border-b border-dashed border-border-strong">
           <div className="flex justify-between text-xs font-semibold text-text-muted pb-2 border-b border-border">
-            <span>Item</span>
-            <span>Qty x Rate</span>
-            <span>Amount</span>
+            <span>{t("receipt.item")}</span>
+            <span>{t("receipt.qtyRate")}</span>
+            <span>{t("receipt.amount")}</span>
           </div>
 
           <div className="divide-y divide-border/40 text-xs">
@@ -120,15 +122,15 @@ export function CustomerReceiptView({
                 </div>
                 {line.discountPaise > 0 && (
                   <div className="flex justify-between text-success text-[11px]">
-                    <span>Discount</span>
+                    <span>{t("receipt.discount")}</span>
                     <span>-{formatRupees(line.discountPaise)}</span>
                   </div>
                 )}
                 {line.status === "comped" && (
-                  <span className="text-[10px] font-bold text-success uppercase">[COMPED]</span>
+                  <span className="text-[10px] font-bold text-success uppercase">[{t("receipt.comped")}]</span>
                 )}
                 {line.status === "voided" && (
-                  <span className="text-[10px] font-bold text-danger uppercase">[VOIDED]</span>
+                  <span className="text-[10px] font-bold text-danger uppercase">[{t("receipt.voided")}]</span>
                 )}
               </div>
             ))}
@@ -138,20 +140,20 @@ export function CustomerReceiptView({
         {/* Totals */}
         <div className="py-3 border-b border-dashed border-border-strong space-y-1.5 text-xs">
           <div className="flex justify-between">
-            <span className="text-text-muted">Subtotal:</span>
+            <span className="text-text-muted">{t("receipt.subtotal")}</span>
             <span>{formatRupees(receipt.subtotalPaise)}</span>
           </div>
 
           {receipt.discountPaise > 0 && (
             <div className="flex justify-between text-success font-medium">
-              <span>Discounts:</span>
+              <span>{t("receipt.discounts")}</span>
               <span>-{formatRupees(receipt.discountPaise)}</span>
             </div>
           )}
 
           {receipt.serviceChargePaise > 0 && (
             <div className="flex justify-between">
-              <span className="text-text-muted">Service Charge:</span>
+              <span className="text-text-muted">{t("receipt.serviceCharge")}</span>
               <span>{formatRupees(receipt.serviceChargePaise)}</span>
             </div>
           )}
@@ -165,24 +167,24 @@ export function CustomerReceiptView({
 
           {receipt.roundOffPaise !== 0 && (
             <div className="flex justify-between text-text-muted">
-              <span>Round Off:</span>
+              <span>{t("receipt.roundOff")}</span>
               <span>{formatRupees(receipt.roundOffPaise)}</span>
             </div>
           )}
 
           <div className="flex justify-between text-base font-bold pt-2 border-t border-border font-sans">
-            <span>Total:</span>
+            <span>{t("receipt.total")}</span>
             <span>{formatRupees(receipt.totalPaise)}</span>
           </div>
 
           <div className="flex justify-between text-xs pt-1 text-text-muted">
-            <span>Paid:</span>
+            <span>{t("receipt.paidLabel")}</span>
             <span className="font-semibold text-text">{formatRupees(receipt.paidPaise)}</span>
           </div>
 
           {receipt.duePaise > 0 && (
             <div className="flex justify-between text-xs text-danger font-bold">
-              <span>Balance Due:</span>
+              <span>{t("receipt.balanceDue")}</span>
               <span>{formatRupees(receipt.duePaise)}</span>
             </div>
           )}
@@ -191,7 +193,7 @@ export function CustomerReceiptView({
         {/* Payments Summary */}
         {receipt.payments.length > 0 && (
           <div className="py-3 border-b border-dashed border-border-strong text-xs space-y-1">
-            <p className="font-semibold text-text-muted uppercase text-[11px]">Payment Details</p>
+            <p className="font-semibold text-text-muted uppercase text-[11px]">{t("receipt.paymentDetails")}</p>
             {receipt.payments.map((p, idx) => (
               <div key={idx} className="space-y-0.5">
                 <div className="flex justify-between">
@@ -200,12 +202,12 @@ export function CustomerReceiptView({
                 </div>
                 {p.tenderedPaise != null && p.changePaise != null && (
                   <div className="flex justify-between text-text-muted text-[11px]">
-                    <span>Tendered: {formatRupees(p.tenderedPaise)}</span>
-                    <span>Change: {formatRupees(p.changePaise)}</span>
+                    <span>{t("receipt.tendered", { amount: formatRupees(p.tenderedPaise) })}</span>
+                    <span>{t("receipt.change", { amount: formatRupees(p.changePaise) })}</span>
                   </div>
                 )}
                 {p.reference && (
-                  <div className="text-[10px] text-text-muted">Ref: {p.reference}</div>
+                  <div className="text-[10px] text-text-muted">{t("receipt.ref", { ref: p.reference })}</div>
                 )}
               </div>
             ))}
@@ -214,9 +216,9 @@ export function CustomerReceiptView({
 
         {/* Footer */}
         <div className="pt-4 text-center text-[11px] text-text-muted space-y-1 font-sans">
-          <p className="font-medium">Thank you for dining with us!</p>
+          <p className="font-medium">{t("receipt.thanks")}</p>
           <p className="text-[10px] text-text-muted/80">
-            Valid digital copy. Link expires {receipt.expiresAt}.
+            {t("receipt.expires", { date: receipt.expiresAt })}
           </p>
         </div>
         {isPaid ? feedback : null}

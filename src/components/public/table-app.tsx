@@ -825,13 +825,14 @@ function ThankYou({
   canOrder: boolean;
   onOrderAgain: () => void;
 }) {
+  const t = useT();
   return (
     <div className="flex flex-col items-center gap-3 px-4 py-16 text-center" role="status">
       <h2 className="text-2xl font-semibold">
-        {counter ? `Thank you for ordering from ${brand.name}` : `Thank you for dining at ${brand.name}`}
+        {counter ? t("thanks.ordering", { name: brand.name }) : t("thanks.dining", { name: brand.name })}
       </h2>
       <p className="max-w-prose text-text-muted">
-        {counter ? "Your order has been collected. We hope to see you again." : "Your table has been settled. We hope to see you again."}
+        {counter ? t("thanks.collected") : t("thanks.settled")}
       </p>
       <div className="flex flex-wrap items-center justify-center gap-2">
         {canOrder ? (
@@ -839,17 +840,17 @@ function ThankYou({
             onClick={onOrderAgain}
             className="bg-restaurant-accent text-restaurant-on-accent hover:opacity-90"
           >
-            Order again
+            {t("thanks.orderAgain")}
           </Button>
         ) : null}
         {receiptPath ? (
           <Button asChild variant="outline">
-            <Link href={receiptPath}>View receipt</Link>
+            <Link href={receiptPath}>{t("thanks.viewReceipt")}</Link>
           </Button>
         ) : null}
         {brand.handle ? (
           <Button asChild variant="outline">
-            <Link href={`/${brand.handle}`}>See the restaurant page</Link>
+            <Link href={`/${brand.handle}`}>{t("thanks.restaurantPage")}</Link>
           </Button>
         ) : null}
       </div>
