@@ -13,7 +13,6 @@ export {
   type ProfileInput,
 } from "./service";
 export {
-  MENU_SAMENESS,
   MENU_STARTS,
   OUTLET_BANDS,
   PREP_STYLES,
@@ -25,6 +24,7 @@ export {
   minutesLeft,
   nextStep,
   stepDefinition,
+  defaultServiceStyle,
   suggestedCounters,
   visibleSteps,
   wantsCounter,

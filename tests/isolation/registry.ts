@@ -32,10 +32,12 @@ import {
   createExpense,
   createExpenseCategory,
   decideExpense,
+  getExpenseReceipt,
   getExpenseSummary,
   listExpenseCategories,
   listExpenses,
   markExpensePaid,
+  uploadReceipt,
 } from "@/modules/expenses";
 import {
   adjustLoyaltyPoints,
@@ -116,6 +118,7 @@ import {
 } from "@/modules/tenancy";
 import {
   addOutlet,
+  getOutletOpenStates,
   getOutletSettings,
   getOpenNowState,
   getOrderConfirmationMode,
@@ -259,6 +262,7 @@ import {
 import {
   closeDay,
   exportReportCsv,
+  getBusinessView,
   getDailyCloseStatus,
   getDiscountsAndVoidsReport,
   getItemPerformanceReport,
@@ -630,6 +634,12 @@ export const REGISTRY: Record<string, Entry> = {
     negative: async (f) => {
       const list = await listOutlets(f.bCtx);
       expect(list.some((o) => o.id === f.A.branchId || o.id === f.A.secondBranchId)).toBe(false);
+    },
+  },
+  "outlets.getOutletOpenStates": {
+    negative: async (f) => {
+      // Another restaurant's outlets are left out, not reported as closed.
+      expect(await getOutletOpenStates(f.bCtx, [f.A.branchId, f.A.secondBranchId])).toEqual({});
     },
   },
   "outlets.getOrderConfirmationMode": {
@@ -1073,6 +1083,8 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
     },
   },
   "route:media.upload": { coveredBy: "media.uploadImage" },
+  "route:expenses.uploadReceipt": { coveredBy: "expenses.uploadReceipt" },
+  "route:expenses.receipt": { coveredBy: "expenses.getExpenseReceipt" },
 
   // Menu from photos or a PDF (Tech_3.5.4). The service reads no restaurant data; what it guards is who may use it.
   "menu.extractMenuPage": {
@@ -1437,6 +1449,13 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
       await refused(getOverviewReport(f.bCtx, { branchId: f.A.branchId }));
     },
   },
+  "reports.getBusinessView": {
+    negative: async (f) => {
+      const view = await getBusinessView(f.bCtx);
+      expect(view.outlets.some((o) => o.branchId === f.A.branchId || o.branchId === f.A.secondBranchId)).toBe(false);
+      expect(view.exceptions.some((e) => e.branchId === f.A.branchId)).toBe(false);
+    },
+  },
   "reports.getItemPerformanceReport": {
     negative: async (f) => {
       await refused(getItemPerformanceReport(f.bCtx, { branchId: f.A.branchId }));
@@ -1797,6 +1816,12 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "expenses.listExpenses": { negative: async (f) => refused(listExpenses(f.bCtx, f.A.branchId)) },
   "expenses.markExpensePaid": { negative: async (f) => refused(markExpensePaid(f.bCtx, f.aExpenseId)) },
   "expenses.decideExpense": { negative: async (f) => refused(decideExpense(f.bCtx, f.aExpenseId, { approve: true })) },
+  "expenses.uploadReceipt": {
+    negative: async (f) => refused(uploadReceipt(f.bCtx, f.A.branchId, Buffer.from("x"))),
+  },
+  "expenses.getExpenseReceipt": {
+    negative: async (f) => refused(getExpenseReceipt(f.bCtx, f.aExpenseId)),
+  },
   "expenses.getExpenseSummary": {
     negative: async (f) => refused(getExpenseSummary(f.bCtx, f.A.branchId, { from: "2026-10-01", to: "2026-10-31" })),
   },

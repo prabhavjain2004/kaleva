@@ -6,6 +6,7 @@ import {
   minutesLeft,
   nextStep,
   stepDefinition,
+  defaultServiceStyle,
   suggestedCounters,
   visibleSteps,
   wantsCounter,
@@ -68,6 +69,18 @@ describe("onboarding steps (onboarding-ux.md, Tech_2.1.1)", () => {
     expect([wantsTables("counter"), wantsCounter("counter")]).toEqual([false, true]);
     expect([wantsTables("both"), wantsCounter("both")]).toEqual([true, true]);
     expect(SERVICE_STYLES.map((s) => s.value)).toEqual(["table", "counter", "both"]);
+  });
+
+  it("starts the service question from the kind of place, and falls back to tables", () => {
+    expect(defaultServiceStyle("quick_service")).toBe("counter");
+    expect(defaultServiceStyle("cafe")).toBe("both");
+    expect(defaultServiceStyle("restaurant")).toBe("table");
+    expect(defaultServiceStyle("bar")).toBe("table");
+    expect(defaultServiceStyle("other")).toBe("table");
+    expect(defaultServiceStyle(null)).toBe("table");
+    for (const v of ["quick_service", "cafe", "restaurant", "bar", "other", null]) {
+      expect(SERVICE_STYLES.map((s) => s.value)).toContain(defaultServiceStyle(v));
+    }
   });
 
   it("suggests counters from the kind of place", () => {

@@ -48,12 +48,6 @@ export const OUTLET_BANDS = [
   { value: "six_plus", label: "6 or more outlets" },
 ] as const;
 
-export const MENU_SAMENESS = [
-  { value: "same", label: "The same everywhere" },
-  { value: "same_prices_differ", label: "The same, with different prices" },
-  { value: "different", label: "Different at each outlet" },
-] as const;
-
 export const PREP_STYLES = [
   { value: "one_kitchen", label: "One kitchen" },
   { value: "several_counters", label: "Several counters" },
@@ -82,7 +76,6 @@ type Values<T extends readonly { value: string }[]> = [T[number]["value"], ...T[
 const values = <T extends readonly { value: string }[]>(list: T) => list.map((o) => o.value) as Values<T>;
 export const VENUE_TYPE_VALUES = values(VENUE_TYPES);
 export const OUTLET_BAND_VALUES = values(OUTLET_BANDS);
-export const MENU_SAMENESS_VALUES = values(MENU_SAMENESS);
 export const PREP_STYLE_VALUES = values(PREP_STYLES);
 export const SERVICE_STYLE_VALUES = values(SERVICE_STYLES);
 
@@ -99,6 +92,21 @@ export function wantsTables(style: string | null | undefined): boolean {
 }
 export const TEAM_SIZE_VALUES = values(TEAM_SIZES);
 export const MENU_START_VALUES = values(MENU_STARTS);
+
+/**
+ * The way guests get their order that most places of this kind use, offered as the starting answer to the service
+ * question. The owner can pick anything else, and an answer already saved is never overwritten (issue 41).
+ */
+export function defaultServiceStyle(venueType: string | null | undefined): ServiceStyle {
+  switch (venueType) {
+    case "quick_service":
+      return "counter";
+    case "cafe":
+      return "both";
+    default:
+      return "table";
+  }
+}
 
 /** Counter names suggested from the kind of place (onboarding-ux.md, question 1). */
 export function suggestedCounters(venueType: string | null | undefined): string[] {

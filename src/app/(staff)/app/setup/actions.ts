@@ -43,7 +43,6 @@ export const saveAboutStepAction = staffFormAction("setup.saveAbout", async (ctx
     name: formText(fd, "name"),
     venueType: formText(fd, "venueType") || undefined,
     outletBand: formText(fd, "outletBand") || undefined,
-    menuSameness: formText(fd, "menuSameness") || undefined,
     serviceStyle: formText(fd, "serviceStyle") || undefined,
   });
   await setHandle(ctx, handle);

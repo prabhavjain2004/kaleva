@@ -28,7 +28,8 @@ export type ExportStatus = (typeof EXPORT_STATUSES)[number];
 /**
  * Large exports built by a job (Tech_7.4.2, Tech_8.6.2). The finished file waits here until the
  * link expires, then the job clears it. The file store is public (menu pictures) and an export
- * holds private data, so the bytes live in the database with a size cap (braindump A61).
+ * holds private data, so the finished file goes to the private file store and this row keeps only its key. A
+ * deployment with no private store keeps the bytes in `content`, under a size cap (braindump A61).
  */
 export const exportJobs = pgTable(
   "export_jobs",
@@ -43,6 +44,9 @@ export const exportJobs = pgTable(
     fileName: text("file_name"),
     contentType: text("content_type"),
     sizeBytes: integer("size_bytes"),
+    /** Where the finished file is when a private store is set up. Then `content` stays empty. */
+    storageKey: text("storage_key"),
+    /** The finished file, only when this deployment has no private store (braindump A61). */
     content: bytea("content"),
     error: text("error"),
     expiresAt: timestamp("expires_at", { withTimezone: true }),

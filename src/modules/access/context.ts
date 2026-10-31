@@ -10,6 +10,7 @@ import {
   findMembership,
   getActiveOrganizationId,
   listMyOrganizations,
+  readOrganization,
   setActiveOrganization,
 } from "@/modules/tenancy";
 import { isPermissionId, limitsSchema, type PermissionId } from "./catalog";
@@ -204,5 +205,7 @@ export async function resolveLanding(session: StaffSession): Promise<string> {
   }
   if (!activeId) return "/choose-restaurant";
   const ctx = await loadTenantContext({ userId: session.user.id, orgId: activeId });
-  return ctx ? homeRouteFor(ctx) : "/choose-restaurant";
+  if (!ctx) return "/choose-restaurant";
+  const org = await readOrganization({ orgId: activeId, userId: session.user.id });
+  return homeRouteFor(ctx, undefined, { multiOutlet: org?.outletMode === "multi" });
 }

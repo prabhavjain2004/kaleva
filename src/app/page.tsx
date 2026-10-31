@@ -272,6 +272,17 @@ export default function Home() {
             </Link>
           </nav>
         </div>
+        <p className="mx-auto max-w-6xl px-4 pb-6 text-base text-text-muted">
+          Powered by{" "}
+          <a
+            href="https://nexgenfc.tech"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-11 items-center underline underline-offset-4"
+          >
+            NexGen FC
+          </a>
+        </p>
       </footer>
       <JsonLd
         data={{

@@ -87,7 +87,7 @@ async function stepBody(ctx: Ctx, step: StepId, state: State, status: string) {
       return (
         <ActionForm action={saveAboutStepAction} submit={submit} pending="Saving">
           <TextField name="name" label="Restaurant name" defaultValue={profile.name} autoComplete="organization" required />
-          <AboutAnswers venueType={profile.venueType} outletBand={profile.outletBand} menuSameness={profile.menuSameness} serviceStyle={profile.serviceStyle} />
+          <AboutAnswers venueType={profile.venueType} outletBand={profile.outletBand} serviceStyle={profile.serviceStyle} />
           <HandleField prefix={publicHost()} defaultValue={handle ?? ""} changing={Boolean(handle)} />
         </ActionForm>
       );

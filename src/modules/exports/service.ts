@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { strToU8, zipSync } from "fflate";
 import { forSystem, withScope } from "@/lib/db/scope";
 import { serverEnv } from "@/lib/env";
@@ -7,6 +7,8 @@ import { defineService } from "@/lib/http/pipeline";
 import { logger } from "@/lib/observability/logger";
 import { emitEvent } from "@/lib/outbox";
 import { signValue, verifyValue } from "@/lib/signed";
+import { getPrivateFileStore, privateKey } from "@/lib/storage";
+import { uuidv7 } from "@/lib/id";
 import { formatInZone } from "@/lib/time";
 import { can, forTenant, loadTenantContext, type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
@@ -16,11 +18,17 @@ import { exportJobs, type ExportKind } from "./schema";
  * Large exports (Tech_7.4.2, Tech_8.6.2). A request becomes a queued job. A job builds the file
  * with the permissions the requester has when it runs, stores it for 24 hours, and an email event
  * carries a signed link. The link alone is not enough: the person must also be signed in to the
- * restaurant, and only the requester (or an Admin) may download.
+ * restaurant, and only the requester (or an Admin) may download. The finished file waits in the private file
+ * store (never a public address), or in the database on a deployment that has no private store.
  */
 export const EXPORT_LINK_TTL_MS = 24 * 60 * 60 * 1000;
 /** Files larger than this are refused instead of stored (braindump A61). */
 export const EXPORT_MAX_BYTES = 25 * 1024 * 1024;
+/**
+ * How many exports one restaurant can have waiting or being built at once. A person who asks again while earlier
+ * ones are still being prepared is told to wait, so a restaurant cannot fill the queue.
+ */
+export const EXPORT_MAX_ACTIVE = 3;
 /** A report with more rows than this is built by a job instead of streamed in the request (Tech_7.4.1). */
 export const REPORT_EXPORT_ROW_LIMIT = 5000;
 const DOWNLOAD_PURPOSE = "export-download";
@@ -77,6 +85,23 @@ export const enqueueExport = defineService(
       }
     }
     return forTenant(ctx, async (tx) => {
+      // One request at a time per restaurant checks the count, so two at once cannot both slip under the limit.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"export-queue:" + ctx.orgId}))`);
+      const [active] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(exportJobs)
+        .where(
+          or(
+            eq(exportJobs.status, "queued"),
+            // A job that crashed halfway stays "running"; it stops counting after a while.
+            and(eq(exportJobs.status, "running"), gt(exportJobs.updatedAt, new Date(Date.now() - 15 * 60_000))),
+          ),
+        );
+      if ((active?.n ?? 0) >= EXPORT_MAX_ACTIVE) {
+        throw AppError.rule(
+          "Your earlier exports are still being prepared. Wait for them to finish, then ask again.",
+        );
+      }
       const [row] = await tx
         .insert(exportJobs)
         .values({
@@ -177,36 +202,49 @@ export const runExportJobs = defineService(
         }
         const expiresAt = new Date(now.getTime() + EXPORT_LINK_TTL_MS);
         const token = issueExportDownloadToken(job.id, job.organizationId);
-        await withScope(scope, async (tx) => {
-          await tx
-            .update(exportJobs)
-            .set({
-              status: "ready",
-              fileName: built.fileName,
-              contentType: built.contentType,
-              sizeBytes: built.bytes.length,
-              content: built.bytes,
-              expiresAt,
-              readyAt: now,
-              error: null,
-              updatedAt: now,
-            })
-            .where(eq(exportJobs.id, job.id));
-          await emitEvent(tx, {
-            organizationId: job.organizationId,
-            type: "export.ready",
-            aggregateType: "export_job",
-            aggregateId: job.id,
-            payload: {
-              exportId: job.id,
-              exportToken: token,
-              requestedByUserId: job.requestedByUserId,
-              what: typeof job.params.what === "string" ? job.params.what : "Your export",
-              expiresAt: formatInZone(expiresAt, "Asia/Kolkata"),
-            },
-            dedupeKey: `export-ready:${job.id}`,
+        // With a private store the file goes there and the row keeps only its key. Without one it stays in the row.
+        const store = getPrivateFileStore();
+        const storageKey = store
+          ? privateKey(job.organizationId, "exports", uuidv7(), built.contentType)
+          : null;
+        if (store && storageKey) await store.put(storageKey, built.bytes, built.contentType);
+        try {
+          await withScope(scope, async (tx) => {
+            await tx
+              .update(exportJobs)
+              .set({
+                status: "ready",
+                fileName: built.fileName,
+                contentType: built.contentType,
+                sizeBytes: built.bytes.length,
+                storageKey,
+                content: storageKey ? null : built.bytes,
+                expiresAt,
+                readyAt: now,
+                error: null,
+                updatedAt: now,
+              })
+              .where(eq(exportJobs.id, job.id));
+            await emitEvent(tx, {
+              organizationId: job.organizationId,
+              type: "export.ready",
+              aggregateType: "export_job",
+              aggregateId: job.id,
+              payload: {
+                exportId: job.id,
+                exportToken: token,
+                requestedByUserId: job.requestedByUserId,
+                what: typeof job.params.what === "string" ? job.params.what : "Your export",
+                expiresAt: formatInZone(expiresAt, "Asia/Kolkata"),
+              },
+              dedupeKey: `export-ready:${job.id}`,
+            });
           });
-        });
+        } catch (error) {
+          // The row did not save, so nothing will ever point at the file: take it back out.
+          if (store && storageKey) await store.remove(storageKey).catch(() => undefined);
+          throw error;
+        }
         result.ready += 1;
       } catch (error) {
         const message = error instanceof Error ? error.message.slice(0, 300) : "Export failed";
@@ -221,14 +259,41 @@ export const runExportJobs = defineService(
       }
     }
 
-    const expired = await forSystem((tx) =>
+    // Expired files are deleted from the store first. If a delete fails the row stays "ready" and the next run
+    // tries again, so a file is never left behind with nothing pointing at it.
+    const lapsed = await forSystem((tx) =>
       tx
-        .update(exportJobs)
-        .set({ status: "expired", content: null, updatedAt: now })
+        .select({ id: exportJobs.id, storageKey: exportJobs.storageKey })
+        .from(exportJobs)
         .where(and(eq(exportJobs.status, "ready"), lt(exportJobs.expiresAt, now)))
-        .returning({ id: exportJobs.id }),
+        .limit(500),
     );
-    result.expired = expired.length;
+    const clearable: string[] = [];
+    for (const job of lapsed) {
+      if (job.storageKey) {
+        const store = getPrivateFileStore();
+        try {
+          if (!store) throw new Error("no private store to remove the file from");
+          await store.remove(job.storageKey);
+        } catch (error) {
+          logger.warn("could not remove an expired export file", {
+            exportId: job.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          continue;
+        }
+      }
+      clearable.push(job.id);
+    }
+    if (clearable.length > 0) {
+      await forSystem((tx) =>
+        tx
+          .update(exportJobs)
+          .set({ status: "expired", content: null, storageKey: null, updatedAt: now })
+          .where(inArray(exportJobs.id, clearable)),
+      );
+    }
+    result.expired = clearable.length;
     return result;
   },
   { tenantScoped: false },
@@ -246,11 +311,16 @@ export const getExportDownload = defineService(
 
     return forTenant(ctx, async (tx) => {
       const [job] = await tx.select().from(exportJobs).where(eq(exportJobs.id, parsed.e)).limit(1);
-      if (!job || job.status !== "ready" || !job.content || !job.fileName) throw gone;
+      if (!job || job.status !== "ready" || !job.fileName || (!job.content && !job.storageKey)) throw gone;
       if (job.expiresAt && job.expiresAt <= new Date()) throw gone;
       if (job.requestedByUserId !== ctx.userId && ctx.kind !== "admin") {
         throw AppError.forbidden("Only the person who asked for this file can download it.");
       }
+      let bytes: Buffer | null = job.content;
+      if (!bytes && job.storageKey) {
+        bytes = (await getPrivateFileStore()?.get(job.storageKey)) ?? null;
+      }
+      if (!bytes) throw gone;
       await audit(tx, {
         organizationId: ctx.orgId,
         actor: { type: "staff", id: ctx.userId },
@@ -262,7 +332,7 @@ export const getExportDownload = defineService(
       return {
         fileName: job.fileName,
         contentType: job.contentType ?? "application/octet-stream",
-        bytes: job.content,
+        bytes,
       };
     });
   },

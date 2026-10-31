@@ -51,3 +51,35 @@ export const mediaAssets = pgTable(
     ...platformReadPolicies("media_assets"),
   ],
 );
+
+/**
+ * Pictures that must stay private, such as the photo of a receipt on an expense (braindump A63). The file lives in the
+ * private store and is only ever read back by the app after a permission check, so there is no public address here.
+ * Nothing points at a row with a foreign key (an expense keeps its own copy of the id), so the cleanup job finds
+ * the unused ones by asking the owning tables (see `cleanupUnusedReceipts`).
+ */
+export const privateFiles = pgTable(
+  "private_files",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    /** Storage key, `org/{organizationId}/receipts/{id}.webp`. */
+    key: text("key").notNull(),
+    contentType: text("content_type").notNull(),
+    bytes: integer("bytes").notNull(),
+    purpose: text("purpose").notNull(),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("private_files_id_org_uq").on(t.id, t.organizationId),
+    uniqueIndex("private_files_key_uq").on(t.key),
+    index("private_files_created_idx").on(t.createdAt),
+    check("private_files_purpose_chk", sql`${t.purpose} in ('receipt')`),
+    check("private_files_size_chk", sql`${t.bytes} between 1 and 5242880`),
+    ...tenantPolicies("private_files"),
+    // The cleanup job and tenant deletion sweep every restaurant.
+    ...systemPolicies("private_files"),
+    ...platformReadPolicies("private_files"),
+  ],
+);
