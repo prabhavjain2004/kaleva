@@ -1,18 +1,10 @@
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withPlatformRole } from "@/lib/db/scope";
-import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
-import { audit } from "@/modules/audit";
 import { parseInput } from "./validate";
 import { organizations } from "@/modules/tenancy/schema";
-import {
-  ensureDefaultPlans,
-  plans,
-  planPrices,
-  subscriptions,
-  usagePeriod,
-} from "@/modules/subscriptions";
+import { plans, subscriptions, usagePeriod } from "@/modules/subscriptions";
 
 /**
  * What the Super Admin console shows about the business as a whole and about each restaurant. Everything here comes from
@@ -53,9 +45,9 @@ export type PlatformOverview = {
   };
   /** Subscriptions grouped by state. */
   subscriptionsByStatus: { status: string; count: number }[];
-  /** Restaurants on each plan, counting only those still using the product. */
+  /** Restaurants using each product (the core subscription and add-ons), counting only trials and paid time that has not ended. */
   restaurantsByPlan: { name: string; count: number }[];
-  /** Monthly recurring revenue from paying subscriptions, annual plans spread over twelve months. Paise. */
+  /** Revenue per 30 days from outlets that are paid up, at today's 30-day prices. Paise. */
   mrrPaise: number;
   ordersThisMonth: number;
   openSupportGrants: number;
@@ -68,10 +60,10 @@ const SUBSCRIPTION_WORDS: Record<string, string> = {
   trial: "On trial",
   active: "Paying",
   past_due: "Payment overdue",
-  grace: "In grace period",
+  grace: "Payment due",
   suspended: "Suspended",
   cancelled: "Cancelled",
-  expired: "Trial ended",
+  expired: "Restricted",
 };
 
 export function subscriptionWord(status: string): string {
@@ -124,14 +116,15 @@ export const getPlatformOverview = defineService(
           tx.execute(
             sql`select status, count(*)::int as count from subscriptions group by status order by count desc`,
           ),
-          tx.execute(sql`select p.name, count(*)::int as count
-          from subscriptions s join plans p on p.id = s.plan_id
-          where s.status in ('trial', 'active', 'past_due', 'grace')
+          tx.execute(sql`select p.name, count(distinct be.organization_id)::int as count
+          from branch_entitlements be join plans p on p.id = be.product_id
+          join organizations o on o.id = be.organization_id and o.status <> 'deleted'
+          where be.paid_through > now() or be.trial_ends_at > now()
           group by p.name order by count desc`),
-          tx.execute(sql`select coalesce(sum(case when s.billing_cycle = 'annual' then pp.price_paise / 12 else pp.price_paise end), 0)::bigint as mrr
-          from subscriptions s
-          join plan_prices pp on pp.plan_id = s.plan_id and pp.billing_cycle = s.billing_cycle
-          where s.status = 'active'`),
+          tx.execute(sql`select coalesce(sum(pp.price_paise), 0)::bigint as mrr
+          from branch_entitlements be
+          join plan_prices pp on pp.plan_id = be.product_id and pp.duration_days = 30 and pp.active
+          where be.source <> 'trial' and be.paid_through > now() and be.cancelled_at is null`),
           tx.execute(sql`select coalesce(sum(count), 0)::int as total from usage_records
           where metric = 'monthly_orders' and period = ${period}`),
           tx.execute(sql`select count(*)::int as total from support_access_grants
@@ -142,7 +135,7 @@ export const getPlatformOverview = defineService(
           order by s.trial_ends_at limit 8`),
           tx.execute(sql`select o.id, o.name, s.status, s.status_changed_at as at
           from subscriptions s join organizations o on o.id = s.organization_id
-          where s.status in ('past_due', 'grace') order by s.status_changed_at limit 8`),
+          where s.status in ('past_due', 'grace', 'expired') order by s.status_changed_at limit 8`),
           activityRows(tx, { limit: 8 }),
         ]);
       const c = counts.rows[0] as Record<string, number>;
@@ -196,8 +189,6 @@ export type RestaurantRow = {
   trialEndsAt: Date | null;
   periodEnd: Date | null;
   ordersThisMonth: number;
-  /** The plan's monthly order allowance, or null when there is no plan. */
-  orderLimit: number | null;
 };
 
 export const restaurantFilterSchema = z.object({
@@ -217,7 +208,7 @@ export const listRestaurants = defineService(
       const result = await tx.execute(sql`
         select o.id, o.name, o.status, o.created_at,
                p.name as plan_name, s.status as sub_status, s.trial_ends_at, s.current_period_end,
-               coalesce(u.count, 0)::int as orders, p.max_monthly_orders as order_limit
+               coalesce(u.count, 0)::int as orders
         from organizations o
         left join subscriptions s on s.organization_id = o.id
         left join plans p on p.id = s.plan_id
@@ -235,8 +226,6 @@ export const listRestaurants = defineService(
         trialEndsAt: toDate(r.trial_ends_at),
         periodEnd: toDate(r.current_period_end),
         ordersThisMonth: Number(r.orders ?? 0),
-        orderLimit:
-          r.order_limit === null || r.order_limit === undefined ? null : Number(r.order_limit),
       }));
     });
   },
@@ -260,7 +249,6 @@ export type RestaurantProfile = {
     cancelAtPeriodEnd: boolean;
     suspendedBy: string | null;
   } | null;
-  limits: { maxOutlets: number; maxStaff: number; maxMonthlyOrders: number } | null;
   usage: { outlets: number; staff: number; monthlyOrders: number };
   overrides: { feature: string; limit: number | null; enabled: boolean }[];
   flagOverrides: { flag: string; enabled: boolean }[];
@@ -302,9 +290,6 @@ export const getRestaurantProfile = defineService(
           trialEndsAt: subscriptions.trialEndsAt,
           cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
           suspendedBy: subscriptions.suspendedBy,
-          maxOutlets: plans.maxOutlets,
-          maxStaff: plans.maxStaff,
-          maxMonthlyOrders: plans.maxMonthlyOrders,
         })
         .from(subscriptions)
         .innerJoin(plans, eq(plans.id, subscriptions.planId))
@@ -341,13 +326,6 @@ export const getRestaurantProfile = defineService(
               trialEndsAt: sub.trialEndsAt,
               cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
               suspendedBy: sub.suspendedBy,
-            }
-          : null,
-        limits: sub
-          ? {
-              maxOutlets: sub.maxOutlets,
-              maxStaff: sub.maxStaff,
-              maxMonthlyOrders: sub.maxMonthlyOrders,
             }
           : null,
         usage,
@@ -395,125 +373,6 @@ export const listPlatformActivity = defineService(
     return withPlatformRole({}, (tx) =>
       activityRows(tx, { limit: 200, action: action || undefined }),
     );
-  },
-  { tenantScoped: false },
-);
-
-const reasonSchema = z
-  .string()
-  .trim()
-  .min(10, "Write a reason of at least 10 characters.")
-  .max(500);
-
-export const platformPlanInputSchema = z.object({
-  planSlug: z.string().trim().min(1).max(60),
-  billingCycle: z.enum(["monthly", "annual"]),
-  reason: reasonSchema,
-});
-
-/**
- * Moves a restaurant to another plan or billing cycle on its behalf, for example after a sales call. It only changes the
- * plan and cycle: payment state and dates stay as they were. Audited with a written reason.
- */
-export const platformChangePlan = defineService(
-  "platform.changePlan",
-  async (adminId: string, organizationId: string, raw: unknown): Promise<void> => {
-    const input = parseInput(platformPlanInputSchema, raw);
-    await withPlatformRole({ orgId: organizationId }, async (tx) => {
-      // A fresh install has no plans until something asks for them.
-      await ensureDefaultPlans(tx);
-      const [plan] = await tx
-        .select({ id: plans.id, name: plans.name, active: plans.active })
-        .from(plans)
-        .where(eq(plans.slug, input.planSlug))
-        .limit(1);
-      if (!plan || !plan.active) throw AppError.validation("Choose a plan that is on offer.");
-      const [price] = await tx
-        .select({ id: planPrices.id })
-        .from(planPrices)
-        .where(
-          and(
-            eq(planPrices.planId, plan.id),
-            eq(planPrices.billingCycle, input.billingCycle),
-            eq(planPrices.active, true),
-          ),
-        )
-        .limit(1);
-      if (!price) throw AppError.validation(`${plan.name} has no ${input.billingCycle} price.`);
-      const [before] = await tx
-        .select({ planId: subscriptions.planId, billingCycle: subscriptions.billingCycle })
-        .from(subscriptions)
-        .where(eq(subscriptions.organizationId, organizationId))
-        .limit(1);
-      if (!before) {
-        throw AppError.rule(
-          "This restaurant has not started its subscription yet. It starts when the owner first opens Billing.",
-        );
-      }
-      await tx
-        .update(subscriptions)
-        .set({ planId: plan.id, billingCycle: input.billingCycle, updatedAt: new Date() })
-        .where(eq(subscriptions.organizationId, organizationId));
-      await audit(tx, {
-        organizationId,
-        actor: { type: "platform", id: adminId },
-        action: "subscription.plan_changed",
-        entity: { type: "subscription", id: organizationId },
-        reason: input.reason,
-        before: { planId: before.planId, billingCycle: before.billingCycle },
-        after: { planId: plan.id, plan: plan.name, billingCycle: input.billingCycle },
-      });
-    });
-  },
-  { tenantScoped: false },
-);
-
-export const MAX_TRIAL_EXTENSION_DAYS = 60;
-
-export const trialExtensionSchema = z.object({
-  days: z.coerce.number().int().min(1).max(MAX_TRIAL_EXTENSION_DAYS),
-  reason: reasonSchema,
-});
-
-/** Gives a restaurant that is still on trial more days. Only a live trial can be extended, never a paid or ended plan. */
-export const extendTrial = defineService(
-  "platform.extendTrial",
-  async (adminId: string, organizationId: string, raw: unknown): Promise<{ trialEndsAt: Date }> => {
-    const input = parseInput(trialExtensionSchema, raw);
-    return withPlatformRole({ orgId: organizationId }, async (tx) => {
-      const [sub] = await tx
-        .select({ status: subscriptions.status, trialEndsAt: subscriptions.trialEndsAt })
-        .from(subscriptions)
-        .where(eq(subscriptions.organizationId, organizationId))
-        .for("update")
-        .limit(1);
-      if (!sub) {
-        throw AppError.rule(
-          "This restaurant has not started its subscription yet. It starts when the owner first opens Billing.",
-        );
-      }
-      if (sub.status !== "trial") {
-        throw AppError.rule(
-          "Only a restaurant that is still on trial can have its trial extended.",
-        );
-      }
-      const base = sub.trialEndsAt && sub.trialEndsAt > new Date() ? sub.trialEndsAt : new Date();
-      const trialEndsAt = new Date(base.getTime() + input.days * 24 * 60 * 60 * 1000);
-      await tx
-        .update(subscriptions)
-        .set({ trialEndsAt, updatedAt: new Date() })
-        .where(eq(subscriptions.organizationId, organizationId));
-      await audit(tx, {
-        organizationId,
-        actor: { type: "platform", id: adminId },
-        action: "subscription.trial_extended",
-        entity: { type: "subscription", id: organizationId },
-        reason: input.reason,
-        before: { trialEndsAt: sub.trialEndsAt?.toISOString() ?? null },
-        after: { trialEndsAt: trialEndsAt.toISOString(), days: input.days },
-      });
-      return { trialEndsAt };
-    });
   },
   { tenantScoped: false },
 );

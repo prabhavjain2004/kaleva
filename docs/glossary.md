@@ -93,3 +93,15 @@ Shared vocabulary for every document and every agent. When two words mean the sa
 ## Status words used in the documents
 
 `[Decided]` agreed with the product owner · `[Proposed]` recommendation awaiting confirmation · `[Future scope]` designed, not to be built now · `[Open]` decision needed · `Retired` item no longer used, ID kept.
+
+## Billing words
+
+**Entitlement**: what one outlet may use of one product, held as a trial end and a paid-through time. Access is worked out from those dates.
+
+**Payment window**: the short time after an outlet's paid period ends in which the POS keeps working while payment is awaited. Counted from the exact end time. Add-ons pause at once. It is a Super Admin setting and is never described as a free extra.
+
+**Restricted mode**: what an outlet is in after the payment window: no new orders, but records, exports, open bills and billing stay open. Nothing is deleted.
+
+**Add-on**: an optional paid module per outlet, such as Inventory. It needs the core subscription to be trial or active.
+
+**Mandate**: the owner's approval for UPI AutoPay to collect a renewal. Nothing is collected without one.

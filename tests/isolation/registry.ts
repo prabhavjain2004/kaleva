@@ -45,6 +45,7 @@ import {
   applyCouponToBill,
   createCoupon,
   createCustomer,
+  exportCustomers,
   getCustomer,
   getFeedbackSummary,
   getLoyaltyRules,
@@ -273,19 +274,32 @@ import {
   reopenDay,
 } from "@/modules/reports";
 import {
+  cancelAutopay,
   cancelTenantDeletion,
-  changeSubscriptionPlan,
-  checkLimit,
+  createCheckout,
   evaluateFeatureFlag,
   exportTenantData,
+  getBillingOverview,
   getFeatureFlags,
   getMyInvoice,
-  getTenantSubscription,
-  getUsageMeters,
+  getSubscriptionBanner,
   listMyInvoices,
+  quoteCheckout,
   requestTenantDeletion,
   requireEntitlement,
+  setAddonRenewal,
+  simulateProviderOutcome,
+  startAutopay,
+  mandates,
 } from "@/modules/subscriptions";
+import {
+  clearStaffPin,
+  forTenant,
+  listPinStatus,
+  listSwitchableStaff,
+  setStaffPin,
+  verifyStaffPin,
+} from "@/modules/access";
 import { enqueueExport, getExportDownload, listExports } from "@/modules/exports";
 import { signValue } from "@/lib/signed";
 import { serverEnv } from "@/lib/env";
@@ -1561,41 +1575,127 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "route:reports.export": { coveredBy: "reports.exportReportCsv" },
 
   // Phase 8 Platform Admin, Plans & Subscriptions
-  "subscriptions.listPlans": {
-    exempt: "Plans catalog is public and shared across tenants.",
-  },
-  "subscriptions.getTenantSubscription": {
-    negative: async (f) => {
-      const sub = await getTenantSubscription(f.bCtx);
-      expect(sub.organizationId).toBe(f.B.orgId);
-      expect(sub.organizationId).not.toBe(f.A.orgId);
-    },
-  },
-  "subscriptions.changeSubscriptionPlan": {
-    negative: async (f) => {
-      const sub = await changeSubscriptionPlan(f.bCtx, {
-        planSlug: "growth",
-        billingCycle: "monthly",
-      });
-      expect(sub.organizationId).toBe(f.B.orgId);
-      expect(sub.organizationId).not.toBe(f.A.orgId);
-    },
-  },
-  "subscriptions.checkLimit": {
-    negative: async (f) => {
-      await checkLimit(f.bCtx, "outlets");
-    },
-  },
   "subscriptions.requireEntitlement": {
     negative: async (f) => {
+      // The check reads the caller's own outlets only: B's trial answers, whatever state A is in.
       await requireEntitlement(f.bCtx, "ordering");
+      await requireEntitlement(f.bCtx, "inventory");
     },
   },
-  "subscriptions.getUsageMeters": {
+  "access.listPinStatus": {
     negative: async (f) => {
-      const meters = await getUsageMeters(f.bCtx);
-      expect(meters.length).toBeGreaterThan(0);
+      const rows = await listPinStatus(f.B.ownerCtx);
+      expect(rows.some((r) => r.userId === f.A.cashier.id)).toBe(false);
+      expect(rows.some((r) => r.userId === f.B.cashier.id)).toBe(true);
     },
+  },
+  "access.setStaffPin": {
+    negative: async (f) => {
+      await refused(setStaffPin(f.B.ownerCtx, f.A.cashier.id, "4821"), ["not_found"]);
+      expect((await listPinStatus(f.A.ownerCtx)).find((r) => r.userId === f.A.cashier.id)?.hasPin).toBe(false);
+    },
+  },
+  "access.clearStaffPin": {
+    negative: async (f) => {
+      await setStaffPin(f.A.ownerCtx, f.A.cashier.id, "4821");
+      await clearStaffPin(f.B.ownerCtx, f.A.cashier.id);
+      expect((await listPinStatus(f.A.ownerCtx)).find((r) => r.userId === f.A.cashier.id)?.hasPin).toBe(true);
+      await clearStaffPin(f.A.ownerCtx, f.A.cashier.id);
+    },
+  },
+  "access.listSwitchableStaff": {
+    negative: async (f) => {
+      await setStaffPin(f.A.ownerCtx, f.A.cashier.id, "4821");
+      expect((await listSwitchableStaff(f.bCtx)).some((p) => p.userId === f.A.cashier.id)).toBe(false);
+      await clearStaffPin(f.A.ownerCtx, f.A.cashier.id);
+    },
+  },
+  "access.verifyStaffPin": {
+    negative: async (f) => {
+      await setStaffPin(f.A.ownerCtx, f.A.cashier.id, "4821");
+      // The right PIN, but from another restaurant: refused exactly like a wrong one.
+      await refused(verifyStaffPin(f.bCtx, { userId: f.A.cashier.id, pin: "4821" }), ["validation_failed"]);
+      await clearStaffPin(f.A.ownerCtx, f.A.cashier.id);
+    },
+  },
+  "subscriptions.getSubscriptionBanner": {
+    negative: async (f) => {
+      const banner = await getSubscriptionBanner(f.bCtx);
+      expect(banner.mode).toBe("full");
+    },
+  },
+  "subscriptions.getBillingOverview": {
+    negative: async (f) => {
+      const overview = await getBillingOverview(f.bCtx);
+      const mine = new Set([f.B.branchId, f.B.secondBranchId]);
+      expect(overview.outlets.length).toBeGreaterThan(0);
+      expect(overview.outlets.every((o) => mine.has(o.branchId))).toBe(true);
+      expect(overview.outlets.some((o) => o.branchId === f.A.branchId)).toBe(false);
+      expect(overview.payments.every((p) => p.id !== f.aPaymentId)).toBe(true);
+    },
+  },
+  "subscriptions.quoteCheckout": {
+    negative: async (f) => {
+      await refused(
+        quoteCheckout(f.bCtx, { lines: [{ branchId: f.A.branchId, productSlug: "kaleva-pos", durationDays: 30 }] }),
+        ["not_found"],
+      );
+    },
+  },
+  "subscriptions.createCheckout": {
+    negative: async (f) => {
+      await refused(
+        createCheckout(
+          f.bCtx,
+          { lines: [{ branchId: f.A.branchId, productSlug: "kaleva-pos", durationDays: 30 }] },
+          `iso-cross-${Date.now()}`,
+        ),
+        ["not_found"],
+      );
+    },
+  },
+  "subscriptions.setAddonRenewal": {
+    negative: async (f) => {
+      await refused(
+        setAddonRenewal(f.bCtx, { branchId: f.A.branchId, productSlug: "inventory", renew: false }),
+        ["not_found"],
+      );
+    },
+  },
+  "subscriptions.startAutopay": {
+    negative: async (f) => {
+      const started = await startAutopay(f.bCtx);
+      const seenByA = await forTenant(f.A.ownerCtx, (tx) => tx.select({ id: mandates.id }).from(mandates));
+      expect(seenByA.some((m) => m.id === started.mandateId)).toBe(false);
+    },
+  },
+  "subscriptions.cancelAutopay": {
+    negative: async (f) => {
+      // Cancelling only ever touches the caller's own mandate, so A's stays as it was.
+      const before = await forTenant(f.A.ownerCtx, (tx) => tx.select({ id: mandates.id, status: mandates.status }).from(mandates));
+      await cancelAutopay(f.bCtx);
+      const after = await forTenant(f.A.ownerCtx, (tx) => tx.select({ id: mandates.id, status: mandates.status }).from(mandates));
+      expect(after).toEqual(before);
+    },
+  },
+  "subscriptions.simulateProviderOutcome": {
+    negative: async (f) => {
+      const started = await createCheckout(
+        f.A.ownerCtx,
+        { lines: [{ branchId: f.A.branchId, productSlug: "kaleva-pos", durationDays: 30 }] },
+        `iso-sim-${Date.now()}`,
+      );
+      await refused(
+        simulateProviderOutcome(f.bCtx, { kind: "payment", id: started.paymentId, outcome: "success" }),
+        ["not_found"],
+      );
+    },
+  },
+  "subscriptions.runAutopayCollections": {
+    exempt: "Background job under the system scope, called only by the cron route with the CRON_SECRET.",
+  },
+  "subscriptions.runBillingSweep": {
+    exempt: "Background job under the system scope, called only by the cron route with the CRON_SECRET.",
   },
   "subscriptions.getFeatureFlags": {
     negative: async (f) => {
@@ -1634,7 +1734,37 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "platform.listPlatformActivity": {
     exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
   },
-  "platform.changePlan": {
+  "platform.readBillingSettings": {
+    exempt: "Super Admin platform realm. Global billing settings, no tenant data.",
+  },
+  "platform.saveBillingConfig": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.listCatalog": {
+    exempt: "Super Admin platform realm. Global catalogue and prices, no tenant data.",
+  },
+  "platform.saveProduct": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.savePrice": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.listPromos": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.savePromo": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.getOrganizationBilling": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.recordOfflinePayment": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.grantEntitlementDays": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.refundSubscriptionPayment": {
     exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
   },
   "platform.extendTrial": {
@@ -1749,9 +1879,6 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "subscriptions.handleBillingWebhook": {
     exempt:
       "Public webhook. Refused unless the body is signed with the shared secret; the signed event names the restaurant it changes.",
-  },
-  "subscriptions.runDunning": {
-    exempt: "Background job under the system scope, called only by the cron route with the CRON_SECRET.",
   },
   "subscriptions.executeDueDeletions": {
     exempt: "Background job under the system scope, called only by the cron route with the CRON_SECRET.",
@@ -1947,9 +2074,20 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "crm.setCustomerConsent": { negative: async (f) => refused(setCustomerConsent(f.bCtx, f.aCustomerId, "marketing_sms", true)) },
   "crm.listMarketingAudience": {
     negative: async (f) => {
-      expect((await listMarketingAudience(f.bCtx)).some((c) => c.id === f.aCustomerId)).toBe(false);
+      // Marketing needs the CRM module, which nobody can buy yet, so even the owner of B is refused. A's guests are never reachable.
+      await refused(listMarketingAudience(f.bCtx), ["rule_violation"]);
     },
   },
+  "crm.exportCustomers": {
+    negative: async (f) => {
+      // B's export holds exactly B's own guests, never A's.
+      const out = await exportCustomers(f.B.ownerCtx);
+      expect(out.count).toBe((await listCustomers(f.B.ownerCtx)).length);
+      const cashier = await f.B.cashierCtx();
+      await refused(exportCustomers(cashier), ["forbidden"]);
+    },
+  },
+  "route:customers.export": { coveredBy: "crm.exportCustomers" },
   "crm.getRetentionSummary": {
     negative: async (f) => {
       // Tenant B counts only its own guests, whatever other checks have added to either side.
@@ -2126,7 +2264,16 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "translations.saveTranslationAction": { coveredBy: "translations.saveItemTranslation" },
 
   // Phase 8 Actions
-  "settings.changePlan": { coveredBy: "subscriptions.changeSubscriptionPlan" },
+  "settings.setPin": { coveredBy: "access.setStaffPin" },
+  "settings.clearPin": { coveredBy: "access.clearStaffPin" },
+  "access.switchStaff": { coveredBy: "access.verifyStaffPin" },
+  "access.lockDevice": { exempt: "Ends the caller's own shared-device takeover and returns to the account the device signed in with." },
+  "settings.quoteCheckout": { coveredBy: "subscriptions.quoteCheckout" },
+  "settings.startCheckout": { coveredBy: "subscriptions.createCheckout" },
+  "settings.startAutopay": { coveredBy: "subscriptions.startAutopay" },
+  "settings.cancelAutopay": { coveredBy: "subscriptions.cancelAutopay" },
+  "settings.setAddonRenewal": { coveredBy: "subscriptions.setAddonRenewal" },
+  "settings.simulateProvider": { coveredBy: "subscriptions.simulateProviderOutcome" },
   "settings.requestDeletion": { coveredBy: "subscriptions.requestTenantDeletion" },
   "settings.cancelDeletion": { coveredBy: "subscriptions.cancelTenantDeletion" },
   "settings.exportData": { coveredBy: "subscriptions.exportTenantData" },
@@ -2134,7 +2281,13 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "platform.action.reactivateTenant": { coveredBy: "platform.reactivateTenant" },
   "platform.action.setFlagOverride": { coveredBy: "platform.setFeatureFlagOverride" },
   "platform.action.setAiProvider": { coveredBy: "platform.setAiProvider" },
-  "platform.action.changePlan": { coveredBy: "platform.changePlan" },
+  "platform.action.saveProduct": { coveredBy: "platform.saveProduct" },
+  "platform.action.savePrice": { coveredBy: "platform.savePrice" },
+  "platform.action.savePromo": { coveredBy: "platform.savePromo" },
+  "platform.action.saveBillingConfig": { coveredBy: "platform.saveBillingConfig" },
+  "platform.action.recordOfflinePayment": { coveredBy: "platform.recordOfflinePayment" },
+  "platform.action.grantDays": { coveredBy: "platform.grantEntitlementDays" },
+  "platform.action.refundPayment": { coveredBy: "platform.refundSubscriptionPayment" },
   "platform.action.extendTrial": { coveredBy: "platform.extendTrial" },
   "platform.action.setAnnouncement": { coveredBy: "platform.setAnnouncement" },
   "platform.action.addAdmin": { coveredBy: "platform.addAdmin" },

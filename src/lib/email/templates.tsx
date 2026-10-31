@@ -316,7 +316,14 @@ export type SubscriptionNoticeKind =
   | "grace"
   | "suspended"
   | "reactivated"
-  | "payment_received";
+  | "payment_received"
+  | "renewal_reminder"
+  | "payment_overdue"
+  | "final_warning"
+  | "access_restricted"
+  | "autopay_failed"
+  | "autopay_cancelled"
+  | "autopay_active";
 
 export function subscriptionNoticeMessage(input: {
   to: string;
@@ -326,7 +333,7 @@ export function subscriptionNoticeMessage(input: {
   deadline?: string;
   dedupeKey?: string;
 }): Promise<EmailMessage> {
-  const manage = { label: "Open Kaleva", url: `${appUrl()}/app` };
+  const manage = { label: "Open billing", url: `${appUrl()}/app/settings/subscription` };
   const copy: Record<
     SubscriptionNoticeKind,
     { subject: string; title: string; body: string[]; tag: string }
@@ -377,7 +384,67 @@ export function subscriptionNoticeMessage(input: {
       tag: "subscription-payment-received",
       subject: `${input.restaurant}: we received your Kaleva payment`,
       title: "Payment received",
-      body: ["Thank you. Your subscription is active. Your invoice is under Plan and billing."],
+      body: ["Thank you. Your subscription is active. Your invoice is under Plan and subscription."],
+    },
+    renewal_reminder: {
+      tag: "subscription-renewal-reminder",
+      subject: `${input.restaurant}: your Kaleva subscription ends soon`,
+      title: "Your subscription ends soon",
+      body: [
+        `Your Kaleva subscription is paid until ${input.deadline ?? "the date shown in Billing"}.`,
+        "Renew before then so your restaurant is not interrupted. It takes a minute.",
+      ],
+    },
+    payment_overdue: {
+      tag: "subscription-overdue",
+      subject: `${input.restaurant}: your Kaleva subscription has expired`,
+      title: "Your subscription has expired",
+      body: [
+        "Your Kaleva subscription has expired. Please renew within the payment window shown in Billing to avoid interruption to your restaurant.",
+        `The deadline is ${input.deadline ?? "shown in Billing"}. Optional modules such as Inventory are paused until you pay.`,
+      ],
+    },
+    final_warning: {
+      tag: "subscription-final-warning",
+      subject: `${input.restaurant}: last chance to renew Kaleva`,
+      title: "Renew now to keep taking orders",
+      body: [
+        `Your payment deadline is ${input.deadline ?? "very soon"}. After that, new orders and the POS are paused.`,
+        "Your records, bills and invoices stay safe and you can still sign in and renew.",
+      ],
+    },
+    access_restricted: {
+      tag: "subscription-restricted",
+      subject: `${input.restaurant}: your Kaleva account is in restricted mode`,
+      title: "New orders are paused",
+      body: [
+        "The payment window has ended, so new orders and the POS are paused. Open tables can still be billed and closed.",
+        "Nothing was deleted. You can sign in, view and export your history, and renew at any time to start again.",
+      ],
+    },
+    autopay_failed: {
+      tag: "subscription-autopay-failed",
+      subject: `${input.restaurant}: your Kaleva AutoPay payment failed`,
+      title: "Your AutoPay payment failed",
+      body: [
+        "We could not collect your subscription through UPI AutoPay. Your restaurant keeps working for now.",
+        `Pay manually in Billing${input.deadline ? ` before ${input.deadline}` : ""} to avoid interruption.`,
+      ],
+    },
+    autopay_cancelled: {
+      tag: "subscription-autopay-cancelled",
+      subject: `${input.restaurant}: UPI AutoPay was cancelled`,
+      title: "UPI AutoPay was cancelled",
+      body: [
+        "Your AutoPay mandate is no longer active, so we will not charge you automatically. The time you already paid for is not affected.",
+        "Renew manually in Billing when your subscription is due, or set up AutoPay again.",
+      ],
+    },
+    autopay_active: {
+      tag: "subscription-autopay-active",
+      subject: `${input.restaurant}: UPI AutoPay is on`,
+      title: "UPI AutoPay is on",
+      body: ["You approved UPI AutoPay. Your subscription renews automatically. You can cancel it any time in Billing."],
     },
   };
   const c = copy[input.kind];

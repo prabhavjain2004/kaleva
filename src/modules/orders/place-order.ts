@@ -1,4 +1,5 @@
 import { and, eq, inArray, or } from "drizzle-orm";
+import { assertPosAllowed } from "@/modules/subscriptions";
 import { z } from "zod";
 import type { Tx } from "@/lib/db";
 import { forVerifiedTable } from "@/lib/db/scope";
@@ -265,6 +266,8 @@ export const placeOrder = defineService(
           const branch = await getBranchDetails(tx, table.branchId);
           const settings = await getBranchSettingsValues(tx, table.branchId);
           if (!branch || !settings) throw AppError.notFound("We could not find that restaurant.");
+          // Once the outlet's payment window has closed, no new orders are taken (PRD section 6.3). Orders already placed carry on.
+          await assertPosAllowed(tx, table.organizationId, table.branchId);
           const open = await isBranchOpen(tx, table.branchId, branch.timezone, now);
           const menu = await loadEffectiveMenu(tx, table.branchId, now);
           const charge = await loadServiceCharge(tx, table.branchId);

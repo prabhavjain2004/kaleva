@@ -3,6 +3,7 @@ import {
   boolean,
   foreignKey,
   index,
+  integer,
   jsonb,
   pgPolicy,
   pgTable,
@@ -165,5 +166,30 @@ export const invitations = pgTable(
       withCheck: sql`lower(email) = nullif(current_setting('app.invite_email', true), '')`,
     }),
     ...platformReadPolicies("invitations"),
+  ],
+);
+
+/**
+ * The PIN a team member uses to take over a shared device (PRD section 2.1 C). One row per person and restaurant. Only a
+ * salted hash is stored. Repeated wrong guesses lock the PIN for a while, so a four-digit PIN cannot be walked through.
+ * Admins never have one: they sign in with their password.
+ */
+export const staffPins = pgTable(
+  "staff_pins",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    pinHash: text("pin_hash").notNull(),
+    failedAttempts: integer("failed_attempts").notNull().default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    setBy: uuid("set_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("staff_pins_org_user_uq").on(t.organizationId, t.userId),
+    ...tenantPolicies("staff_pins"),
   ],
 );

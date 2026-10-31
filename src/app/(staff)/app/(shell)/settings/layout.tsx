@@ -7,8 +7,8 @@ import { resolveActiveOutlet } from "../../active-outlet";
 
 /**
  * Settings (UX_2.2.1): sections in a left list on laptops and a scrolling row on phones. The kitchen counters section
- * appears only when the owner said the outlet has several counters (UX_2.5.1). Plan and subscription, Printers and
- * Integrations are switched off (braindump A97).
+ * appears only when the owner said the outlet has several counters (UX_2.5.1). Printers and Integrations are switched off
+ * (braindump A97). Plan and subscription is back, for Admins (A150).
  */
 export default async function SettingsLayout({ children }: { children: React.ReactNode }) {
   const ctx = await requireTenantContext();
@@ -25,6 +25,12 @@ export default async function SettingsLayout({ children }: { children: React.Rea
     { href: "/app/settings/languages", label: "Languages" },
     ...(several ? [{ href: "/app/settings/counters", label: "Kitchen counters" }] : []),
     { href: "/app/team", label: "Team" },
+    ...(ctx.kind === "admin"
+      ? [
+          { href: "/app/settings/pins", label: "Shared-device PINs" },
+          { href: "/app/settings/subscription", label: "Plan and subscription" },
+        ]
+      : []),
   ];
   return (
     <div className="flex flex-col gap-6">

@@ -2,13 +2,11 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { forSystem } from "@/lib/db/scope";
 import { createPlatformAdmin } from "@/modules/platform";
 import {
-  changeSubscriptionPlan,
   evaluateFeatureFlag,
   exportTenantData,
   getFeatureFlags,
-  getTenantSubscription,
-  getUsageMeters,
-  listPlans,
+  getBillingOverview,
+  listCatalog,
   reactivateTenant,
   recordWebhookEvent,
   requestTenantDeletion,
@@ -17,6 +15,7 @@ import {
   suspendTenant,
 } from "@/modules/subscriptions";
 import { addOutlet } from "@/modules/outlets";
+import { readOrganization } from "@/modules/tenancy";
 import { createCategory, createItem, setCategoryStatus, setItemStatus } from "@/modules/menu";
 import { addTaxRate } from "@/modules/taxes";
 import { createTable, getTableQr } from "@/modules/tables";
@@ -52,7 +51,7 @@ async function setupTable(
 
 beforeAll(async () => {
   harness.db();
-  A = await makeTenant("p8", { plan: "starter" });
+  A = await makeTenant("p8");
 
   const adminEmail = uniqueEmail("super-p8");
   const createdAdmin = await createPlatformAdmin({
@@ -79,60 +78,41 @@ beforeAll(async () => {
 });
 
 describe("Phase 8 — Platform Admin, Plans & Subscriptions", () => {
-  it("Scenario 1: Default trial initialization and plan catalog", async () => {
-    const sub = await getTenantSubscription(A.ownerCtx);
-    expect(sub.organizationId).toBe(A.orgId);
-    expect(sub.status).toBe("trial");
-    expect(sub.planSlug).toBe("starter");
-    expect(sub.limits.maxOutlets).toBe(1);
-    expect(sub.limits.maxStaff).toBe(5);
-    expect(sub.trialEndsAt).not.toBeNull();
-
-    const plans = await listPlans(A.ownerCtx);
-    expect(plans.length).toBeGreaterThanOrEqual(3);
-    const starter = plans.find((p) => p.slug === "starter");
-    const growth = plans.find((p) => p.slug === "growth");
-    const enterprise = plans.find((p) => p.slug === "enterprise");
-
-    expect(starter).toBeDefined();
-    expect(growth).toBeDefined();
-    expect(enterprise).toBeDefined();
-    expect(growth?.maxOutlets).toBe(3);
+  it("Scenario 1: A new restaurant gets a trial on every outlet, and the catalogue is in the database", async () => {
+    const overview = await getBillingOverview(A.ownerCtx);
+    expect(overview.outlets.length).toBeGreaterThanOrEqual(2);
+    for (const o of overview.outlets) {
+      expect(o.mode).toBe("full");
+      expect(o.core?.state).toBe("trial");
+      expect(o.addons.find((x) => x.slug === "inventory")?.state).toBe("trial");
+      const days = (o.core!.endsAt!.getTime() - Date.now()) / (24 * 3600 * 1000);
+      expect(days).toBeGreaterThan(13);
+      expect(days).toBeLessThanOrEqual(14.01);
+    }
+    const catalog = await listCatalog();
+    const pos = catalog.find((p) => p.slug === "kaleva-pos");
+    expect(pos?.kind).toBe("core");
+    expect(pos?.prices.find((p) => p.durationDays === 30)?.pricePaise).toBe(49900);
+    expect(catalog.find((p) => p.slug === "inventory")?.prices.find((p) => p.durationDays === 30)?.pricePaise).toBe(9900);
+    expect(catalog.find((p) => p.slug === "crm")?.sellable).toBe(false);
   });
 
-  it("Scenario 2: Hard limit enforcement on outlets & plan upgrade", async () => {
-    // Tenant A already has 2 branches from makeTenant fixture (branchId and secondBranchId).
-    // On Starter plan, maxOutlets is 1, so adding another outlet must be blocked!
-    await expect(addOutlet(A.ownerCtx, { name: "Forbidden Extra Branch" })).rejects.toThrow(
-      /Your plan includes 1 outlet\. Upgrade to add another\./,
-    );
-
-    // Upgrade to Growth plan (maxOutlets = 3)
-    const upgraded = await changeSubscriptionPlan(A.ownerCtx, {
-      planSlug: "growth",
-      billingCycle: "monthly",
-    });
-    expect(upgraded.planSlug).toBe("growth");
-    expect(upgraded.status).toBe("active");
-    expect(upgraded.limits.maxOutlets).toBe(3);
-
-    // Adding outlet now succeeds within the new capacity limit
-    const createdOutlet = await addOutlet(A.ownerCtx, { name: "Permitted Growth Branch" });
-    expect(createdOutlet.branchId).toBeDefined();
+  it("Scenario 2: Outlets are not capped, and a new outlet shares the restaurant trial instead of restarting it", async () => {
+    const first = await getBillingOverview(A.ownerCtx);
+    for (const name of ["Extra One", "Extra Two", "Extra Three"]) {
+      const created = await addOutlet(A.ownerCtx, { name });
+      expect(created.branchId).toBeDefined();
+    }
+    const after = await getBillingOverview(A.ownerCtx);
+    expect(after.outlets.length).toBe(first.outlets.length + 3);
+    const ends = after.outlets.map((o) => o.core!.endsAt!.getTime());
+    expect(Math.max(...ends) - Math.min(...ends)).toBeLessThan(2000);
   });
 
-  it("Scenario 3: Usage progress meters calculation", async () => {
-    const meters = await getUsageMeters(A.ownerCtx);
-    expect(meters.length).toBe(3);
-
-    const outletMeter = meters.find((m) => m.metric === "outlets");
-    const staffMeter = meters.find((m) => m.metric === "staff");
-    const ordersMeter = meters.find((m) => m.metric === "monthly_orders");
-
-    expect(outletMeter?.current).toBeGreaterThanOrEqual(2);
-    expect(staffMeter?.current).toBeGreaterThanOrEqual(1);
-    expect(ordersMeter?.current).toBe(0);
-    expect(outletMeter?.percentage).toBeGreaterThan(0);
+  it("Scenario 3: Nothing about staff, orders or tables is metered", async () => {
+    const overview = await getBillingOverview(A.ownerCtx);
+    expect(Object.keys(overview)).not.toContain("meters");
+    expect(JSON.stringify(overview.products)).not.toMatch(/maxStaff|maxMonthlyOrders|maxOutlets/);
   });
 
   it("Scenario 4: Platform tenant suspension requires exact typed confirmation", async () => {
@@ -158,8 +138,7 @@ describe("Phase 8 — Platform Admin, Plans & Subscriptions", () => {
       confirmedName: "Restaurant p8",
     });
 
-    const sub = await getTenantSubscription(A.ownerCtx);
-    expect(sub.status).toBe("suspended");
+    expect((await readOrganization(A.ownerCtx))?.status).toBe("suspended");
 
     // 2. Scenario 5 checks: New sessions blocked, but active table session completes
     const brandNewTable = await setupTable(A, "Blocked-1");
@@ -193,8 +172,7 @@ describe("Phase 8 — Platform Admin, Plans & Subscriptions", () => {
       reason: "Payment verified by finance department",
     });
 
-    const sub = await getTenantSubscription(A.ownerCtx);
-    expect(sub.status).toBe("active");
+    expect((await readOrganization(A.ownerCtx))?.status).toBe("active");
 
     // New table sessions can now be started freely again
     const resumedTable = await setupTable(A, "Resumed-1");
@@ -269,8 +247,7 @@ describe("Phase 8 — Platform Admin, Plans & Subscriptions", () => {
 
     // Cancel deletion request
     await cancelTenantDeletion(A.ownerCtx);
-    const sub = await getTenantSubscription(A.ownerCtx);
-    expect(sub.status).toBe("active");
+    expect((await readOrganization(A.ownerCtx))?.status).toBe("active");
   });
 
   it("Scenario 10: Idempotent webhook processing", async () => {
@@ -280,16 +257,16 @@ describe("Phase 8 — Platform Admin, Plans & Subscriptions", () => {
       const first = await recordWebhookEvent(tx, {
         provider: "razorpay",
         eventId,
-        eventType: "subscription.charged",
-        payload: JSON.stringify({ event: "subscription.charged", amount: 399900 }),
+        eventType: "payment.succeeded",
+        payload: JSON.stringify({ event: "payment.succeeded", amount: 49900 }),
       });
       expect(first.isDuplicate).toBe(false);
 
       const second = await recordWebhookEvent(tx, {
         provider: "razorpay",
         eventId,
-        eventType: "subscription.charged",
-        payload: JSON.stringify({ event: "subscription.charged", amount: 399900 }),
+        eventType: "payment.succeeded",
+        payload: JSON.stringify({ event: "payment.succeeded", amount: 49900 }),
       });
       expect(second.isDuplicate).toBe(true);
     });

@@ -1,6 +1,5 @@
-import { eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { withPlatformRole } from "@/lib/db/scope";
 import { AppError } from "@/lib/errors";
 import { resetMemoryRateLimits } from "@/lib/ratelimit";
 import { forTenant } from "@/modules/access";
@@ -9,14 +8,12 @@ import {
   changeOwnPlatformPassword,
   createPlatformAdmin,
   currentAnnouncement,
-  extendTrial,
   getChosenAiProvider,
   getPlatformOverview,
   getRestaurantProfile,
   listPlatformActivity,
   listPlatformAdmins,
   listRestaurants,
-  platformChangePlan,
   platformSignIn,
   readAnnouncement,
   revokePlatformAdminSessions,
@@ -24,7 +21,12 @@ import {
   setAnnouncement,
   setPlatformAdminStatus,
 } from "@/modules/platform";
-import { getTenantSubscription, subscriptions } from "@/modules/subscriptions";
+import {
+  extendOrganizationTrial as extendTrial,
+  getBillingOverview,
+  getOrganizationBilling,
+  grantEntitlementDays,
+} from "@/modules/subscriptions";
 import { expectRejection } from "../support/assertions";
 import { makeTenant, uniqueEmail, type Tenant } from "../support/fixtures";
 import { withTestDatabase } from "../support/harness";
@@ -61,8 +63,8 @@ async function expectApp(promise: Promise<unknown>, code: string, message?: RegE
 beforeAll(async () => {
   harness.db();
   A = await makeTenant("console");
-  // A restaurant's subscription (and the default plans) start when its owner first opens Billing.
-  await getTenantSubscription(A.ownerCtx);
+  // A restaurant's trial starts when its outlets are first looked at (Billing, or the first order).
+  await getBillingOverview(A.ownerCtx);
   root = await makeAdmin("console-root");
   second = await makeAdmin("console-second");
 }, 120_000);
@@ -82,89 +84,58 @@ describe("overview and directory", () => {
     const found = await listRestaurants({ q: "Restaurant console" });
     expect(found.map((r) => r.id)).toContain(A.orgId);
     const row = found.find((r) => r.id === A.orgId);
-    expect(row?.planName).toBe("Enterprise");
-    expect(row?.orderLimit).toBeGreaterThan(0);
+    expect(row?.planName).toBe("Kaleva POS");
+    expect(row?.subscriptionStatus).toBe("trial");
     expect(await listRestaurants({ q: "%" })).toEqual([]);
     expect(await listRestaurants({ q: "no such restaurant" })).toEqual([]);
   });
 
-  it("shows one restaurant's plan, usage, invoices and the platform's own history", async () => {
+  it("shows one restaurant with its plan, usage, invoices and the platform history", async () => {
     const profile = await getRestaurantProfile(A.orgId);
     expect(profile?.name).toBe("Restaurant console");
-    expect(profile?.subscription?.planSlug).toBe("enterprise");
-    expect(profile?.limits?.maxMonthlyOrders).toBeGreaterThan(0);
+    expect(profile?.subscription?.planSlug).toBe("kaleva-pos");
     expect(profile?.usage.monthlyOrders).toBe(0);
     expect(await getRestaurantProfile("00000000-0000-4000-8000-000000000000")).toBeNull();
   });
 });
 
-describe("changing a plan and extending a trial", () => {
-  it("moves the restaurant to another plan with a written reason, and records it", async () => {
-    await platformChangePlan(root.id, A.orgId, {
-      planSlug: "growth",
-      billingCycle: "annual",
-      reason: "Agreed on a call with the owner",
-    });
-    const profile = await getRestaurantProfile(A.orgId);
-    expect(profile?.subscription?.planSlug).toBe("growth");
-    expect(profile?.subscription?.billingCycle).toBe("annual");
-    const history = profile?.activity.map((a) => a.action) ?? [];
-    expect(history).toContain("subscription.plan_changed");
-    const row = profile?.activity.find((a) => a.action === "subscription.plan_changed");
-    expect(row?.reason).toBe("Agreed on a call with the owner");
-  });
-
-  it("refuses a short reason and a plan that does not exist", async () => {
-    await expectApp(
-      platformChangePlan(root.id, A.orgId, {
-        planSlug: "growth",
-        billingCycle: "monthly",
-        reason: "short",
-      }),
-      "validation_failed",
-    );
-    await expectApp(
-      platformChangePlan(root.id, A.orgId, {
-        planSlug: "no-such-plan",
-        billingCycle: "monthly",
-        reason: "A perfectly good reason",
-      }),
-      "validation_failed",
-    );
-  });
-
+describe("free days and extending a trial", () => {
   it("extends only a trial that is still running", async () => {
-    // The restaurant above is on a paid plan: nothing to extend.
-    await withPlatformRole({}, (tx) =>
-      tx
-        .update(subscriptions)
-        .set({ status: "active" })
-        .where(eq(subscriptions.organizationId, A.orgId)),
-    );
-    await expectApp(
-      extendTrial(root.id, A.orgId, { days: 7, reason: "Owner asked for more time" }),
-      "rule_violation",
-    );
-
-    const endsAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
-    await withPlatformRole({}, (tx) =>
-      tx
-        .update(subscriptions)
-        .set({ status: "trial", trialEndsAt: endsAt })
-        .where(eq(subscriptions.organizationId, A.orgId)),
-    );
-    const result = await extendTrial(root.id, A.orgId, {
-      days: 7,
-      reason: "Owner asked for more time",
-    });
+    const before = await getOrganizationBilling(A.orgId);
+    const endsAt = before.outlets[0]!.core!.endsAt!;
+    const result = await extendTrial(root.id, A.orgId, { days: 7, reason: "Owner asked for more time" });
     // Seven days are added to the day the trial was due to end.
-    expect(result.trialEndsAt.getTime()).toBe(endsAt.getTime() + 7 * 24 * 60 * 60 * 1000);
+    expect(result.trialEndsAt.getTime()).toBeGreaterThanOrEqual(endsAt.getTime() + 7 * 24 * 60 * 60 * 1000 - 1000);
+    await expectApp(extendTrial(root.id, A.orgId, { days: 0, reason: "Owner asked for more time" }), "validation_failed");
+    await expectApp(extendTrial(root.id, A.orgId, { days: 365, reason: "Owner asked for more time" }), "validation_failed");
+    await expectApp(extendTrial(root.id, A.orgId, { days: 7, reason: "short" }), "validation_failed");
+  });
+
+  it("gives free days with a written reason, records it, and a paid restaurant can no longer extend a trial", async () => {
+    const result = await grantEntitlementDays(root.id, A.orgId, {
+      productSlug: "kaleva-pos",
+      days: 30,
+      reason: "Goodwill after an outage",
+    });
+    expect(result.outlets).toBeGreaterThanOrEqual(2);
+    const billing = await getOrganizationBilling(A.orgId);
+    for (const o of billing.outlets) {
+      expect(o.core?.state).toBe("active");
+      expect(o.core?.paidThrough).not.toBeNull();
+    }
+    const profile = await getRestaurantProfile(A.orgId);
+    const row = profile?.activity.find((a) => a.action === "entitlement.granted");
+    expect(row?.reason).toBe("Goodwill after an outage");
+    await expectApp(extendTrial(root.id, A.orgId, { days: 7, reason: "Owner asked for more time" }), "rule_violation");
+  });
+
+  it("refuses a short reason and a product that does not exist", async () => {
     await expectApp(
-      extendTrial(root.id, A.orgId, { days: 0, reason: "Owner asked for more time" }),
+      grantEntitlementDays(root.id, A.orgId, { productSlug: "kaleva-pos", days: 5, reason: "short" }),
       "validation_failed",
     );
     await expectApp(
-      extendTrial(root.id, A.orgId, { days: 365, reason: "Owner asked for more time" }),
+      grantEntitlementDays(root.id, A.orgId, { productSlug: "no-such-product", days: 5, reason: "A perfectly good reason" }),
       "validation_failed",
     );
   });

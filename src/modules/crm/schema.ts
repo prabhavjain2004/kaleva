@@ -54,7 +54,7 @@ export const orgCustomers = pgTable(
   ],
 );
 
-export const CONSENT_PURPOSES = ["marketing_sms", "receipt_whatsapp", "loyalty"] as const;
+export const CONSENT_PURPOSES = ["marketing_sms", "marketing_whatsapp", "marketing_email", "receipt_whatsapp", "loyalty"] as const;
 export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
 
 /** Consent is explicit and revocable. Each change is a new row; the latest row for a purpose is what counts. */
@@ -79,7 +79,10 @@ export const customerConsents = pgTable(
       foreignColumns: [orgCustomers.id, orgCustomers.organizationId],
     }).onDelete("cascade"),
     index("customer_consents_customer_idx").on(t.customerId, t.purpose, t.createdAt),
-    check("customer_consents_purpose_chk", sql`${t.purpose} in ('marketing_sms', 'receipt_whatsapp', 'loyalty')`),
+    check(
+      "customer_consents_purpose_chk",
+      sql`${t.purpose} in ('marketing_sms', 'marketing_whatsapp', 'marketing_email', 'receipt_whatsapp', 'loyalty')`,
+    ),
     ...tenantPolicies("customer_consents"),
     ...platformReadPolicies("customer_consents"),
   ],

@@ -10,7 +10,6 @@ import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { enforceRateLimit, RULES } from "@/lib/ratelimit";
 import { audit } from "@/modules/audit";
-import { checkLimit } from "@/modules/subscriptions";
 import {
   createVerifiedAccount,
   emailSchema,
@@ -67,7 +66,6 @@ export const inviteTeamMember = defineService(
     const input = parsed.data;
     if (input.kind === "admin" && ctx.kind !== "admin")
       throw AppError.forbidden("Only an Admin can invite an Admin.");
-    await checkLimit(ctx, "staff");
     await enforceRateLimit(RULES.invitationSend, ctx.orgId);
 
     const token = randomToken(32);

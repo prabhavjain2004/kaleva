@@ -44,14 +44,14 @@ async function needView(ctx: TenantContext, branchId: string): Promise<void> {
   if (!can(ctx, "inventory.view", { branchId })) {
     throw AppError.forbidden("You do not have permission to see stock.");
   }
-  await requireEntitlement(ctx, MODULE);
+  await requireEntitlement(ctx, MODULE, branchId);
 }
 
 async function needManage(ctx: TenantContext, branchId: string): Promise<void> {
   if (!can(ctx, "inventory.manage", { branchId })) {
     throw AppError.forbidden("You do not have permission to change stock.");
   }
-  await requireEntitlement(ctx, MODULE);
+  await requireEntitlement(ctx, MODULE, branchId);
 }
 
 /** The outlet's default store, made on first use. */

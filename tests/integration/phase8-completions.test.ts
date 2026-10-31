@@ -1,10 +1,9 @@
 import { createHmac } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { forSystem, withScope } from "@/lib/db/scope";
+import { withScope } from "@/lib/db/scope";
 import { clearOutboxConsumers } from "@/lib/outbox";
 import { outboxEvents } from "@/lib/outbox/schema";
-import { dispatchPendingOutboxEvents } from "@/lib/outbox/dispatcher";
 import { createCategory, createItem, setCategoryStatus, setItemStatus } from "@/modules/menu";
 import { addTaxRate } from "@/modules/taxes";
 import { createTable, getTableQr } from "@/modules/tables";
@@ -33,38 +32,25 @@ import { branches, organizations, organizationMemberships } from "@/modules/tena
 import { menuItems } from "@/modules/menu/schema";
 import { handles } from "@/modules/publicpage/schema";
 import { sessionParticipants } from "@/modules/orders/schema";
-import { registerMailConsumers, processEmailJobs } from "@/modules/mail";
+import { registerMailConsumers } from "@/modules/mail";
 import {
-  DUNNING,
-  assertNewSessionAllowed,
   cancelTenantDeletion,
-  changeSubscriptionPlan,
   executeDueDeletions,
-  getTenantSubscription,
-  handleBillingWebhook,
-  listMyInvoices,
+  getBillingOverview,
   registerUsageConsumer,
   requestTenantDeletion,
-  runDunning,
   setFeatureFlagOverride,
-  signWebhookBody,
   suspendTenant,
   tenantDeletions,
-  subscriptions,
-  usageRecords,
-  usagePeriod,
-  hardLimit,
 } from "@/modules/subscriptions";
 import { makeTenant, type Tenant } from "../support/fixtures";
 import { withTestDatabase } from "../support/harness";
 import { PASSWORD, uniqueEmail } from "../support/fixtures";
 
 /**
- * Phase 8 completions: signed billing webhooks, dunning, service invoices, usage and limits,
- * tenant deletion after the grace period, online customer payments, and the business-date fixes.
+ * Phase 8 completions: tenant deletion after the grace period, online customer payments, and the business-date fixes.
  */
 const harness = withTestDatabase();
-const DAY = 24 * 60 * 60 * 1000;
 const BILLING_SECRET = process.env.BILLING_WEBHOOK_SECRET as string;
 const PAYMENT_SECRET = process.env.PAYMENT_WEBHOOK_SECRET as string;
 
@@ -128,16 +114,6 @@ async function openBill(w: World, label: string) {
   return { table, bill, sessionId };
 }
 
-function signed(secret: string, body: Record<string, unknown>) {
-  const raw = JSON.stringify(body);
-  return { raw, sig: signWebhookBody(raw, secret) };
-}
-
-const periodNow = () => ({
-  periodStart: new Date().toISOString(),
-  periodEnd: new Date(Date.now() + 30 * DAY).toISOString(),
-});
-
 beforeAll(async () => {
   harness.db();
   clearOutboxConsumers();
@@ -147,256 +123,6 @@ beforeAll(async () => {
   const created = await createPlatformAdmin({ email, name: "Super", password: PASSWORD });
   admin = { id: created.id };
 }, 120_000);
-
-describe("Billing webhooks and service invoices (Tech_8.3.2, Tech_8.3.4)", () => {
-  let w: World;
-  beforeAll(async () => {
-    w = await world("p8c-hook");
-    await getTenantSubscription(w.T.ownerCtx);
-  }, 120_000);
-
-  it("refuses a request that is unsigned, mis-signed or signed for other bytes", async () => {
-    const body = { id: "evt_bad", type: "subscription.payment_failed", organizationId: w.T.orgId };
-    const { raw, sig } = signed(BILLING_SECRET, body);
-    await expect(handleBillingWebhook(raw, null)).rejects.toMatchObject({ code: "unauthenticated" });
-    await expect(handleBillingWebhook(raw, "deadbeef")).rejects.toMatchObject({ code: "unauthenticated" });
-    // The old backdoor signature is gone.
-    await expect(handleBillingWebhook(raw, "valid_mock_sig")).rejects.toMatchObject({ code: "unauthenticated" });
-    await expect(handleBillingWebhook(raw + " ", sig)).rejects.toMatchObject({ code: "unauthenticated" });
-    // A secret for something else does not work either.
-    const other = signed(PAYMENT_SECRET, body);
-    await expect(handleBillingWebhook(other.raw, other.sig)).rejects.toMatchObject({ code: "unauthenticated" });
-  });
-
-  it("a charge activates the plan, issues one gapless invoice, and a repeat changes nothing", async () => {
-    const body = {
-      id: "evt_charge_1",
-      type: "subscription.charged",
-      organizationId: w.T.orgId,
-      providerSubscriptionId: "sub_test_1",
-      providerPaymentId: "pay_test_1",
-      amountPaise: 118_000,
-      ...periodNow(),
-    };
-    const { raw, sig } = signed(BILLING_SECRET, body);
-    expect(await handleBillingWebhook(raw, sig)).toMatchObject({ outcome: "applied" });
-
-    const sub = await getTenantSubscription(w.T.ownerCtx);
-    expect(sub.status).toBe("active");
-
-    const invoices = await listMyInvoices(w.T.ownerCtx);
-    expect(invoices).toHaveLength(1);
-    const inv = invoices[0]!;
-    expect(inv.invoiceNumber).toMatch(/^KSI\/\d{4}-\d{2}\/00001$/);
-    expect(inv.totalPaise).toBe(118_000);
-    expect(inv.taxPaise).toBe(18_000);
-    expect(inv.subtotalPaise).toBe(100_000);
-    expect(inv.subtotalPaise + inv.taxPaise).toBe(inv.totalPaise);
-    expect(inv.taxRateBp).toBe(1800);
-
-    // The same event again: recorded as processed, so it is skipped.
-    expect(await handleBillingWebhook(raw, sig)).toMatchObject({ outcome: "duplicate" });
-    // A different event id for the same charge must not invoice twice.
-    const again = signed(BILLING_SECRET, { ...body, id: "evt_charge_1_retry" });
-    await handleBillingWebhook(again.raw, again.sig);
-    expect(await listMyInvoices(w.T.ownerCtx)).toHaveLength(1);
-
-    // A second real charge gets the next number, with no gap.
-    const next = signed(BILLING_SECRET, { ...body, id: "evt_charge_2", providerPaymentId: "pay_test_2" });
-    await handleBillingWebhook(next.raw, next.sig);
-    const all = await listMyInvoices(w.T.ownerCtx);
-    expect(all.map((i) => i.invoiceNumber).sort()).toEqual([
-      inv.invoiceNumber,
-      inv.invoiceNumber.replace("00001", "00002"),
-    ]);
-  });
-
-  it("ignores events it does not understand and events for unknown restaurants", async () => {
-    const odd = signed(BILLING_SECRET, { id: "evt_odd", type: "something.else", organizationId: w.T.orgId });
-    expect(await handleBillingWebhook(odd.raw, odd.sig)).toMatchObject({ outcome: "unparsed" });
-    const unknown = signed(BILLING_SECRET, {
-      id: "evt_unknown_org",
-      type: "subscription.payment_failed",
-      organizationId: "00000000-0000-7000-8000-00000000abcd",
-    });
-    expect(await handleBillingWebhook(unknown.raw, unknown.sig)).toMatchObject({ outcome: "ignored" });
-  });
-});
-
-describe("Dunning (Tech_8.3.3)", () => {
-  let w: World;
-  beforeAll(async () => {
-    w = await world("p8c-dun");
-    await getTenantSubscription(w.T.ownerCtx);
-  }, 120_000);
-
-  const pump = async () => {
-    await dispatchPendingOutboxEvents(100);
-    await processEmailJobs({ limit: 50 });
-  };
-
-  it("moves past_due, grace, suspended on schedule, announces each once, and keeps open tables payable", async () => {
-    harness.mail.sent.length = 0;
-    // An open table before anything goes wrong.
-    const open = await openBill(w, "Open table");
-
-    const fail = signed(BILLING_SECRET, {
-      id: "evt_dun_fail",
-      type: "subscription.payment_failed",
-      organizationId: w.T.orgId,
-      providerSubscriptionId: "sub_dun",
-      reason: "Card declined",
-    });
-    await handleBillingWebhook(fail.raw, fail.sig);
-    expect((await getTenantSubscription(w.T.ownerCtx)).status).toBe("past_due");
-
-    // Nothing is due yet.
-    expect(await runDunning(new Date())).toMatchObject({ moved: 0 });
-
-    const grace = await runDunning(new Date(Date.now() + (DUNNING.pastDueDays + 1) * DAY));
-    expect(grace.moved).toBe(1);
-    expect((await getTenantSubscription(w.T.ownerCtx)).status).toBe("grace");
-    // Running the same moment again does not move it a second time.
-    expect(await runDunning(new Date(Date.now() + (DUNNING.pastDueDays + 1) * DAY))).toMatchObject({ moved: 0 });
-
-    const suspendedAt = new Date(Date.now() + (DUNNING.pastDueDays + DUNNING.graceDays + 2) * DAY);
-    const suspended = await runDunning(suspendedAt);
-    expect(suspended.moved).toBe(1);
-    expect((await getTenantSubscription(w.T.ownerCtx)).status).toBe("suspended");
-    expect((await readOrganization(w.T.ownerCtx))?.status).toBe("suspended");
-
-    // Guests cannot start a new table, but the open table is served and paid.
-    const fresh = await w.newTable("Fresh while suspended");
-    await expect(order(w, fresh)).rejects.toThrow(/Online ordering is paused/);
-    const paid = await recordPayment(w.T.ownerCtx, open.bill.id, {
-      method: "cash",
-      amountPaise: open.bill.duePaise,
-      idempotencyKey: `dun-pay-${Date.now()}`,
-    });
-    expect(paid.sessionClosed).toBe(true);
-
-    await pump();
-    await pump();
-    const tags = harness.mail.sent.map((m) => m.tag);
-    expect(tags.filter((t) => t === "subscription-payment-failed")).toHaveLength(1);
-    expect(tags.filter((t) => t === "subscription-grace")).toHaveLength(1);
-    expect(tags.filter((t) => t === "subscription-suspended")).toHaveLength(1);
-  });
-
-  it("a payment lifts a billing suspension and tells the restaurant", async () => {
-    harness.mail.sent.length = 0;
-    const charge = signed(BILLING_SECRET, {
-      id: "evt_dun_charge",
-      type: "subscription.charged",
-      organizationId: w.T.orgId,
-      providerSubscriptionId: "sub_dun",
-      providerPaymentId: "pay_dun_1",
-      amountPaise: 59_000,
-      ...periodNow(),
-    });
-    await handleBillingWebhook(charge.raw, charge.sig);
-    expect((await getTenantSubscription(w.T.ownerCtx)).status).toBe("active");
-    expect((await readOrganization(w.T.ownerCtx))?.status).toBe("active");
-    const table = await w.newTable("After payment");
-    await expect(order(w, table)).resolves.toBeDefined();
-    await pump();
-    expect(harness.mail.sent.map((m) => m.tag)).toContain("subscription-reactivated");
-  });
-
-  it("a trial that ends unpaid expires, then suspends", async () => {
-    const t = await world("p8c-trial", "starter");
-    const sub = await getTenantSubscription(t.T.ownerCtx);
-    expect(sub.status).toBe("trial");
-    const afterTrial = new Date(sub.trialEndsAt!.getTime() + DAY);
-    expect((await runDunning(afterTrial)).moved).toBeGreaterThanOrEqual(1);
-    expect((await getTenantSubscription(t.T.ownerCtx)).status).toBe("expired");
-    const later = new Date(afterTrial.getTime() + (DUNNING.expiredDays + 1) * DAY);
-    await runDunning(later);
-    expect((await getTenantSubscription(t.T.ownerCtx)).status).toBe("suspended");
-  });
-
-  it("a payment does not lift a suspension the platform set", async () => {
-    const p = await world("p8c-plat");
-    await getTenantSubscription(p.T.ownerCtx);
-    await suspendTenant(admin.id, p.T.orgId, {
-      reason: "Abuse report under review by the team",
-      confirmedName: "Restaurant p8c-plat",
-    });
-    const charge = signed(BILLING_SECRET, {
-      id: "evt_plat_charge",
-      type: "subscription.charged",
-      organizationId: p.T.orgId,
-      providerSubscriptionId: "sub_plat",
-      providerPaymentId: "pay_plat_1",
-      amountPaise: 59_000,
-      ...periodNow(),
-    });
-    await handleBillingWebhook(charge.raw, charge.sig);
-    expect((await readOrganization(p.T.ownerCtx))?.status).toBe("suspended");
-    expect((await getTenantSubscription(p.T.ownerCtx)).status).toBe("suspended");
-    // The payment was still recorded and invoiced.
-    expect(await listMyInvoices(p.T.ownerCtx)).toHaveLength(1);
-  });
-});
-
-describe("Usage and limits (Tech_8.5)", () => {
-  it("counts orders from events and stops only new tables past the hard limit", async () => {
-    const w = await world("p8c-use", "starter");
-    await getTenantSubscription(w.T.ownerCtx);
-    // A tiny plan so the limit can be reached: 2 included, hard limit 3.
-    await harness.db().owner.db.execute(sql`update plans set max_monthly_orders = 2 where slug = 'starter'`);
-    expect(hardLimit(2)).toBe(3);
-
-    const t1 = await w.newTable("U1");
-    const t2 = await w.newTable("U2");
-    const t3 = await w.newTable("U3");
-    const t4 = await w.newTable("U4");
-    await order(w, t1);
-    await order(w, t2);
-    await order(w, t3);
-    // Counting is done from the events, so nothing is counted until they are dispatched.
-    const before = await forSystem((tx) =>
-      tx.select().from(usageRecords).where(eq(usageRecords.organizationId, w.T.orgId)),
-    );
-    expect(before).toHaveLength(0);
-    await dispatchPendingOutboxEvents(100);
-    const after = await forSystem((tx) =>
-      tx.select().from(usageRecords).where(eq(usageRecords.organizationId, w.T.orgId)),
-    );
-    expect(after[0]).toMatchObject({ metric: "monthly_orders", period: usagePeriod(), count: 3 });
-
-    // A fourth table is refused. The first table, already open, can still order.
-    await expect(order(w, t4)).rejects.toThrow(/Online ordering is paused/);
-    await expect(order(w, t1)).resolves.toBeDefined();
-
-    // Practice orders are not counted.
-    await withScope({ orgId: w.T.orgId, branchIds: "*" }, async (tx) => {
-      await expect(assertNewSessionAllowed(tx, w.T.orgId)).rejects.toMatchObject({ code: "rule_violation" });
-    });
-  });
-
-  it("refuses a downgrade the restaurant already outgrows", async () => {
-    const w = await world("p8c-down", "enterprise");
-    // The fixture has two outlets; Starter includes one.
-    await expect(
-      changeSubscriptionPlan(w.T.ownerCtx, { planSlug: "starter", billingCycle: "monthly" }),
-    ).rejects.toMatchObject({ code: "rule_violation" });
-    const ok = await changeSubscriptionPlan(w.T.ownerCtx, { planSlug: "growth", billingCycle: "monthly" });
-    expect(ok.planSlug).toBe("growth");
-  });
-
-  it("does not let a suspended or overdue restaurant switch itself back to active", async () => {
-    const w = await world("p8c-stuck", "enterprise");
-    for (const status of ["past_due", "grace", "suspended", "expired", "cancelled"] as const) {
-      await harness.db().owner.db.update(subscriptions).set({ status }).where(eq(subscriptions.organizationId, w.T.orgId));
-      await expect(
-        changeSubscriptionPlan(w.T.ownerCtx, { planSlug: "growth", billingCycle: "monthly" }),
-        status,
-      ).rejects.toMatchObject({ code: "rule_violation" });
-    }
-    expect((await getTenantSubscription(w.T.ownerCtx)).status).toBe("cancelled");
-  });
-});
 
 describe("Tenant deletion after the grace period (Tech_8.6.3)", () => {
   it("removes the restaurant's data, keeps the financial records, scrubs guests, and leaves others alone", async () => {
@@ -462,7 +188,7 @@ describe("Tenant deletion after the grace period (Tech_8.6.3)", () => {
 
   it("keeps a suspended restaurant suspended when its deletion is cancelled", async () => {
     const w = await world("p8c-susdel");
-    await getTenantSubscription(w.T.ownerCtx);
+    await getBillingOverview(w.T.ownerCtx);
     await suspendTenant(admin.id, w.T.orgId, {
       reason: "Payment dispute under review now",
       confirmedName: "Restaurant p8c-susdel",
@@ -481,7 +207,7 @@ describe("Online customer payments (Tech_8.4)", () => {
   let w: World;
   beforeAll(async () => {
     w = await world("p8c-pay");
-    await getTenantSubscription(w.T.ownerCtx);
+    await getBillingOverview(w.T.ownerCtx);
   }, 120_000);
 
   it("is off until the restaurant has it switched on", async () => {

@@ -165,6 +165,32 @@ export const AUDIT_ACTIONS = {
   "api_key.created": "An API key was created",
   "api_key.revoked": "An API key was revoked",
   "language.menu_translated": "A menu translation was saved",
+
+  // Plans, billing and entitlements (Super Admin and owners)
+  "billing_config.updated": "Billing settings were changed",
+  "catalog.product_saved": "A product was saved in the catalogue",
+  "catalog.price_saved": "A product price was saved",
+  "promo.saved": "A promo code was saved",
+  "billing.checkout_created": "A subscription payment was started",
+  "billing.payment_succeeded": "A subscription payment was confirmed",
+  "billing.payment_failed": "A subscription payment failed",
+  "billing.payment_recorded": "An offline subscription payment was recorded",
+  "billing.payment_refunded": "A subscription payment was refunded",
+  "billing.preference_changed": "The way a restaurant pays was changed",
+  "entitlement.granted": "Free days were added to an outlet's plan",
+  "entitlement.trial_extended": "An outlet's trial was extended",
+  "entitlement.addon_changed": "An add-on was switched on or off for an outlet",
+  "mandate.requested": "UPI AutoPay was requested",
+  "mandate.authorised": "UPI AutoPay was approved by the owner",
+  "mandate.charge_failed": "A UPI AutoPay collection failed",
+  "mandate.cancelled": "UPI AutoPay was cancelled",
+
+  // Privacy and shared devices
+  "customer.exported": "A guest list was exported",
+  "customer.profile_viewed": "A guest's profile was opened",
+  "staff_pin.set": "A team member's PIN was set",
+  "staff_pin.cleared": "A team member's PIN was removed",
+  "staff.switched": "A team member took over a shared device",
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

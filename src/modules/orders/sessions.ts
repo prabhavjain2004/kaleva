@@ -1,4 +1,4 @@
-import { assertNewSessionAllowed } from "@/modules/subscriptions";
+import { assertPosAllowed } from "@/modules/subscriptions";
 import { and, eq, ne, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
@@ -13,7 +13,7 @@ import { organizations } from "@/modules/tenancy/schema";
 export type LiveSession = { id: string; status: SessionStatus; created: boolean; isTest: boolean };
 
 /** Checks that apply whenever a new session starts, shared by tables and by walk-up and takeaway orders. */
-async function assertNewSessionAllowedFor(tx: Tx, organizationId: string): Promise<void> {
+async function assertNewSessionAllowedFor(tx: Tx, organizationId: string, branchId: string): Promise<void> {
   const [org] = await tx
     .select({ status: organizations.status })
     .from(organizations)
@@ -25,9 +25,9 @@ async function assertNewSessionAllowedFor(tx: Tx, organizationId: string): Promi
       { details: { reason: "restaurant_suspended" } },
     );
   }
-  // Past the plan's hard order limit, no new table starts a session (Tech_8.5.2).
-  // A session that is already open is never stopped.
-  await assertNewSessionAllowed(tx, organizationId);
+  // Once the outlet's payment window has closed, no new table starts a session (PRD section 6.3). A session that is
+  // already open is never stopped, so no money is stranded.
+  await assertPosAllowed(tx, organizationId, branchId);
 }
 
 /**
@@ -49,7 +49,7 @@ export async function openSoloSession(
     })
     .returning({ id: tableSessions.id, status: tableSessions.status, isTest: tableSessions.isTest });
   if (!created) throw new Error("Session insert returned no row");
-  await assertNewSessionAllowedFor(tx, at.organizationId);
+  await assertNewSessionAllowedFor(tx, at.organizationId, at.branchId);
   return {
     id: created.id,
     status: created.status as SessionStatus,
@@ -83,7 +83,7 @@ export async function getOrCreateOpenSession(
       });
     const created = inserted[0];
     if (created) {
-      await assertNewSessionAllowedFor(tx, at.organizationId);
+      await assertNewSessionAllowedFor(tx, at.organizationId, at.branchId);
       return {
         id: created.id,
         status: created.status as SessionStatus,

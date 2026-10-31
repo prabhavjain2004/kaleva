@@ -40,13 +40,10 @@ export {
   type AdminRow,
 } from "./admins";
 export {
-  MAX_TRIAL_EXTENSION_DAYS,
-  extendTrial,
   getPlatformOverview,
   getRestaurantProfile,
   listPlatformActivity,
   listRestaurants,
-  platformChangePlan,
   subscriptionWord,
   type ActivityRow,
   type AttentionRow,

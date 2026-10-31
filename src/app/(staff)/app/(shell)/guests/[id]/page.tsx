@@ -17,7 +17,9 @@ export const metadata: Metadata = { title: "Guest" };
 export const dynamic = "force-dynamic";
 
 const PURPOSES = [
-  ["marketing_sms", "Messages about offers"],
+  ["marketing_sms", "Text messages about offers"],
+  ["marketing_whatsapp", "WhatsApp messages about offers"],
+  ["marketing_email", "Emails about offers"],
   ["loyalty", "Earning points"],
   ["receipt_whatsapp", "Receipts by WhatsApp"],
 ] as const;
@@ -41,6 +43,8 @@ export default async function GuestPage({ params }: { params: Promise<{ id: stri
   if (!guest) notFound();
   const canManage = can(ctx, "customers.manage");
   const canSee = can(ctx, "customers.view_full_phone");
+
+  const consents = guest.consents;
 
   return (
     <div className="flex flex-col gap-6">
@@ -66,14 +70,14 @@ export default async function GuestPage({ params }: { params: Promise<{ id: stri
         <Card>
           <CardHeader>
             <CardDescription>Visits</CardDescription>
-            <CardTitle className="text-2xl">{guest.visitCount}</CardTitle>
+            <CardTitle className="text-2xl">{guest.visitCount ?? "Not shown"}</CardTitle>
           </CardHeader>
         </Card>
         <Card>
           <CardHeader>
             <CardDescription>Spent in total</CardDescription>
             <CardTitle className="text-2xl">
-              <MoneyText paise={guest.totalSpendPaise} />
+              {guest.totalSpendPaise === null ? "Not shown" : <MoneyText paise={guest.totalSpendPaise} />}
             </CardTitle>
           </CardHeader>
         </Card>
@@ -85,28 +89,30 @@ export default async function GuestPage({ params }: { params: Promise<{ id: stri
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>What the guest agreed to</CardTitle>
-          <CardDescription>Consent is explicit and can be taken back at any time.</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col divide-y divide-border">
-          {PURPOSES.map(([purpose, label]) => (
-            <div key={purpose} className="flex items-center justify-between gap-3 py-3">
-              <span>
-                {label} {guest.consents[purpose] ? <Badge tone="success">Yes</Badge> : <Badge>No</Badge>}
-              </span>
-              {canManage ? (
-                <ActionForm action={setConsentAction} submit={guest.consents[purpose] ? "Take back" : "Record yes"} pending="Saving" submitVariant="outline">
-                  <input type="hidden" name="customerId" value={guest.id} />
-                  <input type="hidden" name="purpose" value={purpose} />
-                  <input type="hidden" name="granted" value={guest.consents[purpose] ? "no" : "yes"} />
-                </ActionForm>
-              ) : null}
-            </div>
-          ))}
-        </CardContent>
-      </Card>
+      {consents ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>What the guest agreed to</CardTitle>
+            <CardDescription>Consent is explicit and can be taken back at any time.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col divide-y divide-border">
+            {PURPOSES.map(([purpose, label]) => (
+              <div key={purpose} className="flex items-center justify-between gap-3 py-3">
+                <span>
+                  {label} {consents[purpose] ? <Badge tone="success">Yes</Badge> : <Badge>No</Badge>}
+                </span>
+                {canManage ? (
+                  <ActionForm action={setConsentAction} submit={consents[purpose] ? "Take back" : "Record yes"} pending="Saving" submitVariant="outline">
+                    <input type="hidden" name="customerId" value={guest.id} />
+                    <input type="hidden" name="purpose" value={purpose} />
+                    <input type="hidden" name="granted" value={consents[purpose] ? "no" : "yes"} />
+                  </ActionForm>
+                ) : null}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {canManage ? (
         <div className="grid gap-6 lg:grid-cols-2">

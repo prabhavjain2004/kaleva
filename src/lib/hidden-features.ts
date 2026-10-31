@@ -10,8 +10,7 @@ export const HIDDEN_PATH_PREFIXES: readonly string[] = [
   "/app/purchases",
   "/app/expenses",
   "/app/guests",
-  // Settings: plan and subscription, printers, integrations
-  "/app/settings/subscription",
+  // Settings: printers, integrations (plan and subscription is back on, braindump A150)
   "/app/settings/printers",
   "/app/settings/integrations",
   // Printing through a printer

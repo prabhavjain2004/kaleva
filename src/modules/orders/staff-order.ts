@@ -1,4 +1,5 @@
 import { and, eq, ne } from "drizzle-orm";
+import { assertPosAllowed } from "@/modules/subscriptions";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { assertIdempotencyKey, withIdempotency } from "@/lib/idempotency";
@@ -123,6 +124,7 @@ export const placeStaffOrder = defineService(
           const branch = await getBranchDetails(tx, input.branchId);
           const settings = await getBranchSettingsValues(tx, input.branchId);
           if (!branch || !settings) throw AppError.notFound("We could not find that outlet.");
+          await assertPosAllowed(tx, ctx.orgId, input.branchId, "staff");
 
           // Where the order belongs: a real table, or the outlet's hidden walk-up or takeaway point.
           let tableId: string;

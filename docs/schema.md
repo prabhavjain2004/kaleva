@@ -34,7 +34,7 @@ Every table in the Kaleva database and every column in each table, with a one-li
 - **Customers and loyalty**: [`org_customers`](#org_customers), [`customer_consents`](#customer_consents), [`loyalty_ledgers`](#loyalty_ledgers), [`loyalty_rules`](#loyalty_rules), [`coupons`](#coupons), [`coupon_redemptions`](#coupon_redemptions), [`guest_feedback`](#guest_feedback), [`customer_bill_links`](#customer_bill_links)
 - **Stock, purchasing and expenses**: [`ingredients`](#ingredients), [`stock_locations`](#stock_locations), [`stock_movements`](#stock_movements), [`recipes`](#recipes), [`back_office_settings`](#back_office_settings), [`suppliers`](#suppliers), [`purchase_order_counters`](#purchase_order_counters), [`purchase_orders`](#purchase_orders), [`purchase_order_lines`](#purchase_order_lines), [`supplier_invoices`](#supplier_invoices), [`expense_categories`](#expense_categories), [`expense_entries`](#expense_entries)
 - **Integrations, printing and email**: [`api_keys`](#api_keys), [`webhook_endpoints`](#webhook_endpoints), [`webhook_deliveries`](#webhook_deliveries), [`printers`](#printers), [`print_jobs`](#print_jobs), [`email_jobs`](#email_jobs), [`email_unsubscribes`](#email_unsubscribes)
-- **Platform admin and subscriptions**: [`platform_admins`](#platform_admins), [`platform_sessions`](#platform_sessions), [`support_access_grants`](#support_access_grants), [`plans`](#plans), [`plan_prices`](#plan_prices), [`subscriptions`](#subscriptions), [`entitlement_overrides`](#entitlement_overrides), [`feature_flags`](#feature_flags), [`feature_flag_overrides`](#feature_flag_overrides), [`platform_settings`](#platform_settings), [`usage_records`](#usage_records), [`subscription_invoices`](#subscription_invoices), [`webhook_events`](#webhook_events), [`tenant_deletions`](#tenant_deletions), [`service_invoice_sequences`](#service_invoice_sequences)
+- **Platform admin and subscriptions**: [`platform_admins`](#platform_admins), [`platform_sessions`](#platform_sessions), [`support_access_grants`](#support_access_grants), [`plans`](#plans), [`plan_prices`](#plan_prices), [`subscriptions`](#subscriptions), [`entitlement_overrides`](#entitlement_overrides), [`feature_flags`](#feature_flags), [`feature_flag_overrides`](#feature_flag_overrides), [`platform_settings`](#platform_settings), [`usage_records`](#usage_records), [`subscription_invoices`](#subscription_invoices), [`webhook_events`](#webhook_events), [`tenant_deletions`](#tenant_deletions), [`service_invoice_sequences`](#service_invoice_sequences), [`branch_entitlements`](#branch_entitlements), [`entitlement_events`](#entitlement_events), [`billing_accounts`](#billing_accounts), [`mandates`](#mandates), [`mandate_events`](#mandate_events), [`subscription_payments`](#subscription_payments), [`subscription_payment_lines`](#subscription_payment_lines), [`subscription_refunds`](#subscription_refunds), [`promo_codes`](#promo_codes), [`promo_redemptions`](#promo_redemptions), [`billing_notices`](#billing_notices), [`staff_pins`](#staff_pins)
 
 ---
 
@@ -1948,34 +1948,38 @@ A time-limited, read-only permission for a Super Admin to look at one restaurant
 
 ### plans
 
-A subscription plan with its limits and features.
+The product catalogue: the core subscription and optional add-ons, edited by a Super Admin. The table keeps its old name. The three limit columns and `features` belong to the old tiered plans, are no longer read, and are dropped in a later migration.
 
 | Column | Type | Required | Key | What it is for |
 |---|---|---|---|---|
 | `id` | uuid | Yes | PK | Unique ID of this row. |
-| `name` | text | Yes |  | Plan name. |
-| `slug` | text | Yes |  | Short URL-friendly code for the plan. |
-| `description` | text | No |  | What the plan offers. |
-| `active` | boolean | Yes |  | Whether the plan can be chosen. |
-| `max_outlets` | integer | Yes |  | Most outlets allowed. |
-| `max_staff` | integer | Yes |  | Most staff accounts allowed. |
-| `max_monthly_orders` | integer | Yes |  | Most orders per month allowed. |
-| `features` | _text[] | Yes |  | List of module keys the plan includes. |
+| `name` | text | Yes |  | Product name shown to owners. |
+| `slug` | text | Yes |  | The product key, for example `kaleva-pos` or `inventory`. |
+| `description` | text | No |  | What the product offers. |
+| `active` | boolean | Yes |  | Whether the product exists for restaurants. |
+| `kind` | text | Yes |  | core (every outlet needs it) or addon (optional, needs the core one). |
+| `sellable` | boolean | Yes |  | Whether it can be bought. Off keeps CRM out of checkout until it launches. |
+| `sort_order` | integer | Yes |  | Order shown. |
+| `max_outlets` | integer | Yes |  | Legacy. Not read. |
+| `max_staff` | integer | Yes |  | Legacy. Not read. |
+| `max_monthly_orders` | integer | Yes |  | Legacy. Not read. |
+| `features` | _text[] | Yes |  | Legacy. Not read. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
 ### plan_prices
 
-The price of a plan for a billing cycle.
+The price of a product per outlet for a number of days, tax included. Edited by a Super Admin.
 
 | Column | Type | Required | Key | What it is for |
 |---|---|---|---|---|
 | `id` | uuid | Yes | PK | Unique ID of this row. |
-| `plan_id` | uuid | Yes | FK → `plans` | The plan. |
-| `billing_cycle` | text | Yes |  | monthly or annual. |
-| `price_paise` | bigint (paise) | Yes |  | Price in paise. |
+| `plan_id` | uuid | Yes | FK → `plans` | The product. |
+| `billing_cycle` | text | No |  | Legacy (monthly or annual). Not read. |
+| `duration_days` | integer | Yes |  | How many days one purchase covers, for example 30, 90, 180 or 360. |
+| `price_paise` | bigint (paise) | Yes |  | Price per outlet in paise. |
 | `currency` | text | Yes |  | Currency code (default INR). |
-| `active` | boolean | Yes |  | Whether this price can be chosen. |
+| `active` | boolean | Yes |  | Whether this length can be bought. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
@@ -2149,6 +2153,214 @@ Gapless invoice numbering for Kaleva's own subscription invoices, one counter pe
 |---|---|---|---|---|
 | `financial_year` | text | Yes | PK | The financial year, for example `2026-27`. |
 | `last_sequence` | integer | Yes |  | The last invoice number used. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
+### branch_entitlements
+
+What one outlet may use: one row per outlet and product, holding only dates. Whether an outlet is in trial, paid, in its payment window or restricted is worked out from these dates at the moment of each request.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. |
+| `branch_id` | uuid | Yes | FK → `branches` | The outlet. |
+| `product_id` | uuid | Yes | FK → `plans` | The product (core subscription or add-on). |
+| `source` | text | Yes |  | How access was obtained: trial, paid or granted. |
+| `trial_ends_at` | timestamptz | No |  | When the free trial ends. |
+| `paid_through` | timestamptz | No |  | The exact instant the paid period ends (30 days is 30 times 24 hours). |
+| `cancelled_at` | timestamptz | No |  | When the owner switched an add-on off. It runs to its paid-through time and is not renewed. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
+### entitlement_events
+
+Append-only history of what changed for an outlet: trial started or extended, activated, renewed, granted, switched off or on, refunded.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
+| `branch_id` | uuid | No |  | The outlet it was about. |
+| `product_slug` | text | Yes |  | The product key. |
+| `type` | text | Yes |  | What happened. |
+| `detail` | text | No |  | A readable line, for example the new paid-through time. |
+| `payment_id` | uuid | No |  | The payment behind it, if any. |
+| `actor_type` | text | Yes |  | system, staff or platform. |
+| `created_at` | timestamptz | Yes |  | When it happened. |
+
+### billing_accounts
+
+How a restaurant prefers to pay (manual prepaid or UPI AutoPay). One row per restaurant.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
+| `payment_preference` | text | Yes |  | prepaid or autopay. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
+### mandates
+
+A UPI AutoPay mandate. Only the provider's reference is stored. A mandate is pending until the owner approves it and the provider confirms it by webhook. One live mandate per restaurant.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
+| `provider` | text | Yes |  | The payment provider. |
+| `provider_mandate_id` | text | No |  | The provider's reference. |
+| `status` | text | Yes |  | pending, active, paused, cancelled or failed. |
+| `max_amount_paise` | bigint (paise) | Yes |  | The most one collection may take, as approved. |
+| `authorised_at` | timestamptz | No |  | When the owner approved it. |
+| `authorised_by_user_id` | uuid | No |  | Who approved it. |
+| `cancelled_at` | timestamptz | No |  | When it was cancelled. |
+| `cancel_reason` | text | No |  | Why it was cancelled. |
+| `last_failure_at` | timestamptz | No |  | When the last collection failed. |
+| `last_failure_reason` | text | No |  | Why it failed. A failed collection is not a cancelled mandate. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
+### mandate_events
+
+Append-only history of a mandate: requested, authorised, charge failed, cap exceeded, cancelled.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
+| `mandate_id` | uuid | Yes | FK → `mandates` | The mandate. |
+| `type` | text | Yes |  | What happened. |
+| `detail` | text | No |  | A readable line. |
+| `created_at` | timestamptz | Yes |  | When it happened. |
+
+### subscription_payments
+
+A payment for subscription time. Created with the price it was quoted at, and turned into paid time only by a verified provider webhook or a Super Admin recording an offline payment. `applied_at` makes sure that happens once.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. Sent to the provider as the reference. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
+| `provider` | text | Yes |  | generic, manual, promo (a promo covered it) or a real provider. |
+| `provider_order_id` | text | No |  | The provider's order. |
+| `provider_payment_id` | text | No |  | The provider's payment. Unique per provider. |
+| `method` | text | Yes |  | upi, autopay or manual. |
+| `status` | text | Yes |  | created, pending, succeeded, failed, refunded or partially_refunded. |
+| `mandate_id` | uuid | No | FK → `mandates` | The mandate an AutoPay collection used. |
+| `idempotency_key` | text | Yes |  | Stops the same checkout being created twice. Unique per restaurant. |
+| `list_total_paise` | bigint (paise) | Yes |  | The price before any promo code. |
+| `discount_paise` | bigint (paise) | Yes |  | What a promo code took off. |
+| `total_paise` | bigint (paise) | Yes |  | What the owner pays, tax included. |
+| `promo_code_id` | uuid | No | FK → `promo_codes` | The code used. |
+| `promo_code` | text | No |  | The code as shown to the owner. |
+| `refunded_paise` | bigint (paise) | Yes |  | How much has been handed back. |
+| `failure_reason` | text | No |  | Why it failed. |
+| `paid_at` | timestamptz | No |  | When it was confirmed. |
+| `applied_at` | timestamptz | No |  | When the time was added. Set once. |
+| `invoice_id` | uuid | No |  | The invoice issued for it. |
+| `created_by_user_id` | uuid | No |  | The owner who started it. |
+| `note` | text | No |  | For an offline payment: the reference and reason. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
+### subscription_payment_lines
+
+What a payment buys: one outlet, one product, a number of days.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
+| `payment_id` | uuid | Yes | FK → `subscription_payments` | The payment. |
+| `branch_id` | uuid | Yes | FK → `branches` | The outlet. |
+| `product_id` | uuid | Yes | FK → `plans` | The product. |
+| `product_slug` | text | Yes |  | The product key at the time. |
+| `product_name` | text | Yes |  | The product name at the time. |
+| `branch_name` | text | Yes |  | The outlet name at the time. |
+| `days` | integer | Yes |  | Days of access this line adds. |
+| `list_price_paise` | bigint (paise) | Yes |  | The price of this line. |
+| `discount_paise` | bigint (paise) | Yes |  | Its share of the promo discount. |
+| `amount_paise` | bigint (paise) | Yes |  | What is paid for it. |
+| `period_start` | timestamptz | No |  | Where the paid period started, filled when applied. |
+| `period_end` | timestamptz | No |  | Where it ends, filled when applied. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+
+### subscription_refunds
+
+Append-only record of money handed back for a subscription payment.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
+| `payment_id` | uuid | Yes | FK → `subscription_payments` | The payment. |
+| `amount_paise` | bigint (paise) | Yes |  | The amount refunded. |
+| `reason` | text | Yes |  | Why. |
+| `provider_refund_id` | text | No |  | The provider's refund. Unique per payment. |
+| `created_at` | timestamptz | Yes |  | When it was recorded. |
+
+### promo_codes
+
+Promo codes a Super Admin manages. A code is a temporary offer applied to one payment, never a permanent price.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `code` | text | Yes |  | The code, in capitals. Unique. |
+| `description` | text | No |  | A note for the Super Admin. |
+| `discount_type` | text | Yes |  | percent or amount. |
+| `percent_bp` | integer | No |  | Percentage in basis points when percent. |
+| `amount_paise` | bigint (paise) | No |  | Fixed amount when amount. |
+| `product_slugs` | _text[] | Yes |  | Products it applies to. Empty means all. |
+| `first_payment_only` | boolean | Yes |  | Only for a restaurant that has not paid before. |
+| `valid_from` | timestamptz | No |  | When it starts. |
+| `valid_until` | timestamptz | No |  | When it ends. |
+| `max_redemptions` | integer | No |  | Most times it can be used across restaurants. |
+| `per_org_limit` | integer | Yes |  | Most times one restaurant can use it. |
+| `active` | boolean | Yes |  | Whether it works. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
+### promo_redemptions
+
+Which payment used which code, and what it took off. Written only when the payment is confirmed.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
+| `promo_code_id` | uuid | Yes | FK → `promo_codes` | The code. |
+| `payment_id` | uuid | Yes | FK → `subscription_payments` | The payment. |
+| `discount_paise` | bigint (paise) | Yes |  | What it took off. |
+| `created_at` | timestamptz | Yes |  | When it was used. |
+
+### billing_notices
+
+Which reminders and warnings have been sent, so each goes out exactly once however often the daily sweep runs.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
+| `dedupe_key` | text | Yes |  | Names one notice for one period. Unique per restaurant. |
+| `kind` | text | Yes |  | The kind of notice. |
+| `created_at` | timestamptz | Yes |  | When it was sent. |
+
+### staff_pins
+
+The PIN a team member uses to take over a shared device. Only a salted hash is stored. Five wrong tries lock it for 15 minutes.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
+| `user_id` | uuid | Yes | FK → `users` | The team member. |
+| `pin_hash` | text | Yes |  | Salted scrypt hash of the PIN. |
+| `failed_attempts` | integer | Yes |  | Wrong tries since the last success. |
+| `locked_until` | timestamptz | No |  | When the lock ends. |
+| `set_by` | uuid | No | FK → `users` | Who set it. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 

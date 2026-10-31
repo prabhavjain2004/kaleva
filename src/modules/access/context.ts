@@ -1,11 +1,11 @@
 import { cache } from "react";
-import { headers } from "next/headers";
-import { eq, inArray } from "drizzle-orm";
+import { cookies, headers } from "next/headers";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { withScope } from "@/lib/db/scope";
 import { AppError } from "@/lib/errors";
 import { logger } from "@/lib/observability/logger";
-import { getStaffSessionFromHeaders, revokeSession, type StaffSession } from "@/modules/identity";
+import { getStaffSessionFromHeaders, getUsersByIds, revokeSession, type StaffSession } from "@/modules/identity";
 import {
   findMembership,
   getActiveOrganizationId,
@@ -13,6 +13,7 @@ import {
   readOrganization,
   setActiveOrganization,
 } from "@/modules/tenancy";
+import { ACTING_COOKIE, readActingToken } from "./acting";
 import { isPermissionId, limitsSchema, type PermissionId } from "./catalog";
 import { claimAtSignIn } from "./claim";
 import { homeRouteFor, reachableBranchIds, type AssignmentScope, type TenantContext } from "./evaluate";
@@ -22,6 +23,7 @@ import {
   staffAssignmentBranches,
   staffAssignmentStations,
   staffAssignments,
+  staffPins,
 } from "./schema";
 
 /**
@@ -143,7 +145,39 @@ export type StaffRequest = {
   session: StaffSession;
   ctx: TenantContext | null;
   organizationCount: number;
+  /** Set when a team member has taken over this shared device with their PIN (PRD section 2.1 C). `ctx` is then theirs. */
+  acting?: { name: string; baseName: string };
 };
+
+/**
+ * The staff member who has taken over this device, if the signed cookie says so and it still holds. They must still be an
+ * active staff member (never an Admin) with a PIN. Otherwise the device simply stays on the account it signed in with.
+ */
+async function actingContext(
+  session: StaffSession,
+  orgId: string,
+): Promise<{ ctx: TenantContext; name: string } | null> {
+  let token: string | undefined;
+  try {
+    token = (await cookies()).get(ACTING_COOKIE)?.value;
+  } catch {
+    return null;
+  }
+  const claim = readActingToken(token, { sessionId: session.sessionId, organizationId: orgId });
+  if (!claim || claim.userId === session.user.id) return null;
+  const ctx = await loadTenantContext({ userId: claim.userId, orgId });
+  if (!ctx || ctx.kind !== "staff") return null;
+  const [pin] = await withScope({ orgId, userId: claim.userId }, (tx) =>
+    tx
+      .select({ id: staffPins.id })
+      .from(staffPins)
+      .where(and(eq(staffPins.organizationId, orgId), eq(staffPins.userId, claim.userId)))
+      .limit(1),
+  );
+  if (!pin) return null;
+  const names = await getUsersByIds([claim.userId]);
+  return { ctx, name: names.get(claim.userId)?.name ?? "Team member" };
+}
 
 /**
  * Resolves who is calling and which organisation they act in, once per request. When the person
@@ -166,6 +200,15 @@ export const resolveStaffRequest = cache(async (): Promise<StaffRequest | null> 
   if (sessionExpired(session, ctx)) {
     await revokeSession(session.sessionId);
     return null;
+  }
+  const acting = await actingContext(session, activeId);
+  if (acting) {
+    return {
+      session,
+      ctx: { ...acting.ctx, ...(ctx.requestId ? { requestId: ctx.requestId } : {}) },
+      organizationCount: mine.length,
+      acting: { name: acting.name, baseName: session.user.name },
+    };
   }
   return { session, ctx, organizationCount: mine.length };
 });

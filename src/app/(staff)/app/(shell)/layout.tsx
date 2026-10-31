@@ -6,6 +6,7 @@ import { Logo } from "@/components/shared/logo";
 import { BottomNav, SidebarNav } from "@/components/staff/nav-links";
 import { OutletSwitcher } from "@/components/staff/outlet-switcher";
 import { ViewSwitch } from "@/components/staff/view-switch";
+import { SubscriptionBanner } from "@/components/staff/subscription-banner";
 import { UserMenu } from "@/components/staff/user-menu";
 import {
   navigationFor,
@@ -16,6 +17,7 @@ import {
   viewModeFor,
 } from "@/modules/access";
 import { currentAnnouncement } from "@/modules/platform";
+import { getSubscriptionBanner } from "@/modules/subscriptions";
 import { listBranchesInScope, readOrganization } from "@/modules/tenancy";
 import { signOutNow } from "../../../(auth)/actions";
 import { VIEW_COOKIE } from "../view-mode";
@@ -30,10 +32,12 @@ export default async function ShellLayout({ children }: { children: React.ReactN
   if (!req.ctx) redirect("/app");
   const { ctx, session } = req;
   const scope = { orgId: ctx.orgId, userId: ctx.userId, branchIds: reachableBranchIds(ctx) };
-  const [org, outlets, announcement] = await Promise.all([
+  const [org, outlets, announcement, billingBanner] = await Promise.all([
     readOrganization(scope),
     listBranchesInScope(scope),
     currentAnnouncement(ctx),
+    // Only Admins can act on billing, so only they pay for the lookup (PRD section 7).
+    ctx.kind === "admin" ? getSubscriptionBanner(ctx).catch(() => null) : Promise.resolve(null),
   ]);
   const multiOutlet = org?.outletMode === "multi" && outlets.length > 1;
   const canSeeAll = seesSeveralOutlets(ctx, multiOutlet);
@@ -76,8 +80,8 @@ export default async function ShellLayout({ children }: { children: React.ReactN
           <SidebarNav items={nav} />
         </div>
         <UserMenu
-          name={session.user.name}
-          email={session.user.email}
+          name={req.acting?.name ?? session.user.name}
+          email={req.acting ? `Shared device, ${session.user.name}` : session.user.email}
           canSwitch={req.organizationCount > 1}
           signOut={signOutNow}
         />
@@ -100,8 +104,8 @@ export default async function ShellLayout({ children }: { children: React.ReactN
           ) : null}
           <div className="w-44 shrink-0">
             <UserMenu
-              name={session.user.name}
-              email={session.user.email}
+              name={req.acting?.name ?? session.user.name}
+              email={req.acting ? `Shared device, ${session.user.name}` : session.user.email}
               canSwitch={req.organizationCount > 1}
               signOut={signOutNow}
             />
@@ -116,6 +120,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
               {announcement.message}
             </Alert>
           ) : null}
+          <SubscriptionBanner view={billingBanner} />
           {children}
         </main>
       </div>

@@ -24,7 +24,6 @@ import { savePublicPageSettings, setHandle, setOutletHandle } from "@/modules/pu
 import { createStation, deleteStation, renameStation } from "@/modules/stations";
 import { addTaxRate, saveServiceCharge, saveTaxDetails } from "@/modules/taxes";
 import {
-  changeSubscriptionPlan,
   requestTenantDeletion,
   cancelTenantDeletion,
   exportTenantData,
@@ -278,15 +277,6 @@ export const deleteStationAction = staffFormAction("settings.deleteStation", asy
 });
 
 /* ---------- Subscriptions & Lifecycle ---------- */
-
-export const changePlanAction = staffFormAction("settings.changePlan", async (ctx, fd) => {
-  const planSlug = formText(fd, "planSlug");
-  const billingCycle = (formText(fd, "billingCycle") || "monthly") as "monthly" | "annual";
-  const updated = await changeSubscriptionPlan(ctx, { planSlug, billingCycle });
-  revalidatePath("/app/settings/subscription");
-  revalidatePath("/app", "layout");
-  return { status: "ok", message: `Your plan has been updated to ${updated.planName}.` };
-});
 
 export const requestDeletionAction = staffFormAction("settings.requestDeletion", async (ctx, fd) => {
   const reason = formText(fd, "reason");

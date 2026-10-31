@@ -14,9 +14,7 @@ import {
   addPlatformAdmin,
   aiProviderSchema,
   changeOwnPlatformPassword,
-  extendTrial,
   openSupportAccess,
-  platformChangePlan,
   platformFormAction,
   platformSignIn,
   platformSignOut,
@@ -26,7 +24,19 @@ import {
   setAnnouncement,
   setPlatformAdminStatus,
 } from "@/modules/platform";
-import { suspendTenant, reactivateTenant, setFeatureFlagOverride } from "@/modules/subscriptions";
+import {
+  extendOrganizationTrial,
+  grantEntitlementDays,
+  reactivateTenant,
+  recordOfflinePayment,
+  refundSubscriptionPayment,
+  saveBillingConfig,
+  savePrice,
+  savePromo,
+  saveProduct,
+  setFeatureFlagOverride,
+  suspendTenant,
+} from "@/modules/subscriptions";
 import { hashToken } from "@/lib/crypto";
 import { AppError } from "@/lib/errors";
 import { providerKeys } from "@/modules/menu-extract";
@@ -134,26 +144,11 @@ export const setAiProviderAction = platformFormAction(
   },
 );
 
-export const changePlanAction = platformFormAction(
-  "platform.action.changePlan",
-  async (admin, fd) => {
-    const organizationId = text(fd, "organizationId");
-    await platformChangePlan(admin.id, organizationId, {
-      planSlug: text(fd, "planSlug"),
-      billingCycle: text(fd, "billingCycle"),
-      reason: text(fd, "reason"),
-    });
-    revalidatePath(`/platform/restaurants/${organizationId}`);
-    revalidatePath("/platform/restaurants");
-    return { status: "ok", message: "Plan changed." };
-  },
-);
-
 export const extendTrialAction = platformFormAction(
   "platform.action.extendTrial",
   async (admin, fd) => {
     const organizationId = text(fd, "organizationId");
-    await extendTrial(admin.id, organizationId, {
+    await extendOrganizationTrial(admin.id, organizationId, {
       days: text(fd, "days"),
       reason: text(fd, "reason"),
     });
@@ -229,3 +224,131 @@ export const changePasswordAction = platformFormAction(
     return { status: "ok", message: "Password changed. Your other sign-ins were ended." };
   },
 );
+
+/* ---------- Plans, prices, promo codes and billing settings ---------- */
+
+const checked = (fd: FormData, key: string) => ["on", "true"].includes(text(fd, key));
+
+/** Rupees as typed ("499" or "499.50") to paise. Anything else is refused by the service. */
+function rupeesToPaise(raw: string): number {
+  const cleaned = raw.replace(/[,\s₹]/g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) {
+    throw AppError.validation("Enter a price in rupees, for example 499 or 499.50.", {
+      price: ["Enter a price in rupees, for example 499 or 499.50."],
+    });
+  }
+  return Math.round(Number(cleaned) * 100);
+}
+
+export const saveProductAction = platformFormAction("platform.action.saveProduct", async (admin, fd) => {
+  const id = text(fd, "id");
+  await saveProduct(admin.id, {
+    ...(id ? { id } : { slug: text(fd, "slug"), kind: text(fd, "kind") || "addon" }),
+    name: text(fd, "name"),
+    description: text(fd, "description"),
+    active: checked(fd, "active"),
+    sellable: checked(fd, "sellable"),
+    sortOrder: text(fd, "sortOrder") || "0",
+    reason: text(fd, "reason"),
+  });
+  revalidatePath("/platform/plans");
+  return { status: "ok", message: "Product saved." };
+});
+
+export const savePriceAction = platformFormAction("platform.action.savePrice", async (admin, fd) => {
+  await savePrice(admin.id, {
+    productId: text(fd, "productId"),
+    durationDays: text(fd, "durationDays"),
+    pricePaise: rupeesToPaise(text(fd, "price")),
+    active: checked(fd, "active"),
+    reason: text(fd, "reason"),
+  });
+  revalidatePath("/platform/plans");
+  return { status: "ok", message: "Price saved." };
+});
+
+export const savePromoAction = platformFormAction("platform.action.savePromo", async (admin, fd) => {
+  const id = text(fd, "id");
+  const type = text(fd, "discountType");
+  await savePromo(admin.id, {
+    ...(id ? { id } : {}),
+    code: text(fd, "code"),
+    description: text(fd, "description"),
+    discountType: type,
+    percent: type === "percent" ? text(fd, "percent") : null,
+    amountPaise: type === "amount" ? rupeesToPaise(text(fd, "amount")) : null,
+    productSlugs: fd.getAll("productSlugs").filter((v): v is string => typeof v === "string"),
+    firstPaymentOnly: checked(fd, "firstPaymentOnly"),
+    validFrom: text(fd, "validFrom") || null,
+    validUntil: text(fd, "validUntil") || null,
+    maxRedemptions: text(fd, "maxRedemptions") || null,
+    perOrgLimit: text(fd, "perOrgLimit") || "1",
+    active: checked(fd, "active"),
+    reason: text(fd, "reason"),
+  });
+  revalidatePath("/platform/promos");
+  return { status: "ok", message: "Promo code saved." };
+});
+
+export const saveBillingConfigAction = platformFormAction("platform.action.saveBillingConfig", async (admin, fd) => {
+  const list = (key: string) => text(fd, key).split(",").map((v) => v.trim()).filter(Boolean);
+  await saveBillingConfig(
+    admin.id,
+    {
+      trialDays: text(fd, "trialDays"),
+      trialAddons: list("trialAddons"),
+      graceHours: text(fd, "graceHours"),
+      reminderDays: list("reminderDays"),
+      finalWarningHours: text(fd, "finalWarningHours"),
+      gstRateBp: Math.round(Number(text(fd, "gstPercent") || "0") * 100),
+      addonAlignWithCore: checked(fd, "addonAlignWithCore"),
+    },
+    text(fd, "reason"),
+  );
+  revalidatePath("/platform/plans");
+  return { status: "ok", message: "Billing settings saved." };
+});
+
+export const recordOfflinePaymentAction = platformFormAction(
+  "platform.action.recordOfflinePayment",
+  async (admin, fd) => {
+    const organizationId = text(fd, "organizationId");
+    const result = await recordOfflinePayment(admin.id, organizationId, {
+      lines: fd
+        .getAll("line")
+        .filter((v): v is string => typeof v === "string")
+        .map((v) => {
+          const [branchId, productSlug] = v.split("|");
+          return { branchId, productSlug, days: text(fd, "days") };
+        }),
+      amountPaise: rupeesToPaise(text(fd, "amount")),
+      reference: text(fd, "reference"),
+      reason: text(fd, "reason"),
+    });
+    revalidatePath(`/platform/restaurants/${organizationId}`);
+    return { status: "ok", message: result.duplicate ? "That reference was already recorded." : "Payment recorded." };
+  },
+);
+
+export const grantDaysAction = platformFormAction("platform.action.grantDays", async (admin, fd) => {
+  const organizationId = text(fd, "organizationId");
+  await grantEntitlementDays(admin.id, organizationId, {
+    ...(text(fd, "branchId") ? { branchId: text(fd, "branchId") } : {}),
+    productSlug: text(fd, "productSlug"),
+    days: text(fd, "days"),
+    reason: text(fd, "reason"),
+  });
+  revalidatePath(`/platform/restaurants/${organizationId}`);
+  return { status: "ok", message: "Free days added." };
+});
+
+export const refundPaymentAction = platformFormAction("platform.action.refundPayment", async (admin, fd) => {
+  const organizationId = text(fd, "organizationId");
+  await refundSubscriptionPayment(admin.id, organizationId, text(fd, "paymentId"), {
+    amountPaise: rupeesToPaise(text(fd, "amount")),
+    revokeAccess: checked(fd, "revokeAccess"),
+    reason: text(fd, "reason"),
+  });
+  revalidatePath(`/platform/restaurants/${organizationId}`);
+  return { status: "ok", message: "Refund recorded." };
+});

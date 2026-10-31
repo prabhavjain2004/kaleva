@@ -73,6 +73,15 @@ export const DELETION_RETAIN = [
   "coupons",
   "coupon_redemptions",
   "customer_bill_links",
+  // What the restaurant paid Kaleva, and what it held: financial records and the history behind them.
+  "branch_entitlements",
+  "entitlement_events",
+  "subscription_payments",
+  "subscription_payment_lines",
+  "subscription_refunds",
+  "promo_redemptions",
+  "mandates",
+  "mandate_events",
 ] as const;
 
 /** Kept, but personal details are removed from them. */
@@ -130,6 +139,11 @@ export const DELETION_PURGE = [
   "webhook_deliveries",
   "menu_item_translations",
   "menu_category_translations",
+  // People's credentials and working data: PINs, notice bookkeeping, payment preference and custom dashboards.
+  "staff_pins",
+  "billing_notices",
+  "billing_accounts",
+  "dashboards",
 ] as const;
 
 const MAX_PASSES = 6;

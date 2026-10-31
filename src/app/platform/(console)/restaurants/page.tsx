@@ -173,7 +173,6 @@ export default async function PlatformRestaurantsPage({
             </TableHeader>
             <TableBody>
               {rows.map((r) => {
-                const over = r.orderLimit !== null && r.ordersThisMonth > r.orderLimit;
                 return (
                   <TableRow key={r.id}>
                     <TableCell className="font-medium">
@@ -189,14 +188,6 @@ export default async function PlatformRestaurantsPage({
                     <TableCell className="hidden sm:table-cell">{subscriptionCell(r)}</TableCell>
                     <TableCell className="hidden font-mono tabular lg:table-cell">
                       {r.ordersThisMonth}
-                      {r.orderLimit !== null ? (
-                        <span className="text-text-muted"> / {r.orderLimit}</span>
-                      ) : null}
-                      {over ? (
-                        <Badge tone="warning" className="ml-2 font-sans">
-                          Over plan
-                        </Badge>
-                      ) : null}
                     </TableCell>
                     <TableCell className="hidden text-text-muted lg:table-cell">
                       {formatInZone(r.createdAt, undefined, { dateStyle: "medium" })}

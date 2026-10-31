@@ -24,6 +24,9 @@ export const APPEND_ONLY_TABLES = [
   "usage_events",
   "stock_movements",
   "loyalty_ledgers",
+  "entitlement_events",
+  "mandate_events",
+  "subscription_refunds",
 ] as const;
 
 export async function ensureRoles(
@@ -168,8 +171,19 @@ export function grantStatements(schema: string): string {
     ${ifTable(schema, "users", `revoke all on ${s}.users from ${platform}`)}
     ${ifTable(schema, "users", `grant select (id, name, email) on ${s}.users to ${platform}`)}
     ${ifTable(schema, "support_access_grants", `grant insert, update on ${s}.support_access_grants to ${platform}`)}
+    ${ifTable(schema, "plans", `revoke insert, update, delete, truncate on ${s}.plans from ${app}`)}
+    ${ifTable(schema, "plan_prices", `revoke insert, update, delete, truncate on ${s}.plan_prices from ${app}`)}
+    ${ifTable(schema, "promo_codes", `revoke insert, update, delete, truncate on ${s}.promo_codes from ${app}`)}
     ${ifTable(schema, "plans", `grant insert, update, delete on ${s}.plans to ${platform}`)}
     ${ifTable(schema, "plan_prices", `grant insert, update, delete on ${s}.plan_prices to ${platform}`)}
+    ${ifTable(schema, "promo_codes", `grant insert, update, delete on ${s}.promo_codes to ${platform}`)}
+    ${ifTable(schema, "branch_entitlements", `grant insert, update, delete on ${s}.branch_entitlements to ${platform}`)}
+    ${ifTable(schema, "entitlement_events", `grant insert on ${s}.entitlement_events to ${platform}`)}
+    ${ifTable(schema, "billing_accounts", `grant insert, update on ${s}.billing_accounts to ${platform}`)}
+    ${ifTable(schema, "subscription_payments", `grant insert, update on ${s}.subscription_payments to ${platform}`)}
+    ${ifTable(schema, "subscription_payment_lines", `grant insert, update on ${s}.subscription_payment_lines to ${platform}`)}
+    ${ifTable(schema, "subscription_refunds", `grant insert on ${s}.subscription_refunds to ${platform}`)}
+    ${ifTable(schema, "promo_redemptions", `grant insert on ${s}.promo_redemptions to ${platform}`)}
     ${ifTable(schema, "feature_flags", `grant insert, update, delete on ${s}.feature_flags to ${platform}`)}
     ${ifTable(schema, "platform_settings", `revoke insert, update, delete, truncate on ${s}.platform_settings from ${app}`)}
     ${ifTable(schema, "platform_settings", `grant insert, update, delete on ${s}.platform_settings to ${platform}`)}

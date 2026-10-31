@@ -59,6 +59,8 @@ export async function issueServiceInvoice(
     periodStart: Date;
     periodEnd: Date;
     providerPaymentId: string;
+    /** The GST rate to extract, in basis points. Defaults to the built-in rate; the billing settings pass the configured one. */
+    taxRateBp?: number;
   },
 ): Promise<IssuedServiceInvoice> {
   const [existing] = await tx
@@ -76,7 +78,8 @@ export async function issueServiceInvoice(
   const now = new Date();
   const issueDate = businessDate(now, "Asia/Kolkata", "00:00");
   const invoiceNumber = await nextServiceInvoiceNumber(tx, serviceFinancialYear(issueDate));
-  const { tax, net } = extractInclusiveTax(input.totalPaise, SERVICE_TAX_RATE_BP);
+  const rateBp = input.taxRateBp ?? SERVICE_TAX_RATE_BP;
+  const { tax, net } = extractInclusiveTax(input.totalPaise, rateBp);
 
   const [row] = await tx
     .insert(subscriptionInvoices)
@@ -87,7 +90,7 @@ export async function issueServiceInvoice(
       amountPaise: input.totalPaise,
       subtotalPaise: net,
       taxPaise: tax,
-      taxRateBp: SERVICE_TAX_RATE_BP,
+      taxRateBp: rateBp,
       description: input.description,
       status: "paid",
       periodStart: input.periodStart,

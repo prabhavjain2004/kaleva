@@ -4,6 +4,7 @@ import { withScope } from "@/lib/db/scope";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { can, forTenant, type TenantContext } from "@/modules/access";
+import { requireEntitlement } from "@/modules/subscriptions";
 import { audit } from "@/modules/audit";
 import { billAdjustments, bills, COUPON_REASON_PREFIX, readReceiptToken, recalculateBillTx } from "@/modules/billing";
 import {
@@ -51,20 +52,48 @@ function needAdmin(ctx: TenantContext): void {
 
 /* ---------- Guests ---------- */
 
+/**
+ * What a person may see of a guest (PRD section 10). The name, a masked number and the points balance come with
+ * `customers.view`. Visits and history, spending and marketing choices each need their own permission, and a hidden
+ * value is `null`, never a made-up zero.
+ */
 export type CustomerView = {
   id: string;
   name: string | null;
   maskedPhone: string;
-  visitCount: number;
-  totalSpendPaise: number;
+  visitCount: number | null;
+  totalSpendPaise: number | null;
   loyaltyBalance: number;
   lastVisitAt: Date | null;
-  consents: Record<ConsentPurpose, boolean>;
+  consents: Record<ConsentPurpose, boolean> | null;
 };
+
+type GuestCaps = { history: boolean; spend: boolean; marketing: boolean };
+
+function guestCaps(ctx: TenantContext): GuestCaps {
+  return {
+    history: can(ctx, "customers.view_history"),
+    spend: can(ctx, "customers.view_spend"),
+    marketing: can(ctx, "customers.marketing"),
+  };
+}
+
+const NO_CONSENT: Record<ConsentPurpose, boolean> = {
+  marketing_sms: false,
+  marketing_whatsapp: false,
+  marketing_email: false,
+  receipt_whatsapp: false,
+  loyalty: false,
+};
+
+/** A marketing purpose is a promotional message, which is separate from receipts and loyalty. */
+export function isMarketingPurpose(purpose: string): boolean {
+  return purpose.startsWith("marketing_");
+}
 
 async function latestConsents(tx: Tx, customerIds: string[]): Promise<Map<string, Record<ConsentPurpose, boolean>>> {
   const out = new Map<string, Record<ConsentPurpose, boolean>>();
-  for (const id of customerIds) out.set(id, { marketing_sms: false, receipt_whatsapp: false, loyalty: false });
+  for (const id of customerIds) out.set(id, { ...NO_CONSENT });
   if (customerIds.length === 0) return out;
   const rows = await tx
     .select()
@@ -78,7 +107,7 @@ async function latestConsents(tx: Tx, customerIds: string[]): Promise<Map<string
   return out;
 }
 
-function toView(c: typeof orgCustomers.$inferSelect, consents: Record<ConsentPurpose, boolean>): CustomerView {
+function toView(c: typeof orgCustomers.$inferSelect, consents: Record<ConsentPurpose, boolean>, caps: GuestCaps): CustomerView {
   let masked = "••••";
   try {
     if (c.phone) masked = maskPhoneNumber(decryptPhone(c.phone));
@@ -89,11 +118,11 @@ function toView(c: typeof orgCustomers.$inferSelect, consents: Record<ConsentPur
     id: c.id,
     name: c.name,
     maskedPhone: masked,
-    visitCount: c.visitCount,
-    totalSpendPaise: c.totalSpendPaise,
+    visitCount: caps.history ? c.visitCount : null,
+    totalSpendPaise: caps.spend ? c.totalSpendPaise : null,
     loyaltyBalance: c.loyaltyBalance,
-    lastVisitAt: c.lastVisitAt,
-    consents,
+    lastVisitAt: caps.history ? c.lastVisitAt : null,
+    consents: caps.marketing ? consents : null,
   };
 }
 
@@ -104,6 +133,9 @@ export const createCustomer = defineService(
     input: { name: string; phone: string; notes?: string; consents?: Partial<Record<ConsentPurpose, boolean>> },
   ): Promise<{ id: string }> => {
     needManage(ctx);
+    if (CONSENT_PURPOSES.some((p) => isMarketingPurpose(p) && input.consents?.[p]) && !can(ctx, "customers.marketing")) {
+      throw AppError.forbidden("You do not have permission to record marketing choices.");
+    }
     const name = input.name?.trim() ?? "";
     if (name.length < 2 || name.length > 60 || /[<>\u0000-\u001F]/.test(name)) {
       throw AppError.validation("Enter the guest's name, 2 to 60 characters.", { name: ["Enter the guest's name, 2 to 60 characters."] });
@@ -165,7 +197,8 @@ export const listCustomers = defineService(
         .orderBy(desc(orgCustomers.lastVisitAt), asc(orgCustomers.name))
         .limit(Math.min(options.limit ?? 100, 300));
       const consents = await latestConsents(tx, rows.map((r) => r.id));
-      return rows.map((r) => toView(r, consents.get(r.id)!));
+      const caps = guestCaps(ctx);
+      return rows.map((r) => toView(r, consents.get(r.id)!, caps));
     });
   },
 );
@@ -177,15 +210,26 @@ export const getCustomer = defineService(
     return forTenant(ctx, async (tx) => {
       const [row] = await tx.select().from(orgCustomers).where(eq(orgCustomers.id, customerId)).limit(1);
       if (!row) throw AppError.notFound("Guest not found.");
+      const caps = guestCaps(ctx);
       const consents = await latestConsents(tx, [row.id]);
-      const ledger = await tx
-        .select()
-        .from(loyaltyLedgers)
-        .where(eq(loyaltyLedgers.customerId, customerId))
-        .orderBy(desc(loyaltyLedgers.createdAt))
-        .limit(20);
+      const ledger = caps.history
+        ? await tx
+            .select()
+            .from(loyaltyLedgers)
+            .where(eq(loyaltyLedgers.customerId, customerId))
+            .orderBy(desc(loyaltyLedgers.createdAt))
+            .limit(20)
+        : [];
+      // Opening a guest's profile is recorded, so a curious look can be traced (PRD section 10.6).
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "customer.profile_viewed",
+        entity: { type: "customer", id: customerId },
+        requestId: ctx.requestId ?? null,
+      });
       return {
-        ...toView(row, consents.get(row.id)!),
+        ...toView(row, consents.get(row.id)!, caps),
         notes: row.notes,
         ledger: ledger.map((l) => ({ id: l.id, pointsChange: l.pointsChange, reason: l.reason, note: l.note, createdAt: l.createdAt })),
       };
@@ -250,6 +294,10 @@ export const setCustomerConsent = defineService(
     if (!(CONSENT_PURPOSES as readonly string[]).includes(purpose)) {
       throw AppError.validation("Choose what the guest agreed to.");
     }
+    // A promotional channel is the guest's separate choice, and only someone trusted with marketing records it.
+    if (isMarketingPurpose(purpose) && !can(ctx, "customers.marketing")) {
+      throw AppError.forbidden("You do not have permission to record marketing choices.");
+    }
     return forTenant(ctx, async (tx) => {
       const [row] = await tx.select({ id: orgCustomers.id }).from(orgCustomers).where(eq(orgCustomers.id, customerId)).limit(1);
       if (!row) throw AppError.notFound("Guest not found.");
@@ -273,13 +321,85 @@ export const setCustomerConsent = defineService(
   },
 );
 
-/** Only guests who agreed to marketing messages (UX_9.4.1). */
+export type MarketingChannel = "marketing_sms" | "marketing_whatsapp" | "marketing_email";
+
+/**
+ * Only guests whose latest answer for that channel is yes (UX_9.4.1). Ordering food is not agreement to promotions, and a
+ * guest who took their yes back is never listed. Needs the marketing permission and the CRM module.
+ */
 export const listMarketingAudience = defineService(
   "crm.listMarketingAudience",
-  async (ctx: TenantContext): Promise<CustomerView[]> => {
+  async (ctx: TenantContext, channel: MarketingChannel = "marketing_sms"): Promise<CustomerView[]> => {
     needView(ctx);
+    if (!can(ctx, "customers.marketing")) {
+      throw AppError.forbidden("You do not have permission to see marketing choices.");
+    }
+    await requireEntitlement(ctx, "crm");
     const all = await listCustomers(ctx, { limit: 300 });
-    return all.filter((c) => c.consents.marketing_sms);
+    return all.filter((c) => c.consents?.[channel] === true);
+  },
+);
+
+function csvCell(value: string | number | null): string {
+  if (value === null) return "";
+  let text = String(value);
+  // A cell that starts with a formula character is made harmless in a spreadsheet.
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+/**
+ * The guest list as a CSV, for the people who may download it (PRD section 10.3). The full phone number needs its own permission,
+ * spending needs its own, and marketing choices need the marketing permission and the CRM module. Every export is recorded with
+ * who took it and how many guests it held. Nothing is ever turned into promotional consent by exporting or importing.
+ */
+export const exportCustomers = defineService(
+  "crm.exportCustomers",
+  async (ctx: TenantContext): Promise<{ filename: string; csv: string; count: number }> => {
+    if (!can(ctx, "customers.export")) throw AppError.forbidden("You do not have permission to export the guest list.");
+    const caps = { ...guestCaps(ctx), phone: can(ctx, "customers.view_full_phone") };
+    let includeMarketing = caps.marketing;
+    if (includeMarketing) {
+      try {
+        await requireEntitlement(ctx, "crm");
+      } catch {
+        includeMarketing = false;
+      }
+    }
+    return forTenant(ctx, async (tx) => {
+      const rows = await tx.select().from(orgCustomers).orderBy(asc(orgCustomers.name)).limit(20_000);
+      const consents = includeMarketing ? await latestConsents(tx, rows.map((r) => r.id)) : new Map<string, Record<ConsentPurpose, boolean>>();
+      const header = ["Name", "Phone"];
+      if (caps.history) header.push("Visits", "Last visit");
+      if (caps.spend) header.push("Total spend (rupees)");
+      if (includeMarketing) header.push("Agreed to SMS offers", "Agreed to WhatsApp offers", "Agreed to email offers");
+      const lines = [header.map(csvCell).join(",")];
+      for (const r of rows) {
+        let phone = "";
+        try {
+          if (r.phone) phone = caps.phone ? decryptPhone(r.phone) : maskPhoneNumber(decryptPhone(r.phone));
+        } catch {
+          phone = "";
+        }
+        const cells: (string | number | null)[] = [r.name, phone];
+        if (caps.history) cells.push(r.visitCount, r.lastVisitAt ? r.lastVisitAt.toISOString().slice(0, 10) : null);
+        if (caps.spend) cells.push((r.totalSpendPaise / 100).toFixed(2));
+        if (includeMarketing) {
+          const c = consents.get(r.id) ?? NO_CONSENT;
+          cells.push(c.marketing_sms ? "yes" : "no", c.marketing_whatsapp ? "yes" : "no", c.marketing_email ? "yes" : "no");
+        }
+        lines.push(cells.map(csvCell).join(","));
+      }
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "customer.exported",
+        entity: { type: "customer_list", id: null },
+        after: { count: rows.length, fullPhone: caps.phone, spend: caps.spend, marketing: includeMarketing },
+        requestId: ctx.requestId ?? null,
+      });
+      return { filename: "guests.csv", csv: lines.join("\r\n") + "\r\n", count: rows.length };
+    });
   },
 );
 
@@ -289,6 +409,9 @@ export const getRetentionSummary = defineService(
   "crm.getRetentionSummary",
   async (ctx: TenantContext): Promise<RetentionSummary> => {
     needView(ctx);
+    if (!can(ctx, "customers.view_spend")) {
+      throw AppError.forbidden("You do not have permission to see what guests spend.");
+    }
     return forTenant(ctx, async (tx) => {
       const since = new Date(Date.now() - 30 * 86_400_000);
       const [row] = await tx
@@ -915,7 +1038,9 @@ export type FeedbackSummary = { count: number; average: number; recent: { rating
 export const getFeedbackSummary = defineService(
   "crm.getFeedbackSummary",
   async (ctx: TenantContext, branchId: string, sinceDays = 30): Promise<FeedbackSummary> => {
-    if (!can(ctx, "customers.view", { branchId })) throw AppError.forbidden("You do not have permission to see guests.");
+    if (!can(ctx, "customers.view_feedback", { branchId })) {
+      throw AppError.forbidden("You do not have permission to see guest feedback.");
+    }
     return forTenant(ctx, async (tx) => {
       await assertBranchVisible(tx, branchId);
       const since = new Date(Date.now() - sinceDays * 86_400_000);

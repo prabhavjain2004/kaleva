@@ -12,7 +12,6 @@ import { createBranchRow } from "@/modules/tenancy";
 import { setUpNewOutlet } from "@/modules/outlets";
 import { createMembership } from "@/modules/tenancy";
 import { withScope } from "@/lib/db/scope";
-import { changeSubscriptionPlan } from "@/modules/subscriptions";
 
 /** Test fixtures: tenants made through the real services, in the per-test schema. */
 export const PASSWORD = "correct horse battery staple";
@@ -46,7 +45,7 @@ export type Tenant = {
 /** A restaurant with an Owner, two outlets and a Cashier, built the way the product builds them. */
 export async function makeTenant(
   label: string,
-  options: { plan?: "starter" | "growth" | "enterprise" } = {},
+  _options: { plan?: "starter" | "growth" | "enterprise" } = {},
 ): Promise<Tenant> {
   const owner = await makeUser(`${label}-owner`);
   const { organizationId, branchId } = await createOrganization(owner.id, {
@@ -64,12 +63,6 @@ export async function makeTenant(
       return branch;
     },
   );
-  // Fixture tenants get a plan with room to grow so tests of other areas are not stopped by plan limits.
-  // Tests of the limits themselves ask for the starter plan.
-  const plan = options.plan ?? "enterprise";
-  if (plan !== "starter") {
-    await changeSubscriptionPlan(ownerCtx, { planSlug: plan, billingCycle: "monthly" });
-  }
   const sets = Object.fromEntries(
     (await listPermissionSets(ownerCtx)).map((s) => [s.templateKey ?? s.name, s.id]),
   );

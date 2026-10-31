@@ -1,3 +1,4 @@
+/** Kept for the one-row summary (`subscriptions`) the Super Admin lists and counts read. Access itself comes from `access.ts`. */
 export type SubscriptionStatus =
   | "trial"
   | "active"
@@ -8,56 +9,6 @@ export type SubscriptionStatus =
   | "expired";
 
 export type BillingCycle = "monthly" | "annual";
-
-export type PlanPriceView = {
-  billingCycle: BillingCycle;
-  pricePaise: number;
-  currency: string;
-};
-
-export type PlanView = {
-  id: string;
-  name: string;
-  slug: string;
-  description: string | null;
-  active: boolean;
-  maxOutlets: number;
-  maxStaff: number;
-  maxMonthlyOrders: number;
-  features: string[];
-  prices: PlanPriceView[];
-};
-
-export type SubscriptionView = {
-  id: string;
-  organizationId: string;
-  planId: string;
-  planName: string;
-  planSlug: string;
-  status: SubscriptionStatus;
-  billingCycle: BillingCycle;
-  currentPeriodStart: Date;
-  currentPeriodEnd: Date;
-  trialEndsAt: Date | null;
-  cancelAtPeriodEnd: boolean;
-  limits: {
-    maxOutlets: number;
-    maxStaff: number;
-    maxMonthlyOrders: number;
-  };
-  features: string[];
-};
-
-export type UsageMeter = {
-  metric: "outlets" | "staff" | "monthly_orders";
-  label: string;
-  current: number;
-  max: number;
-  unit: string;
-  percentage: number;
-  isNearLimit: boolean;
-  isLimitReached: boolean;
-};
 
 export type FeatureFlagView = {
   key: string;

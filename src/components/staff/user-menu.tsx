@@ -2,7 +2,7 @@
 
 import { useTransition } from "react";
 import Link from "next/link";
-import { ChevronsUpDown, LogOut, Repeat } from "lucide-react";
+import { ChevronsUpDown, LogOut, Repeat, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -45,6 +45,11 @@ export function UserMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
         <DropdownMenuLabel>{email}</DropdownMenuLabel>
+        <DropdownMenuItem asChild>
+          <Link href="/app/switch">
+            <UserRound className="size-4" aria-hidden="true" /> Switch user
+          </Link>
+        </DropdownMenuItem>
         {canSwitch ? (
           <DropdownMenuItem asChild>
             <Link href="/choose-restaurant">

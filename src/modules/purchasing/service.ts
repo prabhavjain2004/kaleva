@@ -33,14 +33,14 @@ async function needManage(ctx: TenantContext, branchId?: string): Promise<void> 
   if (!can(ctx, "purchases.manage", branchId ? { branchId } : undefined)) {
     throw AppError.forbidden("You do not have permission to manage purchases.");
   }
-  await requireEntitlement(ctx, "inventory");
+  await requireEntitlement(ctx, "inventory", branchId);
 }
 
 async function needView(ctx: TenantContext, branchId?: string): Promise<void> {
   if (!can(ctx, "inventory.view", branchId ? { branchId } : undefined)) {
     throw AppError.forbidden("You do not have permission to see purchases.");
   }
-  await requireEntitlement(ctx, "inventory");
+  await requireEntitlement(ctx, "inventory", branchId);
 }
 
 /* ---------- Suppliers ---------- */

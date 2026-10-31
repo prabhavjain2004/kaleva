@@ -59,3 +59,19 @@ export {
 } from "./invitations";
 export { claimAtSignIn, claimPendingInvitations } from "./claim";
 export { sessionFormAction, staffFormAction } from "./action";
+export { ACTING_COOKIE, ACTING_TTL_MS, actingCookieOptions, issueActingToken, readActingToken } from "./acting";
+export {
+  MAX_FAILED_PINS,
+  PIN_LOCK_MS,
+  PIN_PATTERN,
+  clearStaffPin,
+  hashPin,
+  listPinStatus,
+  listSwitchableStaff,
+  setStaffPin,
+  verifyPinHash,
+  verifyStaffPin,
+  type PinStatusRow,
+  type SwitchableStaff,
+} from "./pin";
+export { staffPins } from "./schema";

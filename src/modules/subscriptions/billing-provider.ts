@@ -2,52 +2,93 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { serverEnv } from "@/lib/env";
+import { devUiEnabled } from "@/lib/flags";
 import { webhookEvents } from "./schema";
 
 /**
- * The subscription billing provider behind an interface (Tech_8.3.1). Razorpay Subscriptions is
- * the candidate but its recurring and UPI AutoPay fit is not confirmed yet (braindump Q8), so the
- * product speaks to one normalised event shape and a provider adapter maps its own payloads onto
- * it. Until an adapter and its secret exist, only the generic provider below is available and it
- * accepts nothing that is not signed with the shared webhook secret.
+ * The subscription payment provider behind an interface (Tech_8.3.1). Razorpay is the candidate but its one-time UPI and
+ * UPI AutoPay fit is not confirmed yet (braindump Q8), so the product speaks to one normalised event shape and a provider
+ * adapter maps its own payloads onto it. Until an adapter and its secret exist, only the generic provider below is
+ * available. It accepts nothing that is not signed with the shared webhook secret, and it can only complete a payment in
+ * the sandbox (`devUiEnabled`), so it can never move money for real.
+ *
+ * Every payment and mandate carries Kaleva's own id as the provider's reference, so a webhook names the record it is about.
+ * Money is never believed from a browser redirect: only an authenticated webhook can mark a payment as paid.
  */
 export type NormalisedBillingEvent =
   | {
       id: string;
-      type: "subscription.charged";
+      type: "payment.succeeded";
       organizationId: string;
-      providerSubscriptionId: string | null;
+      /** Kaleva's id for the payment (the reference given to the provider). */
+      paymentId: string;
       providerPaymentId: string;
-      /** Total taken from the card or UPI mandate, tax included. */
       amountPaise: number;
-      periodStart: string;
-      periodEnd: string;
     }
   | {
       id: string;
-      type: "subscription.payment_failed";
+      type: "payment.failed";
       organizationId: string;
-      providerSubscriptionId: string | null;
+      paymentId: string;
       reason: string | null;
     }
   | {
       id: string;
-      type: "subscription.cancelled";
+      type: "payment.refunded";
       organizationId: string;
-      providerSubscriptionId: string | null;
+      paymentId: string;
+      providerRefundId: string;
+      amountPaise: number;
+    }
+  | {
+      id: string;
+      type: "mandate.authorised";
+      organizationId: string;
+      mandateId: string;
+      providerMandateId: string;
+    }
+  | {
+      id: string;
+      type: "mandate.cancelled";
+      organizationId: string;
+      mandateId: string;
+      reason: string | null;
+    }
+  | {
+      id: string;
+      type: "mandate.charge_failed";
+      organizationId: string;
+      mandateId: string;
+      paymentId: string | null;
+      reason: string | null;
     };
 
-export interface CreateSubscriptionInput {
+export interface PaymentOrderInput {
+  /** Kaleva's payment id. Sent to the provider as the reference. */
+  paymentId: string;
   organizationId: string;
-  planSlug: string;
-  billingCycle: "monthly" | "annual";
-  customerEmail: string;
+  amountPaise: number;
+  description: string;
+  customerEmail: string | null;
+}
+
+export interface MandateInput {
+  /** Kaleva's mandate id. Sent to the provider as the reference. */
+  mandateId: string;
+  organizationId: string;
+  maxAmountPaise: number;
+  customerEmail: string | null;
 }
 
 export interface BillingProvider {
   readonly name: string;
-  createSubscription(input: CreateSubscriptionInput): Promise<{ providerSubscriptionId: string }>;
-  cancelSubscription(providerSubscriptionId: string): Promise<void>;
+  /** Whether a checkout can be completed right now. False means the screens say online payment is not available yet. */
+  checkoutAvailable(): boolean;
+  createPaymentOrder(input: PaymentOrderInput): Promise<{ providerOrderId: string; checkoutUrl: string }>;
+  createMandate(input: MandateInput): Promise<{ providerMandateId: string; authorisationUrl: string }>;
+  cancelMandate(providerMandateId: string): Promise<void>;
+  /** Asks the provider to collect `amountPaise` against an authorised mandate. The result arrives as a webhook. */
+  chargeMandate(input: { providerMandateId: string; paymentId: string; amountPaise: number }): Promise<void>;
   /** True only when `signature` is the provider's signature of `rawBody` under `secret`. */
   verifyWebhookSignature(rawBody: string, signature: string, secret: string): boolean;
   /** Maps the provider's payload to a normalised event, or null for events we ignore. */
@@ -67,26 +108,40 @@ export function signWebhookBody(rawBody: string, secret: string): string {
   return createHmac("sha256", secret).update(rawBody).digest("hex");
 }
 
-function isIsoDate(value: unknown): value is string {
-  return typeof value === "string" && !Number.isNaN(Date.parse(value));
-}
+const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
+const reasonOf = (v: unknown): string | null => (typeof v === "string" ? v.slice(0, 300) : null);
 
 /**
- * The generic provider: accepts the normalised JSON shape signed with the shared secret. It is
- * what tests and a not-yet-chosen provider use. It has no shortcut signature: an unsigned or
- * wrongly signed request is always refused.
+ * The generic provider: accepts the normalised JSON shape signed with the shared secret. It is what tests, the sandbox and a
+ * not-yet-chosen provider use. It has no shortcut signature: an unsigned or wrongly signed request is always refused.
  */
 export class GenericBillingProvider implements BillingProvider {
   readonly name = "generic";
 
-  async createSubscription(
-    input: CreateSubscriptionInput,
-  ): Promise<{ providerSubscriptionId: string }> {
-    return { providerSubscriptionId: `sub_generic_${input.organizationId.slice(0, 8)}_${Date.now()}` };
+  checkoutAvailable(): boolean {
+    return devUiEnabled(process.env) && Boolean(serverEnv().BILLING_WEBHOOK_SECRET);
   }
 
-  async cancelSubscription(): Promise<void> {
+  async createPaymentOrder(input: PaymentOrderInput): Promise<{ providerOrderId: string; checkoutUrl: string }> {
+    return {
+      providerOrderId: `order_generic_${input.paymentId}`,
+      checkoutUrl: `/app/settings/subscription/sandbox/payment/${input.paymentId}`,
+    };
+  }
+
+  async createMandate(input: MandateInput): Promise<{ providerMandateId: string; authorisationUrl: string }> {
+    return {
+      providerMandateId: `mandate_generic_${input.mandateId}`,
+      authorisationUrl: `/app/settings/subscription/sandbox/mandate/${input.mandateId}`,
+    };
+  }
+
+  async cancelMandate(): Promise<void> {
     // Nothing to cancel at the provider: the generic provider holds no mandate.
+  }
+
+  async chargeMandate(): Promise<void> {
+    // The generic provider collects nothing by itself. In the sandbox the result is sent as a signed webhook.
   }
 
   verifyWebhookSignature(rawBody: string, signature: string, secret: string): boolean {
@@ -100,46 +155,57 @@ export class GenericBillingProvider implements BillingProvider {
     } catch {
       return null;
     }
-    const id = typeof body.id === "string" ? body.id : null;
-    const organizationId = typeof body.organizationId === "string" ? body.organizationId : null;
-    const providerSubscriptionId =
-      typeof body.providerSubscriptionId === "string" ? body.providerSubscriptionId : null;
+    const id = str(body.id);
+    const organizationId = str(body.organizationId);
     if (!id || !organizationId) return null;
 
     switch (body.type) {
-      case "subscription.charged": {
+      case "payment.succeeded": {
         const amount = body.amountPaise;
-        if (
-          typeof body.providerPaymentId !== "string" ||
-          typeof amount !== "number" ||
-          !Number.isInteger(amount) ||
-          amount <= 0 ||
-          !isIsoDate(body.periodStart) ||
-          !isIsoDate(body.periodEnd)
-        ) {
+        const paymentId = str(body.paymentId);
+        const providerPaymentId = str(body.providerPaymentId);
+        if (!paymentId || !providerPaymentId || typeof amount !== "number" || !Number.isInteger(amount) || amount < 0) {
           return null;
         }
+        return { id, type: "payment.succeeded", organizationId, paymentId, providerPaymentId, amountPaise: amount };
+      }
+      case "payment.failed": {
+        const paymentId = str(body.paymentId);
+        if (!paymentId) return null;
+        return { id, type: "payment.failed", organizationId, paymentId, reason: reasonOf(body.reason) };
+      }
+      case "payment.refunded": {
+        const amount = body.amountPaise;
+        const paymentId = str(body.paymentId);
+        const providerRefundId = str(body.providerRefundId);
+        if (!paymentId || !providerRefundId || typeof amount !== "number" || !Number.isInteger(amount) || amount <= 0) {
+          return null;
+        }
+        return { id, type: "payment.refunded", organizationId, paymentId, providerRefundId, amountPaise: amount };
+      }
+      case "mandate.authorised": {
+        const mandateId = str(body.mandateId);
+        const providerMandateId = str(body.providerMandateId);
+        if (!mandateId || !providerMandateId) return null;
+        return { id, type: "mandate.authorised", organizationId, mandateId, providerMandateId };
+      }
+      case "mandate.cancelled": {
+        const mandateId = str(body.mandateId);
+        if (!mandateId) return null;
+        return { id, type: "mandate.cancelled", organizationId, mandateId, reason: reasonOf(body.reason) };
+      }
+      case "mandate.charge_failed": {
+        const mandateId = str(body.mandateId);
+        if (!mandateId) return null;
         return {
           id,
-          type: "subscription.charged",
+          type: "mandate.charge_failed",
           organizationId,
-          providerSubscriptionId,
-          providerPaymentId: body.providerPaymentId,
-          amountPaise: amount,
-          periodStart: body.periodStart,
-          periodEnd: body.periodEnd,
+          mandateId,
+          paymentId: str(body.paymentId),
+          reason: reasonOf(body.reason),
         };
       }
-      case "subscription.payment_failed":
-        return {
-          id,
-          type: "subscription.payment_failed",
-          organizationId,
-          providerSubscriptionId,
-          reason: typeof body.reason === "string" ? body.reason : null,
-        };
-      case "subscription.cancelled":
-        return { id, type: "subscription.cancelled", organizationId, providerSubscriptionId };
       default:
         return null;
     }

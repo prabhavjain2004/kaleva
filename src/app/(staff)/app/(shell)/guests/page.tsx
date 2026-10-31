@@ -104,12 +104,16 @@ export default async function GuestsPage({ searchParams }: { searchParams: Promi
                       </Link>
                     </TableCell>
                     <TableCell className="font-mono">{g.maskedPhone}</TableCell>
-                    <TableCell className="text-right tabular-nums">{g.visitCount}</TableCell>
+                    <TableCell className="text-right tabular-nums">{g.visitCount ?? "-"}</TableCell>
                     <TableCell className="text-right tabular-nums">{g.loyaltyBalance}</TableCell>
-                    <TableCell>{g.lastVisitAt ? formatInZone(g.lastVisitAt, active.timezone, { dateStyle: "medium" }) : "Never"}</TableCell>
+                    <TableCell>{g.visitCount === null ? "-" : g.lastVisitAt ? formatInZone(g.lastVisitAt, active.timezone, { dateStyle: "medium" }) : "Never"}</TableCell>
                     <TableCell className="flex flex-wrap gap-1">
-                      {g.consents.marketing_sms ? <Badge tone="success">Messages</Badge> : <Badge>No messages</Badge>}
-                      {g.consents.loyalty ? <Badge tone="success">Points</Badge> : null}
+                      {g.consents ? (
+                        <>
+                          {g.consents.marketing_sms ? <Badge tone="success">Messages</Badge> : <Badge>No messages</Badge>}
+                          {g.consents.loyalty ? <Badge tone="success">Points</Badge> : null}
+                        </>
+                      ) : null}
                     </TableCell>
                   </TableRow>
                 ))}

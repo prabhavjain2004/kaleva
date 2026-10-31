@@ -7,7 +7,8 @@ import { cn } from "@/lib/cn";
 const ITEMS = [
   { href: "/platform", label: "Overview", exact: true },
   { href: "/platform/restaurants", label: "Restaurants" },
-  { href: "/platform/plans", label: "Plans" },
+  { href: "/platform/plans", label: "Plans and pricing" },
+  { href: "/platform/promos", label: "Promo codes" },
   { href: "/platform/flags", label: "Feature flags" },
   { href: "/platform/activity", label: "Activity" },
   { href: "/platform/admins", label: "Admins" },

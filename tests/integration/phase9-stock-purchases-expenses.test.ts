@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { withScope } from "@/lib/db/scope";
+import { withPlatformRole, withScope } from "@/lib/db/scope";
 import { clearOutboxConsumers } from "@/lib/outbox";
 import { dispatchPendingOutboxEvents } from "@/lib/outbox/dispatcher";
 import { loadTenantContext, type TenantContext } from "@/modules/access";
@@ -44,7 +44,7 @@ import {
   listExpenses,
   markExpensePaid,
 } from "@/modules/expenses";
-import { setFeatureFlagOverride } from "@/modules/subscriptions";
+import { entitlementOverrides, setFeatureFlagOverride } from "@/modules/subscriptions";
 import { createMembership } from "@/modules/tenancy";
 import { PASSWORD, makeUser, uniqueEmail } from "../support/fixtures";
 import { withTestDatabase } from "../support/harness";
@@ -149,9 +149,13 @@ describe("Stock (Tech_9.1)", () => {
     expect(row).toMatchObject({ name: "Red chilli", active: false, minStock: 500 });
   });
 
-  it("refuses a person without stock access, and a plan without the module", async () => {
+  it("refuses a person without stock access, and an outlet without the module", async () => {
     await expect(listIngredients(await w.T.cashierCtx(), branch())).rejects.toMatchObject({ code: "forbidden" });
-    const small = await makeWorld("p9a-small", "starter");
+    // A restaurant whose Inventory has been switched off (an owner stopped it, or the Super Admin turned it off).
+    const small = await makeWorld("p9a-small");
+    await withPlatformRole({ orgId: small.T.orgId }, (tx) =>
+      tx.insert(entitlementOverrides).values({ organizationId: small.T.orgId, featureKey: "inventory", enabled: false }),
+    );
     await expect(listIngredients(small.T.ownerCtx, small.T.branchId)).rejects.toMatchObject({ code: "rule_violation" });
     await expect(createSupplier(small.T.ownerCtx, { name: "Nope" })).rejects.toMatchObject({ code: "rule_violation" });
   });

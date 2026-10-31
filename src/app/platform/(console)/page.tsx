@@ -124,9 +124,9 @@ export default async function PlatformOverviewPage() {
           hint={`this week · ${r.newThisMonth} in the last 30 days`}
         />
         <Stat
-          label="Monthly recurring revenue"
+          label="Revenue per 30 days"
           value={formatPaise(o.mrrPaise)}
-          hint="Paying subscriptions only, before tax"
+          hint="Outlets that are paid up, at today's prices, tax included"
         />
         <Stat label="Orders this month" value={o.ordersThisMonth} hint="Across every restaurant" />
       </div>
@@ -178,7 +178,7 @@ export default async function PlatformOverviewPage() {
               }))}
             />
             <div className="border-t border-border pt-4">
-              <h3 className="pb-3 text-sm font-semibold">By plan</h3>
+              <h3 className="pb-3 text-sm font-semibold">By product</h3>
               <Bars rows={o.restaurantsByPlan.map((p) => ({ label: p.name, count: p.count }))} />
             </div>
           </CardContent>

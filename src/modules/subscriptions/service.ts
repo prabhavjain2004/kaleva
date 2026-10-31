@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { forSystem, withPlatformRole } from "@/lib/db/scope";
 import { emitEvent } from "@/lib/outbox";
@@ -7,569 +7,65 @@ import { enqueueExport } from "@/modules/exports";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { audit } from "@/modules/audit";
-import { forTenant, type TenantContext } from "@/modules/access";
-import { organizations, branches, organizationMemberships } from "@/modules/tenancy/schema";
+import { forTenant, reachableBranchIds, type TenantContext } from "@/modules/access";
+import { organizations } from "@/modules/tenancy/schema";
+import { assertAddonAllowed, assertCoreAllowed, loadOrganizationAccess, type AccessMode } from "./access";
 import { getServiceInvoice, listServiceInvoices, type ServiceInvoiceView } from "./invoices";
-import { usagePeriod } from "./usage";
-import { entitlementOverrides, featureFlagOverrides, featureFlags, planPrices, plans, subscriptions, tenantDeletions, usageRecords } from "./schema";
-import type {
-  BillingCycle,
-  FeatureFlagView,
-  PlanView,
-  SubscriptionStatus,
-  SubscriptionView,
-  UsageMeter,
-} from "./types";
-
-export const DEFAULT_PLANS: Array<{
-  name: string;
-  slug: string;
-  description: string;
-  maxOutlets: number;
-  maxStaff: number;
-  maxMonthlyOrders: number;
-  features: string[];
-  monthlyPaise: number;
-  annualPaise: number;
-}> = [
-  {
-    name: "Starter",
-    slug: "starter",
-    description: "For single-outlet cafes and restaurants starting with digital orders and kitchen management.",
-    maxOutlets: 1,
-    maxStaff: 5,
-    maxMonthlyOrders: 500,
-    features: ["ordering", "kitchen", "billing", "reports"],
-    monthlyPaise: 149900,
-    annualPaise: 1499000,
-  },
-  {
-    name: "Growth",
-    slug: "growth",
-    description: "For busy restaurants expanding outlets, needing inventory, detailed reports, and larger teams.",
-    maxOutlets: 3,
-    maxStaff: 20,
-    maxMonthlyOrders: 3000,
-    features: ["ordering", "kitchen", "billing", "reports", "multi_outlet", "analytics", "inventory"],
-    monthlyPaise: 399900,
-    annualPaise: 3999000,
-  },
-  {
-    name: "Enterprise",
-    slug: "enterprise",
-    description: "For restaurant chains and franchises requiring high capacity, priority support, and multi-branch management.",
-    maxOutlets: 10,
-    maxStaff: 100,
-    maxMonthlyOrders: 50000,
-    features: ["ordering", "kitchen", "billing", "reports", "multi_outlet", "analytics", "inventory", "custom_domain", "priority_support"],
-    monthlyPaise: 999900,
-    annualPaise: 9999000,
-  },
-];
+import { featureFlagOverrides, featureFlags, subscriptions, tenantDeletions } from "./schema";
+import type { FeatureFlagView } from "./types";
 
 /**
- * Ensures standard plans and prices exist in the database (Tech_8.2.1).
- */
-export async function ensureDefaultPlans(tx: Tx): Promise<void> {
-  for (const p of DEFAULT_PLANS) {
-    const [existing] = await tx
-      .select({ id: plans.id })
-      .from(plans)
-      .where(eq(plans.slug, p.slug))
-      .limit(1);
-
-    let planId = existing?.id;
-    if (!planId) {
-      const [inserted] = await tx
-        .insert(plans)
-        .values({
-          name: p.name,
-          slug: p.slug,
-          description: p.description,
-          maxOutlets: p.maxOutlets,
-          maxStaff: p.maxStaff,
-          maxMonthlyOrders: p.maxMonthlyOrders,
-          features: p.features,
-        })
-        .returning({ id: plans.id });
-      planId = inserted?.id;
-    }
-
-    if (planId) {
-      // Upsert plan prices
-      await tx
-        .insert(planPrices)
-        .values({
-          planId,
-          billingCycle: "monthly",
-          pricePaise: p.monthlyPaise,
-        })
-        .onConflictDoNothing({ target: [planPrices.planId, planPrices.billingCycle] });
-
-      await tx
-        .insert(planPrices)
-        .values({
-          planId,
-          billingCycle: "annual",
-          pricePaise: p.annualPaise,
-        })
-        .onConflictDoNothing({ target: [planPrices.planId, planPrices.billingCycle] });
-    }
-  }
-}
-
-/**
- * Lists all active plans with prices (Tech_8.2.3, UX_8.2.1).
- */
-export const listPlans = defineService(
-  "subscriptions.listPlans",
-  async (ctx: TenantContext): Promise<PlanView[]> => {
-    return forTenant(ctx, async (tx) => {
-      await ensureDefaultPlans(tx);
-      const rows = await tx.select().from(plans).where(eq(plans.active, true));
-      const prices = await tx.select().from(planPrices).where(eq(planPrices.active, true));
-
-      return rows.map((p) => ({
-        id: p.id,
-        name: p.name,
-        slug: p.slug,
-        description: p.description,
-        active: p.active,
-        maxOutlets: p.maxOutlets,
-        maxStaff: p.maxStaff,
-        maxMonthlyOrders: p.maxMonthlyOrders,
-        features: p.features,
-        prices: prices
-          .filter((pr) => pr.planId === p.id)
-          .map((pr) => ({
-            billingCycle: pr.billingCycle as BillingCycle,
-            pricePaise: pr.pricePaise,
-            currency: pr.currency,
-          })),
-      }));
-    });
-  },
-);
-
-/**
- * Returns tenant's active subscription, defaulting to a 14-day trial on Starter if none exists.
- */
-export const getTenantSubscription = defineService(
-  "subscriptions.getTenantSubscription",
-  async (ctx: TenantContext): Promise<SubscriptionView> => {
-    return forTenant(ctx, async (tx) => {
-      await ensureDefaultPlans(tx);
-
-      const [subRow] = await tx
-        .select({
-          id: subscriptions.id,
-          organizationId: subscriptions.organizationId,
-          planId: subscriptions.planId,
-          status: subscriptions.status,
-          billingCycle: subscriptions.billingCycle,
-          currentPeriodStart: subscriptions.currentPeriodStart,
-          currentPeriodEnd: subscriptions.currentPeriodEnd,
-          trialEndsAt: subscriptions.trialEndsAt,
-          cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
-          planName: plans.name,
-          planSlug: plans.slug,
-          maxOutlets: plans.maxOutlets,
-          maxStaff: plans.maxStaff,
-          maxMonthlyOrders: plans.maxMonthlyOrders,
-          features: plans.features,
-        })
-        .from(subscriptions)
-        .innerJoin(plans, eq(plans.id, subscriptions.planId))
-        .where(eq(subscriptions.organizationId, ctx.orgId))
-        .limit(1);
-
-      if (subRow) {
-        return {
-          id: subRow.id,
-          organizationId: subRow.organizationId,
-          planId: subRow.planId,
-          planName: subRow.planName,
-          planSlug: subRow.planSlug,
-          status: subRow.status as SubscriptionStatus,
-          billingCycle: subRow.billingCycle as BillingCycle,
-          currentPeriodStart: subRow.currentPeriodStart,
-          currentPeriodEnd: subRow.currentPeriodEnd,
-          trialEndsAt: subRow.trialEndsAt,
-          cancelAtPeriodEnd: subRow.cancelAtPeriodEnd,
-          limits: {
-            maxOutlets: subRow.maxOutlets,
-            maxStaff: subRow.maxStaff,
-            maxMonthlyOrders: subRow.maxMonthlyOrders,
-          },
-          features: subRow.features,
-        };
-      }
-
-      // Initialize default 14-day free trial on Starter plan
-      const [starterPlan] = await tx
-        .select()
-        .from(plans)
-        .where(eq(plans.slug, "starter"))
-        .limit(1);
-
-      if (!starterPlan) throw new Error("Default starter plan not found");
-
-      const now = new Date();
-      const trialEnd = new Date(now.getTime() + 14 * 24 * 3600 * 1000);
-
-      const [newSub] = await tx
-        .insert(subscriptions)
-        .values({
-          organizationId: ctx.orgId,
-          planId: starterPlan.id,
-          status: "trial",
-          billingCycle: "monthly",
-          currentPeriodStart: now,
-          currentPeriodEnd: trialEnd,
-          trialEndsAt: trialEnd,
-        })
-        .returning();
-
-      if (!newSub) throw new Error("Failed to initialize trial subscription");
-
-      return {
-        id: newSub.id,
-        organizationId: newSub.organizationId,
-        planId: starterPlan.id,
-        planName: starterPlan.name,
-        planSlug: starterPlan.slug,
-        status: "trial",
-        billingCycle: "monthly",
-        currentPeriodStart: newSub.currentPeriodStart,
-        currentPeriodEnd: newSub.currentPeriodEnd,
-        trialEndsAt: newSub.trialEndsAt,
-        cancelAtPeriodEnd: false,
-        limits: {
-          maxOutlets: starterPlan.maxOutlets,
-          maxStaff: starterPlan.maxStaff,
-          maxMonthlyOrders: starterPlan.maxMonthlyOrders,
-        },
-        features: starterPlan.features,
-      };
-    });
-  },
-);
-
-/**
- * Changes tenant subscription plan (Tech_8.2.1, UX_8.2.1).
- */
-export const changeSubscriptionPlan = defineService(
-  "subscriptions.changeSubscriptionPlan",
-  async (
-    ctx: TenantContext,
-    input: { planSlug: string; billingCycle: "monthly" | "annual" },
-  ): Promise<SubscriptionView> => {
-    if (ctx.kind !== "admin") {
-      throw AppError.forbidden("Only restaurant Admins can change subscription plans.");
-    }
-
-    // Read (and, for a new restaurant, create) the current subscription before opening the
-    // transaction below. It runs in its own transaction and seeds the default plans; calling it
-    // from inside this one deadlocks on those uncommitted plan rows.
-    const currentSub = await getTenantSubscription(ctx);
-
-    // A plan that is overdue, suspended or ended cannot be brought back by picking a plan. Only
-    // paying the open invoice (or the platform team) does that.
-    if (currentSub.status !== "trial" && currentSub.status !== "active") {
-      throw AppError.rule(
-        "Your plan needs attention before it can be changed. Pay the open invoice or contact support.",
-        { details: { status: currentSub.status } },
-      );
-    }
-
-    return forTenant(ctx, async (tx) => {
-      await ensureDefaultPlans(tx);
-
-      const [targetPlan] = await tx
-        .select()
-        .from(plans)
-        .where(and(eq(plans.slug, input.planSlug), eq(plans.active, true)))
-        .limit(1);
-
-      if (!targetPlan) throw AppError.notFound("Plan not found");
-
-      // A restaurant cannot move to a plan it already outgrows. It removes the extras first, so a
-      // downgrade never leaves it over a limit it cannot fix (Tech_8.2.2).
-      const [outletRow] = await tx
-        .select({ n: sql<number>`count(*)::int` })
-        .from(branches)
-        .where(and(eq(branches.organizationId, ctx.orgId), eq(branches.status, "active")));
-      const [staffRow] = await tx
-        .select({ n: sql<number>`count(*)::int` })
-        .from(organizationMemberships)
-        .where(
-          and(
-            eq(organizationMemberships.organizationId, ctx.orgId),
-            eq(organizationMemberships.status, "active"),
-          ),
-        );
-      if ((outletRow?.n ?? 0) > targetPlan.maxOutlets) {
-        throw AppError.rule(
-          `You have ${outletRow?.n} outlets and the ${targetPlan.name} plan includes ${targetPlan.maxOutlets}. Remove or archive outlets first.`,
-          { details: { metric: "outlets", current: outletRow?.n, limit: targetPlan.maxOutlets } },
-        );
-      }
-      if ((staffRow?.n ?? 0) > targetPlan.maxStaff) {
-        throw AppError.rule(
-          `You have ${staffRow?.n} team members and the ${targetPlan.name} plan includes ${targetPlan.maxStaff}. Deactivate some first.`,
-          { details: { metric: "staff", current: staffRow?.n, limit: targetPlan.maxStaff } },
-        );
-      }
-
-      const now = new Date();
-      const periodDurationDays = input.billingCycle === "annual" ? 365 : 30;
-      const periodEnd = new Date(now.getTime() + periodDurationDays * 24 * 3600 * 1000);
-
-      await tx
-        .update(subscriptions)
-        .set({
-          planId: targetPlan.id,
-          status: "active",
-          billingCycle: input.billingCycle,
-          currentPeriodStart: now,
-          currentPeriodEnd: periodEnd,
-          updatedAt: now,
-        })
-        .where(eq(subscriptions.id, currentSub.id));
-
-      await audit(tx, {
-        organizationId: ctx.orgId,
-        actor: { type: "staff", id: ctx.userId },
-        action: "subscription.plan_changed",
-        entity: { type: "subscription", id: currentSub.id },
-        before: { planSlug: currentSub.planSlug, cycle: currentSub.billingCycle },
-        after: { planSlug: targetPlan.slug, cycle: input.billingCycle },
-        requestId: ctx.requestId ?? null,
-      });
-
-      return {
-        id: currentSub.id,
-        organizationId: ctx.orgId,
-        planId: targetPlan.id,
-        planName: targetPlan.name,
-        planSlug: targetPlan.slug,
-        status: "active",
-        billingCycle: input.billingCycle,
-        currentPeriodStart: now,
-        currentPeriodEnd: periodEnd,
-        trialEndsAt: currentSub.trialEndsAt,
-        cancelAtPeriodEnd: false,
-        limits: {
-          maxOutlets: targetPlan.maxOutlets,
-          maxStaff: targetPlan.maxStaff,
-          maxMonthlyOrders: targetPlan.maxMonthlyOrders,
-        },
-        features: targetPlan.features,
-      };
-    });
-  },
-);
-
-/**
- * Checks usage against plan limits + overrides (Tech_8.2.2, Tech_8.5.2, UX_8.2.2).
- * Throws rule_violation if hard limit is reached.
- */
-export const checkLimit = defineService(
-  "subscriptions.checkLimit",
-  async (ctx: TenantContext, metric: "outlets" | "staff" | "monthly_orders"): Promise<void> => {
-    return forTenant(ctx, async (tx) => {
-      const sub = await getTenantSubscription(ctx);
-
-      // Check for entitlement overrides
-      const [override] = await tx
-        .select()
-        .from(entitlementOverrides)
-        .where(
-          and(
-            eq(entitlementOverrides.organizationId, ctx.orgId),
-            eq(entitlementOverrides.featureKey, `max_${metric}`),
-            eq(entitlementOverrides.enabled, true),
-          ),
-        )
-        .limit(1);
-
-      let effectiveLimit: number;
-      if (metric === "outlets") {
-        effectiveLimit = override?.limitValue ?? sub.limits.maxOutlets;
-        const [cnt] = await tx
-          .select({ count: sql<number>`count(*)::int` })
-          .from(branches)
-          .where(and(eq(branches.organizationId, ctx.orgId), eq(branches.status, "active")));
-
-        const current = cnt?.count ?? 0;
-        if (current >= effectiveLimit) {
-          throw AppError.rule(
-            `Your plan includes ${effectiveLimit} outlet${effectiveLimit === 1 ? "" : "s"}. Upgrade to add another.`,
-            { details: { metric, current, limit: effectiveLimit } },
-          );
-        }
-      } else if (metric === "staff") {
-        effectiveLimit = override?.limitValue ?? sub.limits.maxStaff;
-        const [cnt] = await tx
-          .select({ count: sql<number>`count(*)::int` })
-          .from(organizationMemberships)
-          .where(
-            and(
-              eq(organizationMemberships.organizationId, ctx.orgId),
-              eq(organizationMemberships.status, "active"),
-            ),
-          );
-
-        const current = cnt?.count ?? 0;
-        if (current >= effectiveLimit) {
-          throw AppError.rule(
-            `Your plan includes ${effectiveLimit} team member${effectiveLimit === 1 ? "" : "s"}. Upgrade to add another.`,
-            { details: { metric, current, limit: effectiveLimit } },
-          );
-        }
-      } else if (metric === "monthly_orders") {
-        effectiveLimit = override?.limitValue ?? sub.limits.maxMonthlyOrders;
-        const yearMonth = usagePeriod();
-        const [usage] = await tx
-          .select({ count: usageRecords.count })
-          .from(usageRecords)
-          .where(
-            and(
-              eq(usageRecords.organizationId, ctx.orgId),
-              eq(usageRecords.metric, "monthly_orders"),
-              eq(usageRecords.period, yearMonth),
-            ),
-          )
-          .limit(1);
-
-        const current = usage?.count ?? 0;
-        if (current >= effectiveLimit) {
-          throw AppError.rule(
-            `Your monthly limit of ${effectiveLimit} orders has been reached. Upgrade to keep taking orders.`,
-            { details: { metric, current, limit: effectiveLimit } },
-          );
-        }
-      }
-    });
-  },
-);
-
-/**
- * Checks if tenant subscription includes a module (Tech_8.2.2).
+ * Checks that the restaurant may use a module (PRD section 12.3). An optional add-on such as Inventory needs its own live
+ * entitlement at an outlet the caller can reach, and the core subscription in its trial or paid state (not the payment window).
+ * Any other key is a core feature: it needs the core subscription to be trial, paid or inside the payment window.
+ * Enforced on the server. Hiding a button is never enough.
  */
 export const requireEntitlement = defineService(
   "subscriptions.requireEntitlement",
-  async (ctx: TenantContext, featureKey: string): Promise<void> => {
+  async (ctx: TenantContext, featureKey: string, branchId?: string): Promise<void> => {
     return forTenant(ctx, async (tx) => {
-      const sub = await getTenantSubscription(ctx);
-
-      // Check override first
-      const [override] = await tx
-        .select()
-        .from(entitlementOverrides)
-        .where(
-          and(
-            eq(entitlementOverrides.organizationId, ctx.orgId),
-            eq(entitlementOverrides.featureKey, featureKey),
-          ),
-        )
-        .limit(1);
-
-      if (override) {
-        if (!override.enabled) {
-          throw AppError.rule(`The ${featureKey} module is disabled for your restaurant.`);
-        }
-        return;
+      const scope = branchId ? [branchId] : reachableBranchIds(ctx);
+      const { outlets, products } = await loadOrganizationAccess(tx, ctx.orgId, scope);
+      // An outlet that is not this restaurant's is not found, whatever it has paid for.
+      if (branchId && !outlets.some((o) => o.branchId === branchId)) {
+        throw AppError.notFound("We could not find that outlet.");
       }
-
-      if (!sub.features.includes(featureKey)) {
-        throw AppError.rule(
-          `Your current plan does not include the ${featureKey} module. Upgrade your plan to unlock it.`,
-          { details: { featureKey } },
-        );
-      }
+      const isAddon = products.some((p) => p.slug === featureKey && p.kind === "addon");
+      if (isAddon) await assertAddonAllowed(tx, ctx.orgId, featureKey, scope);
+      else await assertCoreAllowed(tx, ctx.orgId, scope);
     });
   },
 );
 
-/**
- * Returns usage progress meters for the restaurant billing dashboard (UX_8.2.1).
- */
-export const getUsageMeters = defineService(
-  "subscriptions.getUsageMeters",
-  async (ctx: TenantContext): Promise<UsageMeter[]> => {
+export type SubscriptionBannerView = {
+  mode: AccessMode;
+  /** The soonest relevant date: when the trial or paid time ends, or the payment deadline. */
+  at: Date | null;
+  inTrial: boolean;
+  /** Days left of the trial or paid time. Null when not relevant. */
+  daysLeft: number | null;
+};
+
+/** What the staff app banner needs: is any outlet in trial, in the payment window, or restricted, and when. */
+export const getSubscriptionBanner = defineService(
+  "subscriptions.getSubscriptionBanner",
+  async (ctx: TenantContext): Promise<SubscriptionBannerView> => {
     return forTenant(ctx, async (tx) => {
-      const sub = await getTenantSubscription(ctx);
-
-      // Outlets
-      const [outletCountRow] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(branches)
-        .where(and(eq(branches.organizationId, ctx.orgId), eq(branches.status, "active")));
-      const outletsCurrent = outletCountRow?.count ?? 0;
-      const outletsMax = sub.limits.maxOutlets;
-
-      // Staff
-      const [staffCountRow] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(organizationMemberships)
-        .where(
-          and(
-            eq(organizationMemberships.organizationId, ctx.orgId),
-            eq(organizationMemberships.status, "active"),
-          ),
-        );
-      const staffCurrent = staffCountRow?.count ?? 0;
-      const staffMax = sub.limits.maxStaff;
-
-      // Orders this month
-      const yearMonth = usagePeriod();
-      const [ordersRow] = await tx
-        .select({ count: usageRecords.count })
-        .from(usageRecords)
-        .where(
-          and(
-            eq(usageRecords.organizationId, ctx.orgId),
-            eq(usageRecords.metric, "monthly_orders"),
-            eq(usageRecords.period, yearMonth),
-          ),
-        )
-        .limit(1);
-      const ordersCurrent = ordersRow?.count ?? 0;
-      const ordersMax = sub.limits.maxMonthlyOrders;
-
-      return [
-        {
-          metric: "outlets",
-          label: "Outlets",
-          current: outletsCurrent,
-          max: outletsMax,
-          unit: "outlets",
-          percentage: Math.min(100, Math.round((outletsCurrent / outletsMax) * 100)),
-          isNearLimit: outletsCurrent >= outletsMax * 0.8,
-          isLimitReached: outletsCurrent >= outletsMax,
-        },
-        {
-          metric: "staff",
-          label: "Team Members",
-          current: staffCurrent,
-          max: staffMax,
-          unit: "members",
-          percentage: Math.min(100, Math.round((staffCurrent / staffMax) * 100)),
-          isNearLimit: staffCurrent >= staffMax * 0.8,
-          isLimitReached: staffCurrent >= staffMax,
-        },
-        {
-          metric: "monthly_orders",
-          label: "Orders This Month",
-          current: ordersCurrent,
-          max: ordersMax,
-          unit: "orders",
-          percentage: Math.min(100, Math.round((ordersCurrent / ordersMax) * 100)),
-          isNearLimit: ordersCurrent >= ordersMax * 0.8,
-          isLimitReached: ordersCurrent >= ordersMax,
-        },
-      ];
+      const now = new Date();
+      const { outlets } = await loadOrganizationAccess(tx, ctx.orgId, reachableBranchIds(ctx), now);
+      const cores = outlets.map((o) => o.core).filter((c): c is NonNullable<typeof c> => c !== null);
+      const restricted = cores.some((c) => c.state === "expired");
+      const grace = cores.filter((c) => c.state === "grace");
+      if (restricted) return { mode: "restricted" as const, at: null, inTrial: false, daysLeft: null };
+      if (grace.length) {
+        const at = new Date(Math.min(...grace.map((c) => c.graceEndsAt!.getTime())));
+        return { mode: "grace" as const, at, inTrial: false, daysLeft: null };
+      }
+      const live = cores.filter((c) => c.endsAt !== null);
+      const soonest = live.length ? new Date(Math.min(...live.map((c) => c.endsAt!.getTime()))) : null;
+      const daysLeft = soonest ? Math.max(0, Math.ceil((soonest.getTime() - now.getTime()) / 86_400_000)) : null;
+      const inTrial = cores.length > 0 && cores.every((c) => c.state === "trial");
+      return { mode: "full" as const, at: soonest, inTrial, daysLeft };
     });
   },
 );
