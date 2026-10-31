@@ -4,7 +4,8 @@ import { defineService } from "@/lib/http/pipeline";
 import { enforceRateLimit, RULES } from "@/lib/ratelimit";
 import type { TenantContext } from "@/modules/access";
 import { requireCatalogue } from "@/modules/menu";
-import { readMenuImage, visionConfig } from "./openrouter";
+import { currentVisionProvider } from "./provider";
+import { readMenuImage, visionConfig } from "./vision";
 import type { ExtractedPage } from "./shape";
 
 /** The picture sent to the model: long edge at most this many pixels. Enough to read small print, small enough to be quick. */
@@ -41,7 +42,7 @@ export const extractMenuPage = defineService(
   "menu.extractMenuPage",
   async (ctx: TenantContext, upload: Buffer): Promise<ExtractedPage> => {
     requireCatalogue(ctx, "menu.manage");
-    const config = visionConfig();
+    const config = visionConfig(await currentVisionProvider(ctx));
     await enforceRateLimit(RULES.menuReadByPerson, ctx.userId);
     await enforceRateLimit(RULES.menuReadByRestaurant, ctx.orgId);
     if (!Buffer.isBuffer(upload) || upload.length === 0 || upload.length > MAX_PAGE_BYTES) {

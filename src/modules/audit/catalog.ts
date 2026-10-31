@@ -96,6 +96,7 @@ export const AUDIT_ACTIONS = {
   "support_access.revoked": "Support access was closed",
   "subscription.plan_changed": "Subscription plan was changed",
   "feature_flag_override.updated": "Feature flag override was updated",
+  "system_config.updated": "System configuration was changed",
   "tenant.suspended": "Restaurant account was suspended",
   "tenant.reactivated": "Restaurant account was reactivated",
   "tenant.deletion_requested": "Restaurant deletion was requested with grace period",

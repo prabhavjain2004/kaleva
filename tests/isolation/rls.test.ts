@@ -31,6 +31,7 @@ const GLOBAL_TABLES = new Set([
   "plans",
   "plan_prices",
   "feature_flags",
+  "platform_settings",
 ]);
 
 beforeAll(async () => {

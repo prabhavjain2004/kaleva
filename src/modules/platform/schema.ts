@@ -98,3 +98,21 @@ export const supportAccessGrants = pgTable(
     }),
   ],
 );
+
+/**
+ * System configuration a Super Admin changes at runtime and the whole app follows, for example which AI provider reads
+ * menu pictures. Global, not tenant data. The runtime role may read it and never write it; only the platform role does.
+ * Holds choices, never secrets: API keys stay in the environment.
+ */
+export const platformSettings = pgTable(
+  "platform_settings",
+  {
+    id: id(),
+    key: text("key").notNull(),
+    value: text("value").notNull(),
+    /** The Super Admin who last changed it. */
+    updatedBy: uuid("updated_by").references(() => platformAdmins.id, { onDelete: "set null" }),
+    ...timestamps(),
+  },
+  (t) => [uniqueIndex("platform_settings_key_uq").on(t.key)],
+);

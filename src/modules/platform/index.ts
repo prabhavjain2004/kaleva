@@ -17,3 +17,12 @@ export {
   type SupportGrant,
 } from "./grants";
 export { currentPlatformAdmin, platformFormAction, requirePlatformAdmin } from "./action";
+export {
+  AI_PROVIDERS,
+  AI_PROVIDER_LABEL,
+  aiProviderSchema,
+  getChosenAiProvider,
+  readSystemConfig,
+  setAiProvider,
+  type AiProvider,
+} from "./settings";

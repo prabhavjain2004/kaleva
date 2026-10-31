@@ -3,7 +3,7 @@
 Every table in the Kaleva database and every column in each table, with a one-line description of what it is for.
 
 - **Database:** PostgreSQL on Neon, schema `kaleva`.
-- **Size:** 114 tables, 1212 columns, 217 foreign-key links (the `__kaleva_migrations` table is included).
+- **Size:** 115 tables, 1218 columns, 217 foreign-key links (the `__kaleva_migrations` table is included).
 - **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file was last checked against the live database on 2026-10-27, after migration `0020_counter_service`. If a migration changes a table, update the matching section here.
 
 ## How to read this
@@ -34,7 +34,7 @@ Every table in the Kaleva database and every column in each table, with a one-li
 - **Customers and loyalty**: [`org_customers`](#org_customers), [`customer_consents`](#customer_consents), [`loyalty_ledgers`](#loyalty_ledgers), [`loyalty_rules`](#loyalty_rules), [`coupons`](#coupons), [`coupon_redemptions`](#coupon_redemptions), [`guest_feedback`](#guest_feedback), [`customer_bill_links`](#customer_bill_links)
 - **Stock, purchasing and expenses**: [`ingredients`](#ingredients), [`stock_locations`](#stock_locations), [`stock_movements`](#stock_movements), [`recipes`](#recipes), [`back_office_settings`](#back_office_settings), [`suppliers`](#suppliers), [`purchase_order_counters`](#purchase_order_counters), [`purchase_orders`](#purchase_orders), [`purchase_order_lines`](#purchase_order_lines), [`supplier_invoices`](#supplier_invoices), [`expense_categories`](#expense_categories), [`expense_entries`](#expense_entries)
 - **Integrations, printing and email**: [`api_keys`](#api_keys), [`webhook_endpoints`](#webhook_endpoints), [`webhook_deliveries`](#webhook_deliveries), [`printers`](#printers), [`print_jobs`](#print_jobs), [`email_jobs`](#email_jobs), [`email_unsubscribes`](#email_unsubscribes)
-- **Platform admin and subscriptions**: [`platform_admins`](#platform_admins), [`platform_sessions`](#platform_sessions), [`support_access_grants`](#support_access_grants), [`plans`](#plans), [`plan_prices`](#plan_prices), [`subscriptions`](#subscriptions), [`entitlement_overrides`](#entitlement_overrides), [`feature_flags`](#feature_flags), [`feature_flag_overrides`](#feature_flag_overrides), [`usage_records`](#usage_records), [`subscription_invoices`](#subscription_invoices), [`webhook_events`](#webhook_events), [`tenant_deletions`](#tenant_deletions), [`service_invoice_sequences`](#service_invoice_sequences)
+- **Platform admin and subscriptions**: [`platform_admins`](#platform_admins), [`platform_sessions`](#platform_sessions), [`support_access_grants`](#support_access_grants), [`plans`](#plans), [`plan_prices`](#plan_prices), [`subscriptions`](#subscriptions), [`entitlement_overrides`](#entitlement_overrides), [`feature_flags`](#feature_flags), [`feature_flag_overrides`](#feature_flag_overrides), [`platform_settings`](#platform_settings), [`usage_records`](#usage_records), [`subscription_invoices`](#subscription_invoices), [`webhook_events`](#webhook_events), [`tenant_deletions`](#tenant_deletions), [`service_invoice_sequences`](#service_invoice_sequences)
 
 ---
 
@@ -2038,6 +2038,19 @@ A per-restaurant override of a feature flag.
 | `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
 | `flag_key` | text | Yes |  | The flag being overridden. |
 | `enabled` | boolean | Yes |  | Whether the flag is on for this restaurant. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
+### platform_settings
+
+A system-wide choice a Super Admin makes on the platform console, such as which AI provider reads menu pictures. Global, not tenant data. The app can read it and never write it. It holds choices, never secrets: API keys stay in the environment.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `key` | text | Yes |  | Name of the setting, for example `ai.provider`. |
+| `value` | text | Yes |  | What was chosen, for example `gemini`. |
+| `updated_by` | uuid | No | FK → `platform_admins` | The Super Admin who last changed it. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "@/lib/errors";
 import { parseMenuCsv } from "@/modules/menu/menu-csv";
 import { mergePages } from "./merge";
-import { DEFAULT_MODELS, readMenuImage, type VisionConfig } from "./openrouter";
+import { DEFAULT_GEMINI_MODELS, DEFAULT_MODELS, readMenuImage, type VisionConfig } from "./vision";
 import { reviewToCsv, toReviewDishes } from "./review";
 import { parseModelReply, ReplyError, toMark, toRupees, type ExtractedPage } from "./shape";
 
@@ -298,6 +298,7 @@ describe("DEFAULT_MODELS", () => {
 
 describe("readMenuImage", () => {
   const config: VisionConfig = {
+    provider: "openrouter",
     apiKey: "test-key-not-real",
     models: ["m/one:free", "m/two:free", "m/three:free"],
     appUrl: "http://localhost:3000",
@@ -392,5 +393,99 @@ describe("readMenuImage", () => {
     expect((error as AppError).code).toBe("unavailable");
     // Each of the three models gets two goes before the page is given up.
     expect(fetchMock).toHaveBeenCalledTimes(6);
+  });
+});
+
+describe("readMenuImage through Gemini", () => {
+  const config: VisionConfig = {
+    provider: "gemini",
+    apiKey: "gemini-key-not-real",
+    models: ["gemini-a", "gemini-b"],
+    appUrl: "http://localhost:3000",
+    timeoutMs: 1000,
+    retryDelayMs: 0,
+  };
+  const jpeg = Buffer.from("not really a jpeg");
+  const ok = (text: string) =>
+    new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), {
+      status: 200,
+    });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("defaults to the latest Flash aliases so a retired model never breaks reading", () => {
+    expect([...DEFAULT_GEMINI_MODELS]).toEqual(["gemini-flash-latest", "gemini-flash-lite-latest"]);
+  });
+
+  it("sends the key in a header, never in the address, with the image inline", async () => {
+    const fetchMock = vi.fn(async () => ok(GOOD));
+    const page = await readMenuImage(jpeg, config, fetchMock as unknown as typeof fetch);
+    expect(page.dishes).toHaveLength(2);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-a:generateContent",
+    );
+    expect(url).not.toContain("gemini-key-not-real");
+    expect((init.headers as Record<string, string>)["x-goog-api-key"]).toBe("gemini-key-not-real");
+    const body = JSON.parse(String(init.body));
+    expect(body.contents[0].parts[1].inline_data.mime_type).toBe("image/jpeg");
+    expect(body.contents[0].parts[1].inline_data.data).toBe(jpeg.toString("base64"));
+    expect(body.generationConfig.responseMimeType).toBe("application/json");
+  });
+
+  it("joins a reply that arrives in several parts", async () => {
+    const half = Math.floor(GOOD.length / 2);
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            candidates: [
+              { content: { parts: [{ text: GOOD.slice(0, half) }, { text: GOOD.slice(half) }] } },
+            ],
+          }),
+          { status: 200 },
+        ),
+    );
+    const page = await readMenuImage(jpeg, config, fetchMock as unknown as typeof fetch);
+    expect(page.dishes).toHaveLength(2);
+  });
+
+  it("moves to the next model when one is busy", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("slow down", { status: 429 }))
+      .mockResolvedValueOnce(ok(GOOD));
+    const page = await readMenuImage(jpeg, config, fetchMock as unknown as typeof fetch);
+    expect(page.dishes).toHaveLength(2);
+    const urls = fetchMock.mock.calls.map((c) => (c as unknown as [string])[0]);
+    expect(urls[1]).toContain("gemini-b:generateContent");
+  });
+
+  it("treats Gemini's 400 for an invalid key like a refused key, without leaking it", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ error: { status: "INVALID_ARGUMENT", message: "API key not valid." } }),
+          {
+            status: 400,
+          },
+        ),
+    );
+    const error = await readMenuImage(jpeg, config, fetchMock as unknown as typeof fetch).catch(
+      (e) => e,
+    );
+    expect(error).toBeInstanceOf(AppError);
+    expect((error as AppError).code).toBe("unavailable");
+    expect((error as AppError).message).not.toContain("gemini-key-not-real");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not mistake an ordinary 400 for a bad key: it moves on to the next model", async () => {
+    const fetchMock = vi.fn(async () => new Response("bad request", { status: 400 }));
+    const error = await readMenuImage(jpeg, config, fetchMock as unknown as typeof fetch).catch(
+      (e) => e,
+    );
+    expect((error as AppError).code).toBe("unavailable");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

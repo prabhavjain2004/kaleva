@@ -1558,6 +1558,16 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "platform.setFeatureFlagOverride": {
     exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
   },
+  "platform.setAiProvider": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.readSystemConfig": {
+    exempt: "Super Admin platform realm. Global settings, no tenant data.",
+  },
+  "menu.currentVisionProvider": {
+    exempt: "Reads one global setting (the AI provider). Returns no tenant data.",
+  },
+  "menu.readingEnabled": { coveredBy: "menu.currentVisionProvider" },
   "platform.suspendTenant": {
     exempt: "Super Admin platform realm. Requires platform admin session.",
   },
@@ -2027,4 +2037,5 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "platform.action.suspendTenant": { coveredBy: "platform.suspendTenant" },
   "platform.action.reactivateTenant": { coveredBy: "platform.reactivateTenant" },
   "platform.action.setFlagOverride": { coveredBy: "platform.setFeatureFlagOverride" },
+  "platform.action.setAiProvider": { coveredBy: "platform.setAiProvider" },
 };

@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -8,14 +9,19 @@ import { publicFormAction } from "@/lib/http/action";
 import { registerOperation } from "@/lib/http/pipeline";
 import { requestMeta } from "@/lib/http/request";
 import {
+  AI_PROVIDER_LABEL,
   PLATFORM_COOKIE,
+  aiProviderSchema,
   openSupportAccess,
   platformFormAction,
   platformSignIn,
   platformSignOut,
   revokeSupportAccess,
+  setAiProvider,
 } from "@/modules/platform";
 import { suspendTenant, reactivateTenant, setFeatureFlagOverride } from "@/modules/subscriptions";
+import { AppError } from "@/lib/errors";
+import { providerKeys } from "@/modules/menu-extract";
 
 const text = (fd: FormData, key: string) =>
   typeof fd.get(key) === "string" ? (fd.get(key) as string) : "";
@@ -101,5 +107,21 @@ export const setFlagOverrideAction = platformFormAction(
     const enabled = text(fd, "enabled") === "true";
     await setFeatureFlagOverride(admin.id, orgId, flagKey, enabled);
     redirect("/platform/flags");
+  },
+);
+
+export const setAiProviderAction = platformFormAction(
+  "platform.action.setAiProvider",
+  async (admin, fd) => {
+    const provider = aiProviderSchema.parse(text(fd, "provider"));
+    // Fail closed: switching to a provider with no key would silently turn menu reading off for every restaurant.
+    if (!providerKeys()[provider]) {
+      throw AppError.validation(
+        `${AI_PROVIDER_LABEL[provider]} has no API key in the server environment yet. Add it, then switch.`,
+      );
+    }
+    await setAiProvider(admin.id, provider);
+    revalidatePath("/platform/system");
+    return { status: "ok", message: `Menu reading now uses ${AI_PROVIDER_LABEL[provider]}.` };
   },
 );

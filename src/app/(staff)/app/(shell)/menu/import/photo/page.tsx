@@ -6,7 +6,7 @@ import { NoAccess, PageHeader } from "@/components/shared/page";
 import { PhotoImport } from "@/components/menu/photo-import";
 import { requireTenantContext } from "@/modules/access";
 import { canCatalogue, getMenuLookups } from "@/modules/menu";
-import { isReadingEnabled } from "@/modules/menu-extract";
+import { readingEnabled } from "@/modules/menu-extract";
 
 export const metadata: Metadata = { title: "Menu from photos or a PDF" };
 export const dynamic = "force-dynamic";
@@ -30,7 +30,7 @@ export default async function PhotoImportPage() {
         }
       />
       <PhotoImport
-        enabled={isReadingEnabled()}
+        enabled={await readingEnabled(ctx)}
         taxRateNames={lookups.taxRateNames}
         stationKeys={lookups.stationKeys}
         canPublish={canCatalogue(ctx, "menu.publish")}

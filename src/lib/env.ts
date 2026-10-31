@@ -85,6 +85,10 @@ const serverSchema = z
     PRIVATE_MEDIA_DIR: optionalString,
     /** Reads menu pictures and PDFs (Tech_3.5.4). Absent means the screen says it is not switched on. */
     OPENROUTER_API_KEY: optionalString,
+    /** Reads menu pictures through Google Gemini. A Super Admin picks the provider on the platform console (System config). */
+    GEMINI_API_KEY: optionalString,
+    /** Comma-separated Gemini model names, tried in order. Absent uses gemini-flash-latest, then gemini-flash-lite-latest. */
+    GEMINI_MODEL: optionalString,
     /** Comma-separated model names, tried in order. Absent uses the built-in list of free vision models. */
     OPENROUTER_MODEL: optionalString,
     /** Folder the local file store writes to when no Blob token is set. Defaults to .data/media. */

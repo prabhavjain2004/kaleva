@@ -171,6 +171,8 @@ export function grantStatements(schema: string): string {
     ${ifTable(schema, "plans", `grant insert, update, delete on ${s}.plans to ${platform}`)}
     ${ifTable(schema, "plan_prices", `grant insert, update, delete on ${s}.plan_prices to ${platform}`)}
     ${ifTable(schema, "feature_flags", `grant insert, update, delete on ${s}.feature_flags to ${platform}`)}
+    ${ifTable(schema, "platform_settings", `revoke insert, update, delete, truncate on ${s}.platform_settings from ${app}`)}
+    ${ifTable(schema, "platform_settings", `grant insert, update, delete on ${s}.platform_settings to ${platform}`)}
     ${ifTable(schema, "feature_flag_overrides", `grant insert, update, delete on ${s}.feature_flag_overrides to ${platform}`)}
     ${ifTable(schema, "subscriptions", `grant insert, update on ${s}.subscriptions to ${platform}`)}
     ${ifTable(schema, "entitlement_overrides", `grant insert, update, delete on ${s}.entitlement_overrides to ${platform}`)}

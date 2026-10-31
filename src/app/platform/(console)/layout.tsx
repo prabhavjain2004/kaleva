@@ -29,6 +29,9 @@ export default async function PlatformConsoleLayout({ children }: { children: Re
             <Link href="/platform/flags" className="hover:text-primary transition-colors">
               Feature Flags
             </Link>
+            <Link href="/platform/system" className="hover:text-primary transition-colors">
+              System config
+            </Link>
           </nav>
         </div>
         <div className="flex items-center gap-3">
