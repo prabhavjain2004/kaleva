@@ -73,6 +73,13 @@ export const bills = pgTable(
     voidedReason: text("voided_reason"),
     voidedBy: uuid("voided_by"),
 
+    /**
+     * What the restaurant gave up when staff closed the table with money still owing (issue #55). The bill is settled for the
+     * amount that was served: `paid_paise + written_off_paise` is its total. Zero for every other bill.
+     */
+    writtenOffPaise: paise("written_off_paise").notNull().default(0),
+    writtenOffReason: text("written_off_reason"),
+
     isTest: isTestColumn(),
     ...timestamps(),
   },

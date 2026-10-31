@@ -339,7 +339,7 @@ export function TableBoardView({
           <DialogHeader>
             <DialogTitle>Close {closeTarget?.tableLabel}</DialogTitle>
             <DialogDescription>
-              This table will be freed and any unpaid amount will be recorded in audit reports.
+              This table will be freed. Orders still waiting are declined, orders not yet served are cancelled, and anything served that is still unpaid is written off on the bill and shown in the daily close.
             </DialogDescription>
           </DialogHeader>
 

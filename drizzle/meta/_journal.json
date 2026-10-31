@@ -169,6 +169,13 @@
       "when": 1793428240744,
       "tag": "0023_branch_invoice_code",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1793430047372,
+      "tag": "0024_table_write_off",
+      "breakpoints": true
     }
   ]
 }

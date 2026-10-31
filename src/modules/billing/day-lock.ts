@@ -40,7 +40,7 @@ export async function resolveOpenBusinessDate(
   actor: DayLockActor,
   branchId: string,
   businessDate: string,
-  what: "payment" | "refund",
+  what: "payment" | "refund" | "write-off",
 ): Promise<{ businessDate: string; movedFrom: string | null }> {
   await lockBusinessDay(tx, branchId, businessDate);
   if (!(await isBusinessDayClosed(tx, branchId, businessDate))) return { businessDate, movedFrom: null };

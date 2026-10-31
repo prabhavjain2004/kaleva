@@ -1148,6 +1148,8 @@ The bill for a table session. Recalculated from confirmed orders until frozen at
 | `voided_at` | timestamptz | No |  | When it was voided. |
 | `voided_reason` | text | No |  | Why it was voided. |
 | `voided_by` | uuid | No |  | The staff member who voided it. |
+| `written_off_paise` | bigint (paise) | Yes |  | The unpaid amount given up when staff closed the table with food served and not paid for. Zero for every other bill. `paid_paise` plus this is the bill total. Defaults to 0. |
+| `written_off_reason` | text | No |  | The reason given for closing the table, kept with the write-off. |
 | `is_test` | boolean | Yes |  | True for a test order made during setup. Test rows are left out of reports, billing totals and stock. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
@@ -1350,6 +1352,7 @@ The formal closing of a business day for an outlet, with a snapshot of sales, co
 | `taxes_paise` | bigint (paise) | Yes |  | Total tax, in paise. |
 | `service_charge_paise` | bigint (paise) | Yes |  | Total service charge, in paise. |
 | `round_off_paise` | bigint (paise) | Yes |  | Total rounding, in paise. |
+| `written_off_paise` | bigint (paise) | Yes |  | Unpaid amounts given up on bills settled on this day by closing a table, in paise. Defaults to 0. |
 | `expected_cash_paise` | bigint (paise) | Yes |  | Cash that should be in the drawer, in paise. |
 | `counted_cash_paise` | bigint (paise) | Yes |  | Cash actually counted, in paise. |
 | `variance_paise` | bigint (paise) | Yes |  | Counted minus expected cash, in paise. |

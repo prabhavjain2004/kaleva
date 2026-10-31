@@ -391,6 +391,11 @@ export function ReportsDashboard({
                 <span className="text-[11px] text-text-muted">
                   {initialOverview.totalBillsCount} paid bills
                 </span>
+                {initialOverview.writtenOffPaise > 0 ? (
+                  <span className="mt-0.5 block text-[11px] text-text-muted">
+                    {formatRupees(initialOverview.writtenOffPaise)} written off at table close
+                  </span>
+                ) : null}
                 {initialOverview.openBillsCount > 0 ? (
                   <span className="mt-0.5 block text-[11px] text-text-muted">
                     Not counted: {initialOverview.openBillsCount} open{" "}

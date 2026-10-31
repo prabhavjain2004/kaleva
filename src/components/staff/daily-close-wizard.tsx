@@ -221,6 +221,10 @@ export function DailyCloseWizard({
                 <span>Unsettled Amount:</span>
                 <span className="font-medium text-text">{formatRupees(status.unsettledPaise)}</span>
               </div>
+              <div className="flex justify-between">
+                <span>Written Off at Table Close:</span>
+                <span className="font-medium text-text">{formatRupees(status.writtenOffPaise)}</span>
+              </div>
               {status.notes && (
                 <div className="pt-2 border-t border-border">
                   <span className="font-medium text-text block">Closing Notes:</span>
@@ -320,6 +324,13 @@ export function DailyCloseWizard({
               </p>
             </div>
           )}
+
+          {status.writtenOffPaise > 0 ? (
+            <p className="rounded-xl border border-border bg-surface-sunken p-3 text-sm text-text">
+              <strong>{formatRupees(status.writtenOffPaise)}</strong> was written off today when tables were closed with food
+              served and not paid for. It is part of Total Billed, and not in the cash drawer.
+            </p>
+          ) : null}
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <Card>
@@ -529,6 +540,12 @@ export function DailyCloseWizard({
                   {formatRupees(variancePaise)}
                 </span>
               </div>
+              {status.writtenOffPaise > 0 ? (
+                <div className="flex justify-between border-b border-border pb-2">
+                  <span className="text-text-muted">Written off at table close:</span>
+                  <span className="font-medium text-text">{formatRupees(status.writtenOffPaise)}</span>
+                </div>
+              ) : null}
               <div className="flex justify-between border-b border-border pb-2">
                 <span className="text-text-muted">Open Tables at Close:</span>
                 <span
