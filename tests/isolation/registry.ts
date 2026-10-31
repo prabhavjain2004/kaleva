@@ -1090,6 +1090,10 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
     exempt:
       "System job authenticated by the cron secret. Takes no input, raises an alert per old session and never closes one.",
   },
+  "route:jobs.orderTimeouts": {
+    exempt:
+      "System job authenticated by the cron secret. Takes no input and only declines orders still waiting for confirmation past twice their alert time.",
+  },
   "route:jobs.mediaCleanup": {
     exempt:
       "System job authenticated by the cron secret. Takes no input and deletes only unused files older than a week.",

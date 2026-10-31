@@ -45,6 +45,7 @@ export const declineOrderAction = staffFormAction(
     const note = formText(fd, "note") || undefined;
     await declineOrder(ctx, orderId, reason, note);
     revalidatePath("/app/orders");
+    revalidatePath("/app/kitchen");
     revalidatePath("/app/dashboard");
     return { status: "ok", message: "Order declined." };
   },

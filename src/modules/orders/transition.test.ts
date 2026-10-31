@@ -26,10 +26,11 @@ describe("Phase 5 Order State Machine (Tech_5.1.1, HLD_5.1.1)", () => {
     ]);
   });
 
-  it("allows confirmed to transition to in_preparation, ready, or cancelled", () => {
+  it("allows confirmed to transition to in_preparation, ready, rejected (declined before the kitchen starts), or cancelled", () => {
     expect(ALLOWED_TRANSITIONS.confirmed).toEqual([
       "in_preparation",
       "ready",
+      "rejected",
       "cancelled",
     ]);
   });
