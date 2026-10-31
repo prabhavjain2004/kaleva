@@ -14,6 +14,16 @@ async function noViolations(page: Page, label: string) {
   expect(axe.violations.map((v) => `${label} ${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
 }
 
+/** The same check in the light and the dark theme. Motion is off so a fade-in cannot change a colour mid-check. */
+async function noViolationsInBothThemes(page: Page, label: string) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+    await noViolations(page, `${label} (${scheme})`);
+  }
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+}
+
 async function decodeQr(page: Page, tableId: string): Promise<string> {
   const png = await page.request.get(`/app/tables/qr/${tableId}?format=png`);
   expect(png.status()).toBe(200);
@@ -118,10 +128,14 @@ test("a service day: order, confirm, cook, serve, pay, close, and the back offic
   await page.goto("/app/reports");
   await expect(page.getByRole("heading", { level: 1, name: /Reports/ })).toBeVisible();
   await page.getByRole("tab", { name: /Daily/i }).click();
+  await noViolationsInBothThemes(page, "daily close: review");
   await page.getByRole("button", { name: /Next: Count Cash Drawer/ }).click();
+  await noViolationsInBothThemes(page, "daily close: count cash");
   await page.getByRole("button", { name: /Next: Review & Sign Off/ }).click();
+  await noViolationsInBothThemes(page, "daily close: sign off");
   await page.getByRole("button", { name: "Formally Close Business Day" }).click();
   await expect(page.getByText(/closed/i).first()).toBeVisible({ timeout: 30_000 });
+  await noViolationsInBothThemes(page, "daily close: closed day");
 
   /* ---------- Switched-off screens stay hidden (braindump A97) ---------- */
   for (const path of ["/app/settings/subscription", "/app/inventory", "/app/purchases", "/app/expenses", "/app/guests", "/app/settings/printers", "/app/settings/integrations"]) {

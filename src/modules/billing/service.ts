@@ -314,6 +314,7 @@ export async function recalculateBillTx(
         billId: bill.id,
         orderId: originalLine.orderId,
         orderLineId: originalLine.id,
+        isTest: bill.isTest,
         createdAt: now,
       });
     }
@@ -439,6 +440,8 @@ export async function ensureBillTx(tx: Tx, sessionId: string): Promise<string> {
       branchId: session.branchId,
       tableSessionId: session.id,
       status: "open",
+      // A practice order's bill is practice too, so reports and invoice numbers leave it out (issue #49).
+      isTest: session.isTest,
       createdAt: now,
       updatedAt: now,
     })
@@ -632,6 +635,7 @@ export const createBillSplits = defineService(
         label: s.label,
         amountPaise: s.amountPaise,
         status: "pending",
+        isTest: bill.isTest,
       }));
 
       await tx.insert(billSplits).values(rows);

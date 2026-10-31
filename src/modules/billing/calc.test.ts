@@ -189,6 +189,59 @@ describe("Phase 6 — Money and Tax Engine (Tech_6.1, HLD_6.1)", () => {
     expect(result.totalPaise).toBe(21000);
   });
 
+  describe("service charge in tax-inclusive mode (issue #51)", () => {
+    const biryani = {
+      id: "1",
+      itemName: "Biryani",
+      variantName: "Regular",
+      quantity: 1,
+      unitPricePaise: 21000, // Rs 210.00 including 5% GST
+      modifiersPricePaise: 0,
+      taxRateName: "GST 5%",
+      taxRateBp: 500,
+    };
+
+    it("adds GST on a taxable service charge on top of the price", () => {
+      const result = calculateBill({
+        lines: [biryani],
+        pricingMode: "tax_inclusive",
+        serviceCharge: { enabled: true, rateBp: 1000, taxable: true }, // 10% of 21000 = 2100
+      });
+
+      expect(result.serviceChargePaise).toBe(2100);
+      // 1000 inside the price, plus 5% of the 2100 charge.
+      expect(result.taxTotalPaise).toBe(1105);
+      expect(result.taxBreakup[0]!.taxablePaise).toBe(20000 + 2100);
+      expect(result.taxBreakup[0]!.taxPaise).toBe(1105);
+      // 21000 + 2100 + 105, rounded to the rupee.
+      expect(result.totalPaise - result.roundOffPaise).toBe(23205);
+      expect(result.totalPaise % 100).toBe(0);
+    });
+
+    it("charges no tax on the service charge when it is not taxable", () => {
+      const result = calculateBill({
+        lines: [biryani],
+        pricingMode: "tax_inclusive",
+        serviceCharge: { enabled: true, rateBp: 1000, taxable: false },
+      });
+
+      expect(result.taxTotalPaise).toBe(1000);
+      expect(result.totalPaise - result.roundOffPaise).toBe(21000 + 2100);
+    });
+
+    it("keeps net sales (total - round-off - service charge - tax) equal to the price without tax", () => {
+      const result = calculateBill({
+        lines: [biryani],
+        pricingMode: "tax_inclusive",
+        serviceCharge: { enabled: true, rateBp: 1000, taxable: true },
+      });
+
+      const net =
+        result.totalPaise - result.roundOffPaise - result.serviceChargePaise - result.taxTotalPaise;
+      expect(net).toBe(20000);
+    });
+  });
+
   it("spreads bill discount proportionally across multiple tax rates using largest remainder", () => {
     // Item 1: 5% tax, Rs 100.00 (10000)
     // Item 2: 18% tax, Rs 200.00 (20000)

@@ -7,6 +7,7 @@ import { can, forTenant, type TenantContext } from "@/modules/access";
 import { assertBranchVisible, currentBusinessDate } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
 import { orders, tableSessions } from "@/modules/orders/schema";
+import { resolveOpenBusinessDate } from "./day-lock";
 import { nextInvoiceNumber } from "./invoice";
 import { billLines, bills, payments, type PaymentMethod } from "./schema";
 import {
@@ -201,7 +202,14 @@ export async function recordPaymentTx(
     }
 
     const now = new Date();
-    const businessDate = input.businessDate ?? (await currentBusinessDate(tx, bill.branchId, now));
+    // A closed business day takes no more money (issue #48). A verified online payment cannot be refused, so it moves to the next open day.
+    const { businessDate, movedFrom } = await resolveOpenBusinessDate(
+      tx,
+      { type: actor.type },
+      bill.branchId,
+      input.businessDate ?? (await currentBusinessDate(tx, bill.branchId, now)),
+      "payment",
+    );
 
     // Cash change calculation
     let changePaise = 0;
@@ -228,6 +236,7 @@ export async function recordPaymentTx(
         idempotencyKey: input.idempotencyKey.trim(),
         recordedById: actorId,
         businessDate,
+        isTest: bill.isTest,
         createdAt: now,
         updatedAt: now,
       })
@@ -269,8 +278,9 @@ export async function recordPaymentTx(
         );
       }
 
-      // Assign gapless invoice number if not already assigned
-      if (!invoiceNumber) {
+      // Assign gapless invoice number if not already assigned. A practice bill takes none: a real number would leave a fake invoice
+      // in the series the accountant files (issue #49).
+      if (!invoiceNumber && !bill.isTest) {
         const inv = await nextInvoiceNumber(tx, bill.branchId, bill.organizationId, now);
         invoiceNumber = inv.invoiceNumber;
         invoiceDate = inv.invoiceDate;
@@ -384,6 +394,8 @@ export async function recordPaymentTx(
         changePaise,
         duePaise: newDuePaise,
         invoiceNumber,
+        businessDate,
+        ...(movedFrom ? { movedFromBusinessDate: movedFrom } : {}),
       },
     });
 
