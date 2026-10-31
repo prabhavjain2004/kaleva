@@ -312,8 +312,12 @@ export function BillScreen({
       fd.set("amountPaise", String(refundPaise));
       fd.set("reason", refundReason);
       if (refundNotes.trim()) fd.set("notes", refundNotes.trim());
-      await issueRefundAction({ status: "idle" }, fd);
-      setRefundOpen(false);
+      const res = await issueRefundAction({ status: "idle" }, fd);
+      if (res.status === "error") {
+        setNote({ tone: "error", text: res.message });
+      } else {
+        setRefundOpen(false);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -378,6 +382,11 @@ export function BillScreen({
           >
             {bill.status === "partially_paid" ? "Part paid" : bill.status}
           </Badge>
+          {bill.refundedPaise > 0 ? (
+            <Badge tone="warning">
+              {bill.refundedPaise >= bill.paidPaise ? "Refunded" : "Part refunded"}
+            </Badge>
+          ) : null}
           {bill.frozenAt ? (
             <Badge tone="neutral" className="flex items-center gap-1">
               <Lock className="h-3 w-3" />

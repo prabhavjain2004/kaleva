@@ -371,6 +371,10 @@ export const saveLoyaltyRules = defineService(
 /**
  * A person at the desk attaches a *paid* bill to a guest. Once per bill. It counts a visit and the
  * spend, and awards points when the loyalty rule is on and the guest agreed to loyalty (PRD_9.4.2).
+ *
+ * Spend and points are counted on what the guest kept: the bill total less anything already refunded (issue #53). Tax and service
+ * charge still count, as before; whether they should is a product rule (docs/braindump.md). A refund made after this link takes
+ * the points and spend back: see `reverseLoyaltyForRefundTx`.
  */
 export const linkBillToCustomer = defineService(
   "crm.linkBillToCustomer",
@@ -391,7 +395,8 @@ export const linkBillToCustomer = defineService(
       const rules = await readRules(tx, ctx.orgId);
       const consents = await latestConsents(tx, [customerId]);
       const loyaltyOk = rules.enabled && consents.get(customerId)?.loyalty === true;
-      const points = loyaltyOk ? pointsForBill(bill.totalPaise, rules) : 0;
+      const keptPaise = Math.max(0, bill.totalPaise - bill.refundedPaise);
+      const points = loyaltyOk ? pointsForBill(keptPaise, rules) : 0;
       const now = new Date();
 
       await tx.insert(customerBillLinks).values({
@@ -399,15 +404,15 @@ export const linkBillToCustomer = defineService(
         branchId: bill.branchId,
         customerId,
         billId,
-        spendPaise: bill.totalPaise,
+        spendPaise: keptPaise,
         pointsAwarded: points,
         linkedById: ctx.userId,
       });
       await tx
         .update(orgCustomers)
         .set({
-          visitCount: sql`${orgCustomers.visitCount} + 1`,
-          totalSpendPaise: sql`${orgCustomers.totalSpendPaise} + ${bill.totalPaise}`,
+          visitCount: sql`${orgCustomers.visitCount} + ${keptPaise > 0 ? 1 : 0}`,
+          totalSpendPaise: sql`${orgCustomers.totalSpendPaise} + ${keptPaise}`,
           loyaltyBalance: sql`${orgCustomers.loyaltyBalance} + ${points}`,
           lastVisitAt: now,
           updatedAt: now,
@@ -430,13 +435,95 @@ export const linkBillToCustomer = defineService(
         actor: { type: "staff", id: ctx.userId },
         action: "customer.updated",
         entity: { type: "customer", id: customerId },
-        after: { billId, spendPaise: bill.totalPaise, pointsAwarded: points },
+        after: { billId, spendPaise: keptPaise, pointsAwarded: points },
         requestId: ctx.requestId ?? null,
       });
       return { pointsAwarded: points };
     });
   },
 );
+
+/**
+ * Takes a guest's points and spend back after a refund on a bill that was attached to them (issue #53). Runs for the `bill.refunded`
+ * event, inside the dispatcher's transaction, and does nothing for a bill no guest was attached to.
+ *
+ * It works from what the guest has kept: the bill total less the refunds so far. The spend counted on the link is lowered to that,
+ * the guest's total spend falls by the difference, and the points still held from this bill are cut in the same proportion, as a
+ * negative ledger row. A bill refunded in full also takes back the visit. The balance never goes below zero: if the guest has
+ * already spent the points, only what is left is taken. Running it again with nothing new refunded changes nothing, because the
+ * link already holds the kept amount.
+ */
+export async function reverseLoyaltyForRefundTx(
+  tx: Tx,
+  billId: string,
+): Promise<{ pointsReversed: number; spendReversedPaise: number }> {
+  const none = { pointsReversed: 0, spendReversedPaise: 0 };
+  const [link] = await tx.select().from(customerBillLinks).where(eq(customerBillLinks.billId, billId)).for("update");
+  if (!link) return none;
+  const [bill] = await tx
+    .select({ totalPaise: bills.totalPaise, refundedPaise: bills.refundedPaise })
+    .from(bills)
+    .where(eq(bills.id, billId))
+    .limit(1);
+  if (!bill) return none;
+
+  const keptPaise = Math.max(0, Math.min(link.spendPaise, bill.totalPaise - bill.refundedPaise));
+  const spendReversedPaise = link.spendPaise - keptPaise;
+  if (spendReversedPaise <= 0) return none;
+
+  const [customer] = await tx.select().from(orgCustomers).where(eq(orgCustomers.id, link.customerId)).for("update");
+  if (!customer) return none;
+
+  // Points still held from this bill: what it awarded, less what earlier refunds already took back.
+  const taken = await tx
+    .select({ pointsChange: loyaltyLedgers.pointsChange })
+    .from(loyaltyLedgers)
+    .where(
+      and(
+        eq(loyaltyLedgers.customerId, link.customerId),
+        eq(loyaltyLedgers.referenceType, "bill"),
+        eq(loyaltyLedgers.referenceId, billId),
+        eq(loyaltyLedgers.reason, "refund_reversed"),
+      ),
+    );
+  const alreadyTaken = taken.reduce((sum, r) => sum - r.pointsChange, 0);
+  const held = Math.max(0, link.pointsAwarded - alreadyTaken);
+  const keep = link.spendPaise > 0 ? Math.floor((held * keptPaise) / link.spendPaise) : 0;
+  const pointsReversed = Math.min(held - keep, customer.loyaltyBalance);
+  const now = new Date();
+
+  await tx.update(customerBillLinks).set({ spendPaise: keptPaise, updatedAt: now }).where(eq(customerBillLinks.id, link.id));
+  await tx
+    .update(orgCustomers)
+    .set({
+      totalSpendPaise: sql`greatest(${orgCustomers.totalSpendPaise} - ${spendReversedPaise}, 0)`,
+      visitCount: sql`greatest(${orgCustomers.visitCount} - ${keptPaise === 0 ? 1 : 0}, 0)`,
+      loyaltyBalance: sql`${orgCustomers.loyaltyBalance} - ${pointsReversed}`,
+      updatedAt: now,
+    })
+    .where(eq(orgCustomers.id, link.customerId));
+  if (pointsReversed > 0) {
+    await tx.insert(loyaltyLedgers).values({
+      organizationId: link.organizationId,
+      customerId: link.customerId,
+      pointsChange: -pointsReversed,
+      reason: "refund_reversed",
+      referenceType: "bill",
+      referenceId: billId,
+      note: pointsReversed < held - keep ? "The guest had already used some of these points" : null,
+      createdById: null,
+    });
+  }
+  await audit(tx, {
+    organizationId: link.organizationId,
+    branchId: link.branchId,
+    actor: { type: "system" },
+    action: "customer.updated",
+    entity: { type: "customer", id: link.customerId },
+    after: { billId, refundReversal: true, spendReversedPaise, pointsReversed },
+  });
+  return { pointsReversed, spendReversedPaise };
+}
 
 /** A manual change with a reason, for a mistake or a gift. The balance never goes below zero. */
 export const adjustLoyaltyPoints = defineService(

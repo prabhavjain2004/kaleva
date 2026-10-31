@@ -116,7 +116,7 @@ export const loyaltyLedgers = pgTable(
     check("loyalty_ledgers_change_chk", sql`${t.pointsChange} <> 0`),
     check(
       "loyalty_ledgers_reason_chk",
-      sql`${t.reason} in ('order_earned', 'reward_redeemed', 'manual_adjustment', 'bonus')`,
+      sql`${t.reason} in ('order_earned', 'reward_redeemed', 'manual_adjustment', 'bonus', 'refund_reversed')`,
     ),
     ...tenantPolicies("loyalty_ledgers"),
     ...platformReadPolicies("loyalty_ledgers"),
