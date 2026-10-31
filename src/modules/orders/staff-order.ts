@@ -16,6 +16,7 @@ import { insertOrder } from "./create-order";
 import { newParticipantToken, encryptPhone, participantTokenHash, phoneLookupHash } from "./participants";
 import { normalizeIndianPhone, PHONE_ERROR } from "./phone";
 import { sessionParticipants, tableSessions } from "./schema";
+import { priceUnderSessionTerms } from "./session-pricing";
 import { staffOrderSchema, type ServiceType } from "./staff-order-input";
 import { STAFF_ORDER_NAME } from "./service-point";
 import { getOrCreateOpenSession, openSoloSession, type LiveSession } from "./sessions";
@@ -160,20 +161,16 @@ export const placeStaffOrder = defineService(
             serviceChargeBps: charge.enabled ? charge.rateBp : 0,
             serviceChargeTaxable: charge.taxable,
           };
-          const priced = priceCart(
-            {
-              lines: input.cart.lines.map((l) => ({
-                itemId: l.itemId,
-                variantId: l.variantId,
-                quantity: l.quantity,
-                modifierIds: l.modifierIds ?? [],
-                ...(l.note?.trim() ? { note: l.note.trim() } : {}),
-              })),
-            },
-            menu,
-            pricing,
-            now,
-          );
+          const cart = {
+            lines: input.cart.lines.map((l) => ({
+              itemId: l.itemId,
+              variantId: l.variantId,
+              quantity: l.quantity,
+              modifierIds: l.modifierIds ?? [],
+              ...(l.note?.trim() ? { note: l.note.trim() } : {}),
+            })),
+          };
+          const priced = priceCart(cart, menu, pricing, now);
           if (!priced.ok) {
             throw new AppError(
               "rule_violation",
@@ -232,6 +229,11 @@ export const placeStaffOrder = defineService(
             phone,
           });
 
+          // A table already ordering keeps the tax and service-charge terms of its first order, so the bill matches what guests saw.
+          const terms = await priceUnderSessionTerms(tx, session.id, pricing, priced, (p) =>
+            priceCart(cart, menu, p, now),
+          );
+
           const { orderId, orderNumber, tokenNumber } = await insertOrder(tx, {
             // A walk-up or takeaway guest is called by a small token; a table is found by its table.
             issueToken: input.serviceType !== "dine_in",
@@ -251,8 +253,8 @@ export const placeStaffOrder = defineService(
               required: false,
               timeoutMinutes: settings.confirmationTimeoutMinutes,
             },
-            pricing,
-            priced,
+            pricing: terms.pricing,
+            priced: terms.priced,
           });
 
           await audit(tx, {
@@ -266,7 +268,7 @@ export const placeStaffOrder = defineService(
               tokenNumber,
               serviceType: input.serviceType,
               place: placeLabel,
-              totalPaise: priced.totals.totalPaise,
+              totalPaise: terms.priced.totals.totalPaise,
             },
             requestId: ctx.requestId ?? null,
           });
@@ -275,7 +277,7 @@ export const placeStaffOrder = defineService(
             orderId,
             orderNumber,
             tokenNumber,
-            totalPaise: priced.totals.totalPaise,
+            totalPaise: terms.priced.totals.totalPaise,
             serviceType: input.serviceType,
             placeLabel,
             guestName,

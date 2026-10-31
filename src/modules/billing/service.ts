@@ -1,4 +1,4 @@
-import { and, eq, inArray, not } from "drizzle-orm";
+import { and, asc, eq, inArray, not, notExists, notInArray, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
@@ -140,20 +140,48 @@ export async function recalculateBillTx(
       ? await tx.select().from(orderLines).where(inArray(orderLines.orderId, orderIds))
       : [];
 
-  // Fetch outlet settings
-  const [bSettings] = await tx
-    .select()
-    .from(branchSettings)
-    .where(eq(branchSettings.branchId, bill.branchId))
+  // The bill uses the tax and service-charge terms the table's first order was placed under, not whatever the outlet has set
+  // now, so an Admin changing them while the table is open cannot make the bill disagree with what the guests were shown.
+  // Orders placed later at the same table are priced under the same terms (readSessionPricing in orders/session-pricing.ts,
+  // which finds the same order). A session with no order yet has nothing to price, so it falls back to the outlet's settings.
+  const [firstOrder] = await tx
+    .select({
+      pricesIncludeTax: orders.pricesIncludeTax,
+      serviceChargeBps: orders.serviceChargeBps,
+      serviceChargeTaxable: orders.serviceChargeTaxable,
+    })
+    .from(orders)
+    .where(
+      and(
+        eq(orders.tableSessionId, bill.tableSessionId),
+        notInArray(orders.status, ["rejected", "cancelled"]),
+      ),
+    )
+    .orderBy(asc(orders.placedAt), asc(orders.orderNumber))
     .limit(1);
 
-  const [scSettings] = await tx
-    .select()
-    .from(serviceChargeSettings)
-    .where(eq(serviceChargeSettings.branchId, bill.branchId))
-    .limit(1);
+  let terms: { pricesIncludeTax: boolean; serviceChargeBps: number; serviceChargeTaxable: boolean };
+  if (firstOrder) {
+    terms = firstOrder;
+  } else {
+    const [bSettings] = await tx
+      .select()
+      .from(branchSettings)
+      .where(eq(branchSettings.branchId, bill.branchId))
+      .limit(1);
+    const [scSettings] = await tx
+      .select()
+      .from(serviceChargeSettings)
+      .where(eq(serviceChargeSettings.branchId, bill.branchId))
+      .limit(1);
+    terms = {
+      pricesIncludeTax: bSettings?.pricesIncludeTax ?? false,
+      serviceChargeBps: scSettings?.enabled ? scSettings.rateBp : 0,
+      serviceChargeTaxable: scSettings?.taxable ?? false,
+    };
+  }
 
-  const pricingMode = bSettings?.pricesIncludeTax ? "tax_inclusive" : "tax_exclusive";
+  const pricingMode = terms.pricesIncludeTax ? "tax_inclusive" : "tax_exclusive";
 
   // Fetch existing bill adjustments
   const adjustments = await tx
@@ -209,9 +237,9 @@ export async function recalculateBillTx(
     billDiscount,
     pricingMode,
     serviceCharge: {
-      enabled: scSettings?.enabled ?? false,
-      rateBp: scSettings?.rateBp ?? 0,
-      taxable: scSettings?.taxable ?? false,
+      enabled: terms.serviceChargeBps > 0,
+      rateBp: terms.serviceChargeBps,
+      taxable: terms.serviceChargeTaxable,
     },
     paidPaise: bill.paidPaise,
     refundedPaise: bill.refundedPaise,
@@ -277,6 +305,57 @@ export async function recalculateBillTx(
     .where(eq(bills.id, billId));
 }
 
+/** True when an order that belongs on the bill has no line on it yet. */
+export async function hasOrdersMissingFromBill(
+  tx: Tx,
+  bill: { id: string; tableSessionId: string },
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: orders.id })
+    .from(orders)
+    .where(
+      and(
+        eq(orders.tableSessionId, bill.tableSessionId),
+        inArray(orders.status, ["confirmed", "in_preparation", "ready", "served", "settled"]),
+        notExists(
+          tx
+            .select({ one: sql`1` })
+            .from(billLines)
+            .where(and(eq(billLines.billId, bill.id), eq(billLines.orderId, orders.id))),
+        ),
+      ),
+    )
+    .limit(1);
+  return Boolean(row);
+}
+
+/**
+ * A bill that already has a payment is frozen, so a later order at the table would be left off it, and then settled without being
+ * charged when the table closes (issue #31). When a frozen bill is missing an order, this works the bill out again, which raises
+ * the amount due; what was already paid stays paid. Discounts, comps and voids already on the bill are kept. Returns whether
+ * the bill changed. Does nothing to a bill that is not frozen (it is worked out again anyway), is paid or is void.
+ */
+export async function addLateOrdersToFrozenBillTx(
+  tx: Tx,
+  bill: typeof bills.$inferSelect,
+): Promise<boolean> {
+  if (!bill.frozenAt || bill.status === "paid" || bill.status === "void") return false;
+  if (!(await hasOrdersMissingFromBill(tx, bill))) return false;
+  const before = { totalPaise: bill.totalPaise, duePaise: bill.duePaise };
+  await recalculateBillTx(tx, bill.id, { force: true });
+  const [after] = await tx.select().from(bills).where(eq(bills.id, bill.id)).limit(1);
+  await audit(tx, {
+    organizationId: bill.organizationId,
+    branchId: bill.branchId,
+    actor: { type: "system" },
+    action: "bill.orders_added_after_payment",
+    entity: { type: "bill", id: bill.id },
+    before,
+    after: after ? { totalPaise: after.totalPaise, duePaise: after.duePaise } : undefined,
+  });
+  return true;
+}
+
 /**
  * Fetches or creates one live bill for an active table session (Tech_6.2.1, PRD_6.2).
  */
@@ -290,9 +369,11 @@ export async function ensureBillTx(tx: Tx, sessionId: string): Promise<string> {
 
   if (existingBill) {
     await assertBranchVisible(tx, existingBill.branchId);
-    // Recalculate bill if not frozen
+    // Recalculate bill if not frozen. A frozen bill only changes to take in an order that was left off it (issue #31).
     if (!existingBill.frozenAt) {
       await recalculateBillTx(tx, existingBill.id);
+    } else {
+      await addLateOrdersToFrozenBillTx(tx, existingBill);
     }
     return existingBill.id;
   }

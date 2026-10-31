@@ -21,6 +21,28 @@ function secret(): string {
   return value;
 }
 
+/** The outlet's address as one line for a receipt, or null when none was entered. */
+function outletAddress(
+  branch:
+    | {
+        addressLine1: string | null;
+        addressLine2: string | null;
+        city: string | null;
+        state: string | null;
+        postalCode: string | null;
+      }
+    | undefined,
+): string | null {
+  if (!branch) return null;
+  const cityLine = [branch.city, [branch.state, branch.postalCode].filter(Boolean).join(" ")]
+    .filter(Boolean)
+    .join(", ");
+  const parts = [branch.addressLine1, branch.addressLine2, cityLine]
+    .map((p) => p?.trim())
+    .filter((p): p is string => Boolean(p));
+  return parts.length > 0 ? parts.join(", ") : null;
+}
+
 export type ReceiptTokenPayload = {
   billId: string;
   branchId: string;
@@ -30,6 +52,8 @@ export type ReceiptTokenPayload = {
 
 export type ReceiptViewData = {
   restaurantName: string;
+  /** The registered business name, shown on a tax invoice. Null until the restaurant has entered it. */
+  legalName: string | null;
   branchName: string;
   branchAddress: string | null;
   gstin: string | null;
@@ -113,7 +137,12 @@ export async function getReceiptViewData(
     if (!bill) throw AppError.notFound("Receipt not found.");
 
     const [org] = await tx
-      .select({ name: organizations.name })
+      .select({
+        name: organizations.name,
+        legalName: organizations.legalName,
+        gstin: organizations.gstin,
+        gstRegistered: organizations.gstRegistered,
+      })
       .from(organizations)
       .where(eq(organizations.id, organizationId))
       .limit(1);
@@ -165,9 +194,12 @@ export async function getReceiptViewData(
 
     return {
       restaurantName: org?.name ?? "Restaurant",
+      // The registered name and GSTIN the owner entered in setup. Only a GST-registered restaurant shows a GSTIN. One GSTIN per
+      // restaurant for now; one per outlet or legal entity is still to be decided (#34).
+      legalName: org?.legalName?.trim() || null,
       branchName: branch?.name ?? "Main Outlet",
-      branchAddress: null,
-      gstin: null,
+      branchAddress: outletAddress(branch),
+      gstin: org?.gstRegistered === true ? (org.gstin?.trim() || null) : null,
       billNumber: bill.billNumber,
       invoiceNumber: bill.invoiceNumber,
       invoiceDate: bill.invoiceDate,

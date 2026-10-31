@@ -8,8 +8,13 @@ import { assertBranchVisible, currentBusinessDate } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
 import { orders, tableSessions } from "@/modules/orders/schema";
 import { nextInvoiceNumber } from "./invoice";
-import { bills, payments, type PaymentMethod } from "./schema";
-import { ensureBillTx } from "./service";
+import { billLines, bills, payments, type PaymentMethod } from "./schema";
+import {
+  addLateOrdersToFrozenBillTx,
+  ensureBillTx,
+  hasOrdersMissingFromBill,
+  recalculateBillTx,
+} from "./service";
 
 export type RecordPaymentInput = {
   method: PaymentMethod;
@@ -119,7 +124,7 @@ export async function recordPaymentTx(
   const actorId = actor.type === "staff" ? actor.userId : null;
   {
     // 1. Lock bill row
-    const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).for("update");
+    let [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).for("update");
 
     if (!bill) throw AppError.notFound("Bill not found.");
     await assertBranchVisible(tx, bill.branchId);
@@ -151,6 +156,26 @@ export async function recordPaymentTx(
         invoiceNumber: bill.invoiceNumber,
         sessionClosed: bill.status === "paid",
       };
+    }
+
+    // Hold the table's session until this payment ends. Taking an order for the table needs a shared lock on the same row (see
+    // insertOrder), so no order can slip in between the totals read below and the moment the table is closed (issue #32).
+    const [session] = await tx
+      .select()
+      .from(tableSessions)
+      .where(eq(tableSessions.id, bill.tableSessionId))
+      .for("update")
+      .limit(1);
+
+    // Work the bill out again now. The cashier pays what is owed at this moment, not what was on the screen when the bill was
+    // opened, so an order placed in between is on the bill rather than settled for free. A bill that already has a payment is
+    // frozen, so its lines stay as they are, except that an order left off it is added (issue #31).
+    if (bill.status !== "paid") {
+      await recalculateBillTx(tx, bill.id);
+      await addLateOrdersToFrozenBillTx(tx, bill);
+      const [fresh] = await tx.select().from(bills).where(eq(bills.id, bill.id)).limit(1);
+      if (!fresh) throw AppError.notFound("Bill not found.");
+      bill = fresh;
     }
 
     if (bill.status === "paid" || bill.duePaise === 0) {
@@ -225,6 +250,14 @@ export async function recordPaymentTx(
         );
       }
 
+      // Every order that should be charged is on the bill by now. If one is not, refuse to close the table rather than settle
+      // food that was never billed (issue #31). The locks above mean this cannot happen; the check is the safety net.
+      if (await hasOrdersMissingFromBill(tx, bill)) {
+        throw AppError.conflict(
+          "An order was added to this table while you were paying. Open the bill again to see the new total.",
+        );
+      }
+
       // Assign gapless invoice number if not already assigned
       if (!invoiceNumber) {
         const inv = await nextInvoiceNumber(tx, bill.branchId, bill.organizationId, now);
@@ -246,20 +279,30 @@ export async function recordPaymentTx(
 
       sessionClosed = true;
 
-      // Transition remaining active orders on this session to 'settled'
-      await tx
-        .update(orders)
-        .set({
-          status: "settled",
-          statusChangedAt: now,
-          updatedAt: now,
-        })
-        .where(
-          and(
-            eq(orders.tableSessionId, bill.tableSessionId),
-            inArray(orders.status, ["confirmed", "in_preparation", "ready", "served"]),
-          ),
-        );
+      // Settle the active orders that are on this bill, and only those.
+      const billed = await tx
+        .selectDistinct({ orderId: billLines.orderId })
+        .from(billLines)
+        .where(eq(billLines.billId, bill.id));
+      if (billed.length > 0) {
+        await tx
+          .update(orders)
+          .set({
+            status: "settled",
+            statusChangedAt: now,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(orders.tableSessionId, bill.tableSessionId),
+              inArray(
+                orders.id,
+                billed.map((b) => b.orderId),
+              ),
+              inArray(orders.status, ["confirmed", "in_preparation", "ready", "served"]),
+            ),
+          );
+      }
 
       await emitEvent(tx, {
         organizationId: bill.organizationId,
@@ -285,6 +328,21 @@ export async function recordPaymentTx(
           sessionId: bill.tableSessionId,
           reason: "paid",
         },
+      });
+    } else if (session?.status === "open") {
+      // Part of the bill is paid, so phones stop adding orders to this table until staff open it again (issue #32). Without
+      // this, a guest could order after the cashier started taking payment.
+      await tx
+        .update(tableSessions)
+        .set({ status: "bill_requested", updatedAt: now })
+        .where(eq(tableSessions.id, bill.tableSessionId));
+      await emitEvent(tx, {
+        organizationId: bill.organizationId,
+        branchId: bill.branchId,
+        type: "session.bill_requested",
+        aggregateType: "table_session",
+        aggregateId: bill.tableSessionId,
+        payload: { sessionId: bill.tableSessionId, tableId: session.tableId },
       });
     }
 
