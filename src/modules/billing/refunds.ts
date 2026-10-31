@@ -5,6 +5,7 @@ import { defineService } from "@/lib/http/pipeline";
 import { can, forTenant, type TenantContext } from "@/modules/access";
 import { assertBranchVisible, currentBusinessDate } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
+import { resolveOpenBusinessDate } from "./day-lock";
 import { getOnlinePaymentProvider } from "./online";
 import { bills, payments, refunds } from "./schema";
 
@@ -87,7 +88,14 @@ export const issueRefund = defineService(
       }
 
       const now = new Date();
-      const businessDate = input.businessDate ?? (await currentBusinessDate(tx, bill.branchId, now));
+      // A refund is counted on the day it is paid out, whatever day the payment was on, and a closed day takes none (issue #48).
+      const { businessDate } = await resolveOpenBusinessDate(
+        tx,
+        { type: "staff" },
+        bill.branchId,
+        input.businessDate ?? (await currentBusinessDate(tx, bill.branchId, now)),
+        "refund",
+      );
 
       const [refund] = await tx
         .insert(refunds)
@@ -101,6 +109,7 @@ export const issueRefund = defineService(
           notes: input.notes?.trim() || null,
           issuedById: ctx.userId ?? bill.organizationId,
           businessDate,
+          isTest: bill.isTest,
           createdAt: now,
           updatedAt: now,
         })

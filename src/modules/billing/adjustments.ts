@@ -90,6 +90,7 @@ export const applyDiscount = defineService(
         reason: input.reason.trim(),
         appliedById: ctx.userId ?? bill.organizationId,
         approvedById: approvedById,
+        isTest: bill.isTest,
         createdAt: now,
         updatedAt: now,
       });
@@ -169,6 +170,7 @@ export const compBillLine = defineService(
         amountPaise: line.grossPaise,
         reason: reason.trim(),
         appliedById: ctx.userId ?? bill.organizationId,
+        isTest: bill.isTest,
         createdAt: now,
         updatedAt: now,
       });
@@ -251,6 +253,7 @@ export const voidBillLine = defineService(
         amountPaise: line.grossPaise,
         reason: reason.trim(),
         appliedById: ctx.userId ?? bill.organizationId,
+        isTest: bill.isTest,
         createdAt: now,
         updatedAt: now,
       });
