@@ -505,6 +505,34 @@ export function serviceInvoiceMessage(input: {
   });
 }
 
+/* ---------- Billing ---------- */
+
+/** A guest paid online but the payment could not be recorded on the bill, so the money must be given back (issue #54). */
+export function onlineRefundNeededMessage(input: {
+  to: string;
+  restaurant: string;
+  outlet: string;
+  amountPaise: number;
+  reason: string;
+  unsubscribeUrl: string;
+  dedupeKey?: string;
+}): Promise<EmailMessage> {
+  return compose({
+    tag: "online-refund-needed",
+    to: input.to,
+    subject: `${input.restaurant}: an online payment of ${formatInr(input.amountPaise)} needs a refund`,
+    preview: "A guest paid online, but the payment could not be recorded.",
+    title: "An online payment needs a refund",
+    paragraphs: [
+      `A guest paid ${formatInr(input.amountPaise)} online at ${input.outlet}, but the payment could not be recorded on the bill. The money was taken, so it has to be refunded at the payment gateway.`,
+      input.reason,
+    ],
+    button: { label: "Open billing", url: `${appUrl()}/app/billing` },
+    unsubscribeUrl: input.unsubscribeUrl,
+    dedupeKey: input.dedupeKey,
+  });
+}
+
 /* ---------- Back office (Phase 9) ---------- */
 
 export function lowStockMessage(input: {

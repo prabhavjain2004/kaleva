@@ -1,5 +1,5 @@
 {
-  "id": "74ce9997-e094-41ec-acf0-6b36385d837d",
+  "id": "0ff5a805-15f7-4911-9420-8e684c63a1b5",
   "prevId": "930d0d59-9b73-4349-a197-5509801784b4",
   "version": "7",
   "dialect": "postgresql",
@@ -2583,7 +2583,7 @@
       "checkConstraints": {
         "online_attempts_status_chk": {
           "name": "online_attempts_status_chk",
-          "value": "\"online_payment_attempts\".\"status\" in ('created', 'paid', 'failed', 'expired')"
+          "value": "\"online_payment_attempts\".\"status\" in ('created', 'paid', 'failed', 'expired', 'refund_needed')"
         },
         "online_attempts_amount_chk": {
           "name": "online_attempts_amount_chk",
@@ -2667,7 +2667,7 @@
           "name": "recorded_by_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "business_date": {
           "name": "business_date",
@@ -4309,7 +4309,7 @@
         },
         "loyalty_ledgers_reason_chk": {
           "name": "loyalty_ledgers_reason_chk",
-          "value": "\"loyalty_ledgers\".\"reason\" in ('order_earned', 'reward_redeemed', 'manual_adjustment', 'bonus', 'refund_reversed')"
+          "value": "\"loyalty_ledgers\".\"reason\" in ('order_earned', 'reward_redeemed', 'manual_adjustment', 'bonus')"
         }
       },
       "isRLSEnabled": false

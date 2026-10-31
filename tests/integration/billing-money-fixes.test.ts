@@ -10,6 +10,7 @@ import {
 import {
   confirmOrder,
   getTableBoard,
+  manualCloseTableSession,
   participantTokenFor,
   placeOrder,
   unlockTableOrdering,
@@ -19,15 +20,19 @@ import { saveTaxMode } from "@/modules/outlets";
 import { createTable, getTableQr } from "@/modules/tables";
 import { addTaxRate, saveServiceCharge, saveTaxDetails } from "@/modules/taxes";
 import {
+  bills,
+  getBill,
+  getBillBySession,
   getOrCreateBillForSession,
   getReceiptViewData,
+  previewSessionBill,
   recordPayment,
   taxDisplayLines,
 } from "@/modules/billing";
 import { eq } from "drizzle-orm";
 import { branches } from "@/modules/tenancy/schema";
 import { withScope } from "@/lib/db/scope";
-import { orders } from "@/modules/orders/schema";
+import { orders, tableSessions } from "@/modules/orders/schema";
 import { makeTenant, type Tenant } from "../support/fixtures";
 import { withTestDatabase } from "../support/harness";
 
@@ -310,5 +315,132 @@ describe("#34 a receipt carries the restaurant's registration details and the ta
       { label: "SGST 2.5%", taxPaise: 500 },
     ]);
     expect(tax.reduce((sum, t) => sum + t.taxPaise, 0)).toBe(receipt.taxTotalPaise);
+  });
+});
+
+describe("#12 looking at a table writes nothing", () => {
+  const billsOf = (R: Restaurant, sessionId: string) =>
+    withScope({ orgId: R.T.orgId, branchIds: "*" }, (tx) =>
+      tx.select().from(bills).where(eq(bills.tableSessionId, sessionId)),
+    );
+
+  it("previews the bill from the open orders without creating one, and opens it only on request", async () => {
+    const R = await restaurant("preview");
+    const table = await R.table("T-01");
+    await order(R, table);
+    const sessionId = await sessionOf(R, table);
+
+    // 200 + 5% service + 5% tax on the dish = 220 rupees.
+    const screen = await previewSessionBill(R.T.ownerCtx, sessionId);
+    expect(screen.bill).toBeNull();
+    expect(screen.preview).toMatchObject({ totalPaise: 22000, itemCount: 1, canOpen: true });
+    expect(await getBillBySession(R.T.ownerCtx, sessionId)).toBeNull();
+    expect(await billsOf(R, sessionId)).toHaveLength(0);
+
+    const opened = await getOrCreateBillForSession(R.T.ownerCtx, sessionId);
+    expect(opened.totalPaise).toBe(22000);
+    expect(await billsOf(R, sessionId)).toHaveLength(1);
+
+    const again = await previewSessionBill(R.T.ownerCtx, sessionId);
+    expect(again.preview).toBeNull();
+    expect(again.bill?.id).toBe(opened.id);
+    expect(again.stale).toBe(false);
+    // Opening twice still gives one bill.
+    await getOrCreateBillForSession(R.T.ownerCtx, sessionId);
+    expect(await billsOf(R, sessionId)).toHaveLength(1);
+  });
+
+  it("flags a bill that has fallen behind its orders, without changing it", async () => {
+    const R = await restaurant("stale");
+    const table = await R.table("T-01");
+    const first = await order(R, table);
+    const sessionId = await sessionOf(R, table);
+    const opened = await getOrCreateBillForSession(R.T.ownerCtx, sessionId);
+
+    await order(R, table, { sameGuestAs: first.key });
+    const behind = await previewSessionBill(R.T.ownerCtx, sessionId);
+    expect(behind.stale).toBe(true);
+    expect(behind.bill?.totalPaise).toBe(opened.totalPaise); // viewing did not recalculate it
+    expect((await getBill(R.T.ownerCtx, opened.id)).totalPaise).toBe(22000);
+
+    const updated = await getOrCreateBillForSession(R.T.ownerCtx, sessionId);
+    expect(updated.totalPaise).toBe(44000);
+    expect((await previewSessionBill(R.T.ownerCtx, sessionId)).stale).toBe(false);
+  });
+});
+
+describe("#60 a closed table cannot be billed, and a payment key belongs to one bill", () => {
+  const sessionRow = (R: Restaurant, sessionId: string) =>
+    withScope({ orgId: R.T.orgId, branchIds: "*" }, async (tx) => {
+      const [row] = await tx.select().from(tableSessions).where(eq(tableSessions.id, sessionId));
+      return row!;
+    });
+
+  it("refuses to open a bill for a table staff already closed", async () => {
+    const R = await restaurant("closed-open");
+    const table = await R.table("T-01");
+    await order(R, table);
+    const sessionId = await sessionOf(R, table);
+    await manualCloseTableSession(R.T.ownerCtx, sessionId, "Guest walked out");
+
+    await expect(getOrCreateBillForSession(R.T.ownerCtx, sessionId)).rejects.toMatchObject({
+      code: "rule_violation",
+    });
+    expect((await previewSessionBill(R.T.ownerCtx, sessionId)).preview?.canOpen).toBe(false);
+    expect(await getBillBySession(R.T.ownerCtx, sessionId)).toBeNull();
+  });
+
+  it("refuses a payment once the table is closed, and keeps the real close reason", async () => {
+    const R = await restaurant("closed-pay");
+    const table = await R.table("T-01");
+    await order(R, table);
+    const sessionId = await sessionOf(R, table);
+    const bill = await getOrCreateBillForSession(R.T.ownerCtx, sessionId);
+    await manualCloseTableSession(R.T.ownerCtx, sessionId, "Guest walked out");
+
+    await expect(
+      recordPayment(R.T.ownerCtx, bill.id, {
+        method: "cash",
+        amountPaise: bill.duePaise,
+        idempotencyKey: `pay-${randomUUID()}`,
+      }),
+    ).rejects.toMatchObject({ code: "rule_violation" });
+    const session = await sessionRow(R, sessionId);
+    expect(session.closeReason).toBe("staff_closed");
+    expect((await getBill(R.T.ownerCtx, bill.id)).payments).toHaveLength(0);
+  });
+
+  it("will not take the same payment key on a second bill, and still repeats the first bill's payment", async () => {
+    const R = await restaurant("key-reuse");
+    const tableA = await R.table("T-01");
+    const tableB = await R.table("T-02");
+    await order(R, tableA);
+    await order(R, tableB);
+    const billA = await getOrCreateBillForSession(R.T.ownerCtx, await sessionOf(R, tableA));
+    const billB = await getOrCreateBillForSession(R.T.ownerCtx, await sessionOf(R, tableB));
+
+    const key = `pay-${randomUUID()}`;
+    const first = await recordPayment(R.T.ownerCtx, billA.id, {
+      method: "cash",
+      amountPaise: 5000,
+      idempotencyKey: key,
+    });
+    const repeat = await recordPayment(R.T.ownerCtx, billA.id, {
+      method: "cash",
+      amountPaise: 5000,
+      idempotencyKey: key,
+    });
+    expect(repeat.paymentId).toBe(first.paymentId);
+
+    await expect(
+      recordPayment(R.T.ownerCtx, billB.id, {
+        method: "cash",
+        amountPaise: 5000,
+        idempotencyKey: key,
+      }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const after = await getBill(R.T.ownerCtx, billB.id);
+    expect(after.payments).toHaveLength(0);
+    expect(after.paidPaise).toBe(0);
   });
 });
