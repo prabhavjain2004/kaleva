@@ -58,7 +58,8 @@ export function PermissionMatrix({
     const inputId = `perm-${id.replace(/\./g, "-")}`;
     const dependent = (d.requires?.length ?? 0) > 0;
     return (
-      <li key={id} className={dependent ? "pl-6" : undefined}>
+      // An option that needs another sits under it with a guide line, so it reads as part of it.
+      <li key={id} className={dependent ? "ml-5 border-l border-border pl-3" : undefined}>
         <div className="flex items-start gap-1">
           <Checkbox
             id={inputId}
@@ -108,24 +109,34 @@ export function PermissionMatrix({
     <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
       <div className="flex flex-col gap-6">
         {normal.map((g) => (
-          <fieldset
+          // A heading inside the card, not a fieldset legend: a legend sits on the border line, breaks it and pushes the card down.
+          <section
             key={g.area}
+            aria-labelledby={`perm-group-${g.area}`}
             className="rounded-(--card-radius) border border-border bg-surface p-4"
           >
-            <legend className="px-1 text-lg font-semibold">{g.label}</legend>
-            <ul className="flex flex-col">{g.permissions.map(row)}</ul>
-          </fieldset>
+            <h2
+              id={`perm-group-${g.area}`}
+              className="border-b border-border pb-3 text-lg font-semibold"
+            >
+              {g.label}
+            </h2>
+            <ul className="flex flex-col pt-2">{g.permissions.map(row)}</ul>
+          </section>
         ))}
         {sensitive.length > 0 ? (
-          <fieldset className="rounded-(--card-radius) border border-warning bg-surface p-4">
-            <legend className="flex items-center gap-2 px-1 text-lg font-semibold">
+          <section
+            aria-labelledby="perm-group-sensitive"
+            className="rounded-(--card-radius) border border-warning bg-surface p-4"
+          >
+            <h2 id="perm-group-sensitive" className="flex items-center gap-2 text-lg font-semibold">
               <ShieldAlert className="size-5 text-warning" aria-hidden="true" /> Sensitive actions
-            </legend>
-            <p className="pb-2 text-sm text-text-muted">
+            </h2>
+            <p className="border-b border-border pt-1 pb-3 text-sm text-text-muted">
               These can move money, close tables or show private details. Grant them carefully.
             </p>
-            <ul className="flex flex-col">{sensitive.map(row)}</ul>
-          </fieldset>
+            <ul className="flex flex-col pt-2">{sensitive.map(row)}</ul>
+          </section>
         ) : null}
       </div>
 
