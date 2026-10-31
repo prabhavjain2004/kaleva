@@ -414,6 +414,7 @@ export const ADMIN_ONLY_ACTIONS = [
   "audit.view",
   "ownership.transfer",
   "integrations.manage",
+  "dashboards.manage",
 ] as const;
 export type AdminOnlyAction = (typeof ADMIN_ONLY_ACTIONS)[number];
 

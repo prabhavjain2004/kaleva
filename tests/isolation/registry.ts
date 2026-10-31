@@ -1,4 +1,5 @@
 import { expect } from "vitest";
+import { createDashboard, deleteDashboard, getDashboard, listDashboards, updateDashboard } from "@/modules/dashboards";
 import {
   adjustStock,
   createIngredient,
@@ -746,6 +747,8 @@ export const REGISTRY: Record<string, Entry> = {
     exempt:
       "Stores a convenience cookie only. The outlet is checked against the person's reachable outlets on every use.",
   },
+  "dashboards.saveDashboardAction": { coveredBy: "dashboards.createDashboard" },
+  "dashboards.deleteDashboardAction": { coveredBy: "dashboards.deleteDashboard" },
   "staff.setView": {
     exempt:
       "Stores a convenience cookie only. The mode is checked against the permissions the person holds on every use.",
@@ -1449,6 +1452,39 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "reports.getOverviewReport": {
     negative: async (f) => {
       await refused(getOverviewReport(f.bCtx, { branchId: f.A.branchId }));
+    },
+  },
+  "dashboards.listDashboards": {
+    negative: async (f) => {
+      const made = await createDashboard(f.A.ownerCtx, { name: "Iso list", visibility: "shared", widgets: [] });
+      expect((await listDashboards(f.bCtx)).some((d) => d.id === made.id)).toBe(false);
+    },
+  },
+  "dashboards.getDashboard": {
+    negative: async (f) => {
+      const made = await createDashboard(f.A.ownerCtx, { name: "Iso get", visibility: "shared", widgets: [] });
+      await refused(getDashboard(f.bCtx, made.id));
+    },
+  },
+  "dashboards.createDashboard": {
+    negative: async (f) => {
+      const before = (await listDashboards(f.A.ownerCtx)).length;
+      await createDashboard(f.bCtx, { name: "Iso create", visibility: "shared", widgets: [] });
+      expect((await listDashboards(f.A.ownerCtx)).length).toBe(before);
+    },
+  },
+  "dashboards.updateDashboard": {
+    negative: async (f) => {
+      const made = await createDashboard(f.A.ownerCtx, { name: "Iso update", visibility: "shared", widgets: [] });
+      await refused(updateDashboard(f.bCtx, made.id, { name: "Hijacked", visibility: "shared", widgets: [] }));
+      expect((await getDashboard(f.A.ownerCtx, made.id)).name).toBe("Iso update");
+    },
+  },
+  "dashboards.deleteDashboard": {
+    negative: async (f) => {
+      const made = await createDashboard(f.A.ownerCtx, { name: "Iso delete", visibility: "shared", widgets: [] });
+      await refused(deleteDashboard(f.bCtx, made.id));
+      expect((await getDashboard(f.A.ownerCtx, made.id)).id).toBe(made.id);
     },
   },
   "reports.getBusinessInsights": {

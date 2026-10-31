@@ -2054,6 +2054,21 @@ A system-wide choice a Super Admin makes on the platform console, such as which 
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
+### dashboards
+
+A custom dashboard on the stakeholder overview: a name and an ordered list of widget choices. It stores choices only, never a query. A `shared` dashboard is read by everyone who holds the stakeholder overview and changed by Admins; a `private` one is read and changed by the person who made it, and the database policy repeats that rule.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
+| `name` | text | Yes |  | What the person called it, 1 to 60 characters. |
+| `visibility` | text | Yes |  | `shared` (everyone with the overview can open it) or `private` (only its owner). |
+| `owner_user_id` | uuid | Yes |  | The person who made it. |
+| `widgets` | jsonb | Yes |  | The widgets in order, up to 24. Each is a type from the fixed catalogue with its size and options. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
 ### usage_records
 
 Monthly usage counts per restaurant, used to check plan limits.

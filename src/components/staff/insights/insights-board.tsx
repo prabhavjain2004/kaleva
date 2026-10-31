@@ -1,6 +1,13 @@
 "use client";
 
-import { useActionState, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useActionState,
+  useId,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import {
   Area,
   AreaChart,
@@ -62,7 +69,7 @@ function subscribeMotion(onChange: () => void) {
   query.addEventListener("change", onChange);
   return () => query.removeEventListener("change", onChange);
 }
-function useReducedMotion(): boolean {
+export function useReducedMotion(): boolean {
   return useSyncExternalStore(
     subscribeMotion,
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -97,7 +104,9 @@ function Segmented<T extends string>({
           onClick={() => onChange(o.value)}
           className={cn(
             "min-h-9 rounded-(--radius-control) px-3 text-sm font-medium transition-colors duration-(--duration-fast)",
-            value === o.value ? "bg-surface text-primary shadow-float" : "text-text-muted hover:text-text",
+            value === o.value
+              ? "bg-surface text-primary shadow-float"
+              : "text-text-muted hover:text-text",
           )}
         >
           {o.label}
@@ -109,7 +118,8 @@ function Segmented<T extends string>({
 
 /** Change against the window before. Direction is said in words and an arrow, never by colour alone. */
 function Delta({ change, goodWhenUp = true }: { change: number | null; goodWhenUp?: boolean }) {
-  if (change === null) return <span className="text-sm text-text-muted">No earlier data to compare</span>;
+  if (change === null)
+    return <span className="text-sm text-text-muted">No earlier data to compare</span>;
   const Icon = change > 0 ? ArrowUpRight : change < 0 ? ArrowDownRight : Minus;
   const good = change === 0 ? null : change > 0 === goodWhenUp;
   return (
@@ -143,7 +153,11 @@ function ChartTooltip({
         {rows.map((r) => (
           <li key={r.name} className="flex items-center justify-between gap-4">
             <span className="inline-flex items-center gap-2 text-text-muted">
-              <span className="size-2.5 shrink-0 rounded-sm" style={{ background: r.color }} aria-hidden="true" />
+              <span
+                className="size-2.5 shrink-0 rounded-sm"
+                style={{ background: r.color }}
+                aria-hidden="true"
+              />
               {r.name}
             </span>
             <span className="money font-mono font-medium">{r.value}</span>
@@ -184,7 +198,11 @@ function ChartCard({
             onClick={() => setAsTable((v) => !v)}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-(--button-radius) border border-border px-3 text-sm font-medium text-text-muted hover:bg-surface-sunken hover:text-text"
           >
-            {asTable ? <BarChart3 className="size-4" aria-hidden="true" /> : <Table2 className="size-4" aria-hidden="true" />}
+            {asTable ? (
+              <BarChart3 className="size-4" aria-hidden="true" />
+            ) : (
+              <Table2 className="size-4" aria-hidden="true" />
+            )}
             {asTable ? "Show chart" : "Show table"}
           </button>
         </div>
@@ -196,7 +214,11 @@ function ChartCard({
               <thead className="sticky top-0 bg-surface-sunken text-left">
                 <tr>
                   {table.columns.map((c, i) => (
-                    <th key={c} scope="col" className={cn("px-3 py-2 font-medium", i > 0 && "text-right")}>
+                    <th
+                      key={c}
+                      scope="col"
+                      className={cn("px-3 py-2 font-medium", i > 0 && "text-right")}
+                    >
                       {c}
                     </th>
                   ))}
@@ -206,7 +228,10 @@ function ChartCard({
                 {table.rows.map((row, r) => (
                   <tr key={r}>
                     {row.map((cell, i) => (
-                      <td key={i} className={cn("px-3 py-2", i > 0 && "money text-right font-mono")}>
+                      <td
+                        key={i}
+                        className={cn("px-3 py-2", i > 0 && "money text-right font-mono")}
+                      >
                         {cell}
                       </td>
                     ))}
@@ -258,11 +283,33 @@ function Sparkline({ values, animate }: { values: number[]; animate: boolean }) 
 function Kpis({ data, animate }: { data: BusinessInsights; animate: boolean }) {
   const t = data.totals;
   const c = data.changes;
-  const tiles: { key: keyof InsightsTotals; label: string; value: ReactNode; goodWhenUp?: boolean; hint?: string }[] = [
+  const tiles: {
+    key: keyof InsightsTotals;
+    label: string;
+    value: ReactNode;
+    goodWhenUp?: boolean;
+    hint?: string;
+  }[] = [
     { key: "ordersPlaced", label: "Orders placed", value: t.ordersPlaced },
-    { key: "ordersServed", label: "Orders served", value: t.ordersServed, hint: t.ordersPlaced ? `${Math.round((t.ordersServed * 100) / t.ordersPlaced)}% of placed` : undefined },
-    { key: "aovPaise", label: "Average bill", value: <MoneyText paise={t.aovPaise} trimZeroDecimals /> },
-    { key: "ordersCancelled", label: "Cancelled or declined", value: t.ordersCancelled, goodWhenUp: false },
+    {
+      key: "ordersServed",
+      label: "Orders served",
+      value: t.ordersServed,
+      hint: t.ordersPlaced
+        ? `${Math.round((t.ordersServed * 100) / t.ordersPlaced)}% of placed`
+        : undefined,
+    },
+    {
+      key: "aovPaise",
+      label: "Average bill",
+      value: <MoneyText paise={t.aovPaise} trimZeroDecimals />,
+    },
+    {
+      key: "ordersCancelled",
+      label: "Cancelled or declined",
+      value: t.ordersCancelled,
+      goodWhenUp: false,
+    },
   ];
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -279,7 +326,8 @@ function Kpis({ data, animate }: { data: BusinessInsights; animate: boolean }) {
         <CardContent className="flex flex-1 flex-col justify-end gap-1 pt-1">
           <Delta change={c.netSalesPaise} />
           <p className="text-sm text-text-muted">
-            {t.billsCount} {t.billsCount === 1 ? "bill" : "bills"} over {data.period.days} {data.period.days === 1 ? "day" : "days"}
+            {t.billsCount} {t.billsCount === 1 ? "bill" : "bills"} over {data.period.days}{" "}
+            {data.period.days === 1 ? "day" : "days"}
           </p>
           <Sparkline values={data.daily.map((d) => d.salesPaise)} animate={animate} />
         </CardContent>
@@ -316,7 +364,7 @@ function OpenOutlet({ branchId }: { branchId: string }) {
   );
 }
 
-function LiveStrip({ data, openable }: { data: BusinessInsights; openable: string[] }) {
+export function LiveStrip({ data, openable }: { data: BusinessInsights; openable: string[] }) {
   const slot = new Map(data.available.map((o, i) => [o.branchId, i]));
   return (
     <section aria-labelledby="live-heading" className="flex flex-col gap-3">
@@ -330,7 +378,11 @@ function LiveStrip({ data, openable }: { data: BusinessInsights; openable: strin
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {data.live.map((o) => (
           <Card key={o.branchId} className="overflow-hidden">
-            <div className="h-1" style={{ background: slotColor(slot.get(o.branchId) ?? 0) }} aria-hidden="true" />
+            <div
+              className="h-1"
+              style={{ background: slotColor(slot.get(o.branchId) ?? 0) }}
+              aria-hidden="true"
+            />
             <CardContent className="flex flex-col gap-3">
               <div className="flex items-start justify-between gap-2">
                 <p className="min-w-0 truncate text-base font-semibold">{o.name}</p>
@@ -343,7 +395,10 @@ function LiveStrip({ data, openable }: { data: BusinessInsights; openable: strin
                   { label: "Ready", value: o.ready, icon: Utensils },
                   { label: "Tables", value: o.tablesInUse, icon: Table2 },
                 ].map(({ label, value, icon: Icon }) => (
-                  <div key={label} className="flex flex-col items-center gap-0.5 rounded-(--radius-control) bg-surface-sunken px-1 py-2">
+                  <div
+                    key={label}
+                    className="flex flex-col items-center gap-0.5 rounded-(--radius-control) bg-surface-sunken px-1 py-2"
+                  >
                     <Icon className="size-4 text-text-muted" aria-hidden="true" />
                     <dd className="text-xl font-semibold tabular-nums">{value}</dd>
                     <dt className="text-xs text-text-muted">{label}</dt>
@@ -361,17 +416,30 @@ function LiveStrip({ data, openable }: { data: BusinessInsights; openable: strin
 
 /* ---------- Highlights ---------- */
 
-function Highlights({ data }: { data: BusinessInsights }) {
+export function Highlights({ data }: { data: BusinessInsights }) {
   const items: { label: string; value: string; note?: string }[] = [];
   const bestDay = [...data.daily].sort((a, b) => b.salesPaise - a.salesPaise)[0];
   if (bestDay && bestDay.salesPaise > 0 && data.daily.length > 1) {
-    items.push({ label: "Best day", value: longDate(bestDay.date), note: formatInr(bestDay.salesPaise, { trimZeroDecimals: true }) });
+    items.push({
+      label: "Best day",
+      value: longDate(bestDay.date),
+      note: formatInr(bestDay.salesPaise, { trimZeroDecimals: true }),
+    });
   }
   const peak = [...data.hourly].sort((a, b) => b.orders - a.orders)[0];
-  if (peak && peak.orders > 0) items.push({ label: "Busiest hour", value: hourLabel(peak.hour), note: `${peak.orders} orders placed` });
+  if (peak && peak.orders > 0)
+    items.push({
+      label: "Busiest hour",
+      value: hourLabel(peak.hour),
+      note: `${peak.orders} orders placed`,
+    });
   const lead = [...data.outlets].sort((a, b) => b.netSalesPaise - a.netSalesPaise)[0];
   if (lead && lead.netSalesPaise > 0 && data.outlets.length > 1 && data.totals.netSalesPaise > 0) {
-    items.push({ label: "Leading outlet", value: lead.name, note: `${Math.round((lead.netSalesPaise * 100) / data.totals.netSalesPaise)}% of sales` });
+    items.push({
+      label: "Leading outlet",
+      value: lead.name,
+      note: `${Math.round((lead.netSalesPaise * 100) / data.totals.netSalesPaise)}% of sales`,
+    });
   }
   const top = data.topItems[0];
   if (top) items.push({ label: "Best seller", value: top.name, note: `${top.quantity} sold` });
@@ -379,7 +447,10 @@ function Highlights({ data }: { data: BusinessInsights }) {
   return (
     <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Highlights">
       {items.map((i) => (
-        <li key={i.label} className="flex items-start gap-3 rounded-(--card-radius) border border-border bg-surface p-3">
+        <li
+          key={i.label}
+          className="flex items-start gap-3 rounded-(--card-radius) border border-border bg-surface p-3"
+        >
           <Trophy className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
           <div className="min-w-0">
             <p className="text-sm text-text-muted">{i.label}</p>
@@ -398,17 +469,39 @@ type Metric = "sales" | "orders";
 type Shape = "area" | "bars" | "line";
 type Split = "all" | "outlet";
 
-function TrendChart({ data, animate }: { data: BusinessInsights; animate: boolean }) {
-  const [metric, setMetric] = useState<Metric>("sales");
-  const [shape, setShape] = useState<Shape>("area");
-  const [split, setSplit] = useState<Split>("all");
+export function TrendChart({
+  data,
+  animate,
+  fixed,
+}: {
+  data: BusinessInsights;
+  animate: boolean;
+  /** A dashboard widget fixes its own metric, style and grouping, so the controls are left out. */
+  fixed?: { metric: Metric; shape: Shape; split: Split };
+}) {
+  const [metric, setMetric] = useState<Metric>(fixed?.metric ?? "sales");
+  const [shape, setShape] = useState<Shape>(fixed?.shape ?? "area");
+  const [split, setSplit] = useState<Split>(fixed?.split ?? "all");
   const gradient = useId();
-  const slot = useMemo(() => new Map(data.available.map((o, i) => [o.branchId, i])), [data.available]);
+  const slot = useMemo(
+    () => new Map(data.available.map((o, i) => [o.branchId, i])),
+    [data.available],
+  );
   const outletsSplit = split === "outlet" && data.outlets.length > 1;
 
   const series = outletsSplit
-    ? data.outlets.map((o) => ({ key: o.branchId, name: o.name, color: slotColor(slot.get(o.branchId) ?? 0) }))
-    : [{ key: "total", name: metric === "sales" ? "Sales" : "Orders", color: "var(--color-chart-1)" }];
+    ? data.outlets.map((o) => ({
+        key: o.branchId,
+        name: o.name,
+        color: slotColor(slot.get(o.branchId) ?? 0),
+      }))
+    : [
+        {
+          key: "total",
+          name: metric === "sales" ? "Sales" : "Orders",
+          color: "var(--color-chart-1)",
+        },
+      ];
   const value = (d: BusinessInsights["daily"][number], key: string) => {
     if (key === "total") return metric === "sales" ? d.salesPaise : d.orders;
     const o = d.byOutlet[key];
@@ -419,25 +512,56 @@ function TrendChart({ data, animate }: { data: BusinessInsights; animate: boolea
     label: shortDate(d.date),
     ...Object.fromEntries(series.map((s) => [s.key, value(d, s.key)])),
   }));
-  const fmt = (n: number) => (metric === "sales" ? formatInr(n, { trimZeroDecimals: true }) : String(n));
+  const fmt = (n: number) =>
+    metric === "sales" ? formatInr(n, { trimZeroDecimals: true }) : String(n);
   const axisFmt = (n: number) => (metric === "sales" ? compactInr(n) : String(n));
-  const empty = rows.every((r) => series.every((s) => (r as Record<string, number | string>)[s.key] === 0));
+  const empty = rows.every((r) =>
+    series.every((s) => (r as Record<string, number | string>)[s.key] === 0),
+  );
 
-  const tooltip = (props: { active?: boolean; label?: string | number; payload?: ReadonlyArray<{ dataKey?: unknown; payload?: { date?: string } }> }) => {
+  const tooltip = (props: {
+    active?: boolean;
+    label?: string | number;
+    payload?: ReadonlyArray<{ dataKey?: unknown; payload?: { date?: string } }>;
+  }) => {
     const date = props.payload?.[0]?.payload?.date;
     if (!props.active || !date) return null;
     const day = data.daily.find((d) => d.date === date);
     if (!day) return null;
-    const list = series.map((s) => ({ name: s.name, value: fmt(value(day, s.key)), color: s.color }));
-    if (outletsSplit) list.push({ name: "Together", value: fmt(metric === "sales" ? day.salesPaise : day.orders), color: "var(--color-border-strong)" });
+    const list = series.map((s) => ({
+      name: s.name,
+      value: fmt(value(day, s.key)),
+      color: s.color,
+    }));
+    if (outletsSplit)
+      list.push({
+        name: "Together",
+        value: fmt(metric === "sales" ? day.salesPaise : day.orders),
+        color: "var(--color-border-strong)",
+      });
     return <ChartTooltip active title={longDate(date)} rows={list} />;
   };
 
   const common = { data: rows, margin: { top: 8, right: 8, bottom: 0, left: 0 } };
   const axes = [
     <CartesianGrid key="g" vertical={false} stroke={GRID} />,
-    <XAxis key="x" dataKey="label" tickLine={false} axisLine={false} tick={AXIS_TICK} minTickGap={24} />,
-    <YAxis key="y" tickLine={false} axisLine={false} tick={AXIS_TICK} width={52} tickFormatter={axisFmt} allowDecimals={false} />,
+    <XAxis
+      key="x"
+      dataKey="label"
+      tickLine={false}
+      axisLine={false}
+      tick={AXIS_TICK}
+      minTickGap={24}
+    />,
+    <YAxis
+      key="y"
+      tickLine={false}
+      axisLine={false}
+      tick={AXIS_TICK}
+      width={52}
+      tickFormatter={axisFmt}
+      allowDecimals={false}
+    />,
   ];
 
   let chart: ReactNode;
@@ -475,7 +599,11 @@ function TrendChart({ data, animate }: { data: BusinessInsights; animate: boolea
             name={s.name}
             stroke={s.color}
             strokeWidth={2}
-            dot={rows.length <= 14 ? { r: 3, fill: s.color, stroke: "var(--color-surface)", strokeWidth: 2 } : false}
+            dot={
+              rows.length <= 14
+                ? { r: 3, fill: s.color, stroke: "var(--color-surface)", strokeWidth: 2 }
+                : false
+            }
             activeDot={{ r: 5, fill: s.color, stroke: "var(--color-surface)", strokeWidth: 2 }}
             isAnimationActive={animate}
           />
@@ -517,42 +645,49 @@ function TrendChart({ data, animate }: { data: BusinessInsights; animate: boolea
       title={metric === "sales" ? "Sales over time" : "Orders over time"}
       description={`${shortDate(data.period.from)} to ${shortDate(data.period.to)}, by business day.`}
       controls={
-        <>
-          <Segmented<Metric>
-            label="What to show"
-            value={metric}
-            onChange={setMetric}
-            options={[
-              { value: "sales", label: "Sales" },
-              { value: "orders", label: "Orders" },
-            ]}
-          />
-          <Segmented<Shape>
-            label="Chart style"
-            value={shape}
-            onChange={setShape}
-            options={[
-              { value: "area", label: "Area" },
-              { value: "bars", label: "Bars" },
-              { value: "line", label: "Line" },
-            ]}
-          />
-          {data.outlets.length > 1 ? (
-            <Segmented<Split>
-              label="Grouping"
-              value={split}
-              onChange={setSplit}
+        fixed ? undefined : (
+          <>
+            <Segmented<Metric>
+              label="What to show"
+              value={metric}
+              onChange={setMetric}
               options={[
-                { value: "all", label: "Together" },
-                { value: "outlet", label: "By outlet" },
+                { value: "sales", label: "Sales" },
+                { value: "orders", label: "Orders" },
               ]}
             />
-          ) : null}
-        </>
+            <Segmented<Shape>
+              label="Chart style"
+              value={shape}
+              onChange={setShape}
+              options={[
+                { value: "area", label: "Area" },
+                { value: "bars", label: "Bars" },
+                { value: "line", label: "Line" },
+              ]}
+            />
+            {data.outlets.length > 1 ? (
+              <Segmented<Split>
+                label="Grouping"
+                value={split}
+                onChange={setSplit}
+                options={[
+                  { value: "all", label: "Together" },
+                  { value: "outlet", label: "By outlet" },
+                ]}
+              />
+            ) : null}
+          </>
+        )
       }
       chart={
         empty ? (
-          <EmptyState title="Nothing in this period yet" body="Sales and orders appear here as soon as the first bill is paid." icon={BarChart3} className="py-16" />
+          <EmptyState
+            title="Nothing in this period yet"
+            body="Sales and orders appear here as soon as the first bill is paid."
+            icon={BarChart3}
+            className="py-16"
+          />
         ) : (
           <div>
             <div className="h-72 w-full">
@@ -564,7 +699,11 @@ function TrendChart({ data, animate }: { data: BusinessInsights; animate: boolea
               <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label="Outlets">
                 {series.map((s) => (
                   <li key={s.key} className="inline-flex items-center gap-2 text-text-muted">
-                    <span className="size-2.5 rounded-sm" style={{ background: s.color }} aria-hidden="true" />
+                    <span
+                      className="size-2.5 rounded-sm"
+                      style={{ background: s.color }}
+                      aria-hidden="true"
+                    />
                     {s.name}
                   </li>
                 ))}
@@ -587,11 +726,22 @@ function TrendChart({ data, animate }: { data: BusinessInsights; animate: boolea
 
 /* ---------- Outlets tab ---------- */
 
-function OutletsTab({ data, animate }: { data: BusinessInsights; animate: boolean }) {
+export function OutletsTab({
+  data,
+  animate,
+  parts,
+}: {
+  data: BusinessInsights;
+  animate: boolean;
+  /** A dashboard widget shows one part; the overview shows all three. */
+  parts?: ("ranking" | "orders" | "table")[];
+}) {
+  const show = (p: "ranking" | "orders" | "table") => !parts || parts.includes(p);
   const slot = new Map(data.available.map((o, i) => [o.branchId, i]));
   const ranked = [...data.outlets].sort((a, b) => b.netSalesPaise - a.netSalesPaise);
   const top = ranked[0]?.netSalesPaise ?? 0;
-  const change = (now: number, before: number) => (before > 0 ? Math.round(((now - before) * 100) / before) : null);
+  const change = (now: number, before: number) =>
+    before > 0 ? Math.round(((now - before) * 100) / before) : null;
   const funnel = data.outlets.map((o) => ({
     name: o.name,
     Placed: o.ordersPlaced,
@@ -605,265 +755,544 @@ function OutletsTab({ data, animate }: { data: BusinessInsights; animate: boolea
   ];
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Card>
-        <CardHeader>
-          <CardTitle>Sales by outlet</CardTitle>
-          <CardDescription>Ranked, with the change against the period before.</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          {ranked.map((o) => (
-            <div key={o.branchId} className="flex flex-col gap-1.5">
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="inline-flex min-w-0 items-center gap-2 font-medium">
-                  <Store className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
-                  <span className="truncate">{o.name}</span>
-                </span>
-                <MoneyText paise={o.netSalesPaise} trimZeroDecimals className="font-semibold" />
-              </div>
-              <div className="h-2.5 overflow-hidden rounded-full bg-surface-sunken" aria-hidden="true">
+    <div className={cn("grid gap-4", !parts && "lg:grid-cols-2")}>
+      {show("ranking") ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Sales by outlet</CardTitle>
+            <CardDescription>Ranked, with the change against the period before.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            {ranked.map((o) => (
+              <div key={o.branchId} className="flex flex-col gap-1.5">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="inline-flex min-w-0 items-center gap-2 font-medium">
+                    <Store className="size-4 shrink-0 text-text-muted" aria-hidden="true" />
+                    <span className="truncate">{o.name}</span>
+                  </span>
+                  <MoneyText paise={o.netSalesPaise} trimZeroDecimals className="font-semibold" />
+                </div>
                 <div
-                  className="h-full rounded-full transition-[width] duration-(--duration-sheet) ease-(--ease-out-soft)"
-                  style={{ width: `${top > 0 ? Math.max(2, Math.round((o.netSalesPaise * 100) / top)) : 0}%`, background: slotColor(slot.get(o.branchId) ?? 0) }}
-                />
-              </div>
-              <Delta change={change(o.netSalesPaise, o.previous.netSalesPaise)} />
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <ChartCard
-        title="Orders by outlet"
-        description="Placed, served, and cancelled or declined."
-        chart={
-          <div>
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={funnel} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-                  <CartesianGrid vertical={false} stroke={GRID} />
-                  <XAxis dataKey="name" tickLine={false} axisLine={false} tick={AXIS_TICK} />
-                  <YAxis tickLine={false} axisLine={false} tick={AXIS_TICK} width={36} allowDecimals={false} />
-                  <Tooltip
-                    cursor={{ fill: "var(--color-surface-sunken)", opacity: 0.7 }}
-                    content={(p) => (
-                      <ChartTooltip
-                        active={p.active}
-                        title={String(p.label ?? "")}
-                        rows={funnelSeries.map((s) => ({ name: s.key, value: String((p.payload?.[0]?.payload as Record<string, number> | undefined)?.[s.key] ?? 0), color: s.color }))}
-                      />
-                    )}
+                  className="h-2.5 overflow-hidden rounded-full bg-surface-sunken"
+                  aria-hidden="true"
+                >
+                  <div
+                    className="h-full rounded-full transition-[width] duration-(--duration-sheet) ease-(--ease-out-soft)"
+                    style={{
+                      width: `${top > 0 ? Math.max(2, Math.round((o.netSalesPaise * 100) / top)) : 0}%`,
+                      background: slotColor(slot.get(o.branchId) ?? 0),
+                    }}
                   />
-                  {funnelSeries.map((s) => (
-                    <Bar key={s.key} dataKey={s.key} fill={s.color} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={animate} />
-                  ))}
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-            <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label="Legend">
-              {funnelSeries.map((s) => (
-                <li key={s.key} className="inline-flex items-center gap-2 text-text-muted">
-                  <span className="size-2.5 rounded-sm" style={{ background: s.color }} aria-hidden="true" />
-                  {s.key}
-                </li>
-              ))}
-            </ul>
-          </div>
-        }
-        table={{
-          columns: ["Outlet", "Placed", "Served", "Cancelled"],
-          rows: data.outlets.map((o) => [o.name, o.ordersPlaced, o.ordersServed, o.ordersCancelled]),
-        }}
-      />
+                </div>
+                <Delta change={change(o.netSalesPaise, o.previous.netSalesPaise)} />
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
 
-      <Card className="lg:col-span-2">
-        <CardHeader>
-          <CardTitle>Side by side</CardTitle>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <table className="w-full min-w-xl text-sm">
-            <thead className="text-left text-text-muted">
-              <tr className="border-b border-border">
-                <th scope="col" className="py-2 pr-3 font-medium">Outlet</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">Sales</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">Change</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">Bills</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">Average bill</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">Orders</th>
-                <th scope="col" className="py-2 pl-3 text-right font-medium">Served</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {ranked.map((o) => {
-                const c = change(o.netSalesPaise, o.previous.netSalesPaise);
-                return (
-                  <tr key={o.branchId}>
-                    <th scope="row" className="py-2.5 pr-3 text-left font-medium">
-                      <span className="inline-flex items-center gap-2">
-                        <span className="size-2.5 rounded-sm" style={{ background: slotColor(slot.get(o.branchId) ?? 0) }} aria-hidden="true" />
-                        {o.name}
-                      </span>
-                    </th>
-                    <td className="px-3 py-2.5 text-right"><MoneyText paise={o.netSalesPaise} trimZeroDecimals /></td>
-                    <td className="px-3 py-2.5 text-right">{c === null ? "None before" : percentLabel(c)}</td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">{o.billsCount}</td>
-                    <td className="px-3 py-2.5 text-right"><MoneyText paise={o.aovPaise} trimZeroDecimals /></td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">{o.ordersPlaced}</td>
-                    <td className="py-2.5 pl-3 text-right tabular-nums">
-                      {o.ordersPlaced > 0 ? `${Math.round((o.ordersServed * 100) / o.ordersPlaced)}%` : "-"}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </CardContent>
-      </Card>
+      {show("orders") ? (
+        <ChartCard
+          title="Orders by outlet"
+          description="Placed, served, and cancelled or declined."
+          chart={
+            <div>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={funnel} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                    <CartesianGrid vertical={false} stroke={GRID} />
+                    <XAxis dataKey="name" tickLine={false} axisLine={false} tick={AXIS_TICK} />
+                    <YAxis
+                      tickLine={false}
+                      axisLine={false}
+                      tick={AXIS_TICK}
+                      width={36}
+                      allowDecimals={false}
+                    />
+                    <Tooltip
+                      cursor={{ fill: "var(--color-surface-sunken)", opacity: 0.7 }}
+                      content={(p) => (
+                        <ChartTooltip
+                          active={p.active}
+                          title={String(p.label ?? "")}
+                          rows={funnelSeries.map((s) => ({
+                            name: s.key,
+                            value: String(
+                              (p.payload?.[0]?.payload as Record<string, number> | undefined)?.[
+                                s.key
+                              ] ?? 0,
+                            ),
+                            color: s.color,
+                          }))}
+                        />
+                      )}
+                    />
+                    {funnelSeries.map((s) => (
+                      <Bar
+                        key={s.key}
+                        dataKey={s.key}
+                        fill={s.color}
+                        radius={[4, 4, 0, 0]}
+                        maxBarSize={28}
+                        isAnimationActive={animate}
+                      />
+                    ))}
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label="Legend">
+                {funnelSeries.map((s) => (
+                  <li key={s.key} className="inline-flex items-center gap-2 text-text-muted">
+                    <span
+                      className="size-2.5 rounded-sm"
+                      style={{ background: s.color }}
+                      aria-hidden="true"
+                    />
+                    {s.key}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          }
+          table={{
+            columns: ["Outlet", "Placed", "Served", "Cancelled"],
+            rows: data.outlets.map((o) => [
+              o.name,
+              o.ordersPlaced,
+              o.ordersServed,
+              o.ordersCancelled,
+            ]),
+          }}
+        />
+      ) : null}
+
+      {show("table") ? (
+        <Card className={parts ? undefined : "lg:col-span-2"}>
+          <CardHeader>
+            <CardTitle>Side by side</CardTitle>
+          </CardHeader>
+          <CardContent className="overflow-x-auto">
+            <table className="w-full min-w-xl text-sm">
+              <thead className="text-left text-text-muted">
+                <tr className="border-b border-border">
+                  <th scope="col" className="py-2 pr-3 font-medium">
+                    Outlet
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">
+                    Sales
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">
+                    Change
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">
+                    Bills
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">
+                    Average bill
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">
+                    Orders
+                  </th>
+                  <th scope="col" className="py-2 pl-3 text-right font-medium">
+                    Served
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {ranked.map((o) => {
+                  const c = change(o.netSalesPaise, o.previous.netSalesPaise);
+                  return (
+                    <tr key={o.branchId}>
+                      <th scope="row" className="py-2.5 pr-3 text-left font-medium">
+                        <span className="inline-flex items-center gap-2">
+                          <span
+                            className="size-2.5 rounded-sm"
+                            style={{ background: slotColor(slot.get(o.branchId) ?? 0) }}
+                            aria-hidden="true"
+                          />
+                          {o.name}
+                        </span>
+                      </th>
+                      <td className="px-3 py-2.5 text-right">
+                        <MoneyText paise={o.netSalesPaise} trimZeroDecimals />
+                      </td>
+                      <td className="px-3 py-2.5 text-right">
+                        {c === null ? "None before" : percentLabel(c)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{o.billsCount}</td>
+                      <td className="px-3 py-2.5 text-right">
+                        <MoneyText paise={o.aovPaise} trimZeroDecimals />
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{o.ordersPlaced}</td>
+                      <td className="py-2.5 pl-3 text-right tabular-nums">
+                        {o.ordersPlaced > 0
+                          ? `${Math.round((o.ordersServed * 100) / o.ordersPlaced)}%`
+                          : "-"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
   );
 }
 
 /* ---------- Menu and timing tab ---------- */
 
-function MenuTimingTab({ data, animate }: { data: BusinessInsights; animate: boolean }) {
+export function MenuTimingTab({
+  data,
+  animate,
+  parts,
+}: {
+  data: BusinessInsights;
+  animate: boolean;
+  /** A dashboard widget shows one part; the overview shows all three. */
+  parts?: ("sellers" | "payments" | "hours")[];
+}) {
+  const show = (p: "sellers" | "payments" | "hours") => !parts || parts.includes(p);
   const topQty = Math.max(1, ...data.topItems.map((i) => i.netPaise));
   const peak = Math.max(0, ...data.hourly.map((h) => h.orders));
   const payTotal = data.payments.reduce((n, p) => n + p.amountPaise, 0);
   const hours = data.hourly.filter((h) => h.orders > 0);
-  const shown = hours.length > 0 ? data.hourly.slice(Math.max(0, hours[0]!.hour - 1), Math.min(24, hours[hours.length - 1]!.hour + 2)) : data.hourly.slice(8, 24);
+  const shown =
+    hours.length > 0
+      ? data.hourly.slice(
+          Math.max(0, hours[0]!.hour - 1),
+          Math.min(24, hours[hours.length - 1]!.hour + 2),
+        )
+      : data.hourly.slice(8, 24);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Card>
-        <CardHeader>
-          <CardTitle>Best sellers</CardTitle>
-          <CardDescription>By sales, across the outlets in view.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {data.topItems.length === 0 ? (
-            <EmptyState title="No items sold yet" body="Dishes appear here once bills are paid." icon={Utensils} className="py-10" />
-          ) : (
-            <ol className="flex flex-col gap-3">
-              {data.topItems.map((item, i) => (
-                <li key={item.name} className="flex flex-col gap-1">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="min-w-0 truncate">
-                      <span className="mr-2 text-text-muted tabular-nums">{i + 1}</span>
-                      <span className="font-medium">{item.name}</span>
-                    </span>
-                    <span className="shrink-0 text-sm text-text-muted">
-                      {item.quantity} sold &middot; <MoneyText paise={item.netPaise} trimZeroDecimals className="text-text" />
-                    </span>
-                  </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-surface-sunken" aria-hidden="true">
-                    <div className="h-full rounded-full bg-(--color-chart-1)" style={{ width: `${Math.max(3, Math.round((item.netPaise * 100) / topQty))}%` }} />
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-        </CardContent>
-      </Card>
-
-      <ChartCard
-        title="How guests pay"
-        description="Money collected, by payment method."
-        chart={
-          data.payments.length === 0 ? (
-            <EmptyState title="No payments yet" body="Payment methods appear here once guests pay." icon={BarChart3} className="py-10" />
-          ) : (
-            <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center">
-              <div className="relative size-48 shrink-0">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={data.payments}
-                      dataKey="amountPaise"
-                      nameKey="method"
-                      innerRadius={58}
-                      outerRadius={88}
-                      paddingAngle={2}
-                      stroke="var(--color-surface)"
-                      strokeWidth={2}
-                      isAnimationActive={animate}
+    <div className={cn("grid gap-4", !parts && "lg:grid-cols-2")}>
+      {show("sellers") ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Best sellers</CardTitle>
+            <CardDescription>By sales, across the outlets in view.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {data.topItems.length === 0 ? (
+              <EmptyState
+                title="No items sold yet"
+                body="Dishes appear here once bills are paid."
+                icon={Utensils}
+                className="py-10"
+              />
+            ) : (
+              <ol className="flex flex-col gap-3">
+                {data.topItems.map((item, i) => (
+                  <li key={item.name} className="flex flex-col gap-1">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="min-w-0 truncate">
+                        <span className="mr-2 text-text-muted tabular-nums">{i + 1}</span>
+                        <span className="font-medium">{item.name}</span>
+                      </span>
+                      <span className="shrink-0 text-sm text-text-muted">
+                        {item.quantity} sold &middot;{" "}
+                        <MoneyText paise={item.netPaise} trimZeroDecimals className="text-text" />
+                      </span>
+                    </div>
+                    <div
+                      className="h-2 overflow-hidden rounded-full bg-surface-sunken"
+                      aria-hidden="true"
                     >
-                      {data.payments.map((p, i) => (
-                        <Cell key={p.method} fill={slotColor(i)} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      content={(p) => {
-                        const row = p.payload?.[0]?.payload as (typeof data.payments)[number] | undefined;
-                        if (!row) return null;
-                        const idx = data.payments.findIndex((x) => x.method === row.method);
-                        return <ChartTooltip active={p.active} title={methodLabel(row.method)} rows={[{ name: `${row.sharePercent}% of money`, value: formatInr(row.amountPaise, { trimZeroDecimals: true }), color: slotColor(idx) }]} />;
-                      }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-xs text-text-muted">Collected</span>
-                  <span className="money font-mono text-lg font-semibold">{compactInr(payTotal)}</span>
-                </div>
-              </div>
-              <ul className="flex w-full flex-col gap-2" aria-label="Payment methods">
-                {data.payments.map((p, i) => (
-                  <li key={p.method} className="flex items-center justify-between gap-3 text-sm">
-                    <span className="inline-flex items-center gap-2">
-                      <span className="size-2.5 rounded-sm" style={{ background: slotColor(i) }} aria-hidden="true" />
-                      {methodLabel(p.method)}
-                    </span>
-                    <span className="text-text-muted">
-                      {p.sharePercent}% &middot; <MoneyText paise={p.amountPaise} trimZeroDecimals className="text-text" />
-                    </span>
+                      <div
+                        className="h-full rounded-full bg-(--color-chart-1)"
+                        style={{
+                          width: `${Math.max(3, Math.round((item.netPaise * 100) / topQty))}%`,
+                        }}
+                      />
+                    </div>
                   </li>
                 ))}
-              </ul>
-            </div>
-          )
-        }
-        table={{
-          columns: ["Method", "Share", "Amount"],
-          rows: data.payments.map((p) => [methodLabel(p.method), `${p.sharePercent}%`, formatInr(p.amountPaise, { trimZeroDecimals: true })]),
-        }}
-      />
+              </ol>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
-      <div className="lg:col-span-2">
+      {show("payments") ? (
         <ChartCard
-          title="Busiest hours"
-          description="Orders placed through the day, added up over the period."
+          title="How guests pay"
+          description="Money collected, by payment method."
           chart={
-            peak === 0 ? (
-              <EmptyState title="No orders yet" body="The busy hours show up once orders come in." icon={Clock} className="py-10" />
+            data.payments.length === 0 ? (
+              <EmptyState
+                title="No payments yet"
+                body="Payment methods appear here once guests pay."
+                icon={BarChart3}
+                className="py-10"
+              />
             ) : (
-              <div className="h-60 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={shown} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-                    <CartesianGrid vertical={false} stroke={GRID} />
-                    <XAxis dataKey="hour" tickLine={false} axisLine={false} tick={AXIS_TICK} tickFormatter={hourLabel} interval="preserveStartEnd" minTickGap={16} />
-                    <YAxis tickLine={false} axisLine={false} tick={AXIS_TICK} width={32} allowDecimals={false} />
-                    <Tooltip
-                      cursor={{ fill: "var(--color-surface-sunken)", opacity: 0.7 }}
-                      content={(p) => {
-                        const row = p.payload?.[0]?.payload as { hour: number; orders: number } | undefined;
-                        if (!row) return null;
-                        return <ChartTooltip active={p.active} title={hourLabel(row.hour)} rows={[{ name: "Orders", value: String(row.orders), color: "var(--color-chart-1)" }]} />;
-                      }}
-                    />
-                    <Bar dataKey="orders" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={animate}>
-                      {shown.map((h) => (
-                        <Cell key={h.hour} fill="var(--color-chart-1)" fillOpacity={h.orders === peak ? 1 : 0.5} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
+              <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center">
+                <div className="relative size-48 shrink-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={data.payments}
+                        dataKey="amountPaise"
+                        nameKey="method"
+                        innerRadius={58}
+                        outerRadius={88}
+                        paddingAngle={2}
+                        stroke="var(--color-surface)"
+                        strokeWidth={2}
+                        isAnimationActive={animate}
+                      >
+                        {data.payments.map((p, i) => (
+                          <Cell key={p.method} fill={slotColor(i)} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        content={(p) => {
+                          const row = p.payload?.[0]?.payload as
+                            (typeof data.payments)[number] | undefined;
+                          if (!row) return null;
+                          const idx = data.payments.findIndex((x) => x.method === row.method);
+                          return (
+                            <ChartTooltip
+                              active={p.active}
+                              title={methodLabel(row.method)}
+                              rows={[
+                                {
+                                  name: `${row.sharePercent}% of money`,
+                                  value: formatInr(row.amountPaise, { trimZeroDecimals: true }),
+                                  color: slotColor(idx),
+                                },
+                              ]}
+                            />
+                          );
+                        }}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                    <span className="text-xs text-text-muted">Collected</span>
+                    <span className="money font-mono text-lg font-semibold">
+                      {compactInr(payTotal)}
+                    </span>
+                  </div>
+                </div>
+                <ul className="flex w-full flex-col gap-2" aria-label="Payment methods">
+                  {data.payments.map((p, i) => (
+                    <li key={p.method} className="flex items-center justify-between gap-3 text-sm">
+                      <span className="inline-flex items-center gap-2">
+                        <span
+                          className="size-2.5 rounded-sm"
+                          style={{ background: slotColor(i) }}
+                          aria-hidden="true"
+                        />
+                        {methodLabel(p.method)}
+                      </span>
+                      <span className="text-text-muted">
+                        {p.sharePercent}% &middot;{" "}
+                        <MoneyText paise={p.amountPaise} trimZeroDecimals className="text-text" />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )
           }
-          table={{ columns: ["Hour", "Orders"], rows: data.hourly.filter((h) => h.orders > 0).map((h) => [hourLabel(h.hour), h.orders]) }}
+          table={{
+            columns: ["Method", "Share", "Amount"],
+            rows: data.payments.map((p) => [
+              methodLabel(p.method),
+              `${p.sharePercent}%`,
+              formatInr(p.amountPaise, { trimZeroDecimals: true }),
+            ]),
+          }}
         />
-      </div>
+      ) : null}
+
+      {show("hours") ? (
+        <div className={parts ? undefined : "lg:col-span-2"}>
+          <ChartCard
+            title="Busiest hours"
+            description="Orders placed through the day, added up over the period."
+            chart={
+              peak === 0 ? (
+                <EmptyState
+                  title="No orders yet"
+                  body="The busy hours show up once orders come in."
+                  icon={Clock}
+                  className="py-10"
+                />
+              ) : (
+                <div className="h-60 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={shown} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                      <CartesianGrid vertical={false} stroke={GRID} />
+                      <XAxis
+                        dataKey="hour"
+                        tickLine={false}
+                        axisLine={false}
+                        tick={AXIS_TICK}
+                        tickFormatter={hourLabel}
+                        interval="preserveStartEnd"
+                        minTickGap={16}
+                      />
+                      <YAxis
+                        tickLine={false}
+                        axisLine={false}
+                        tick={AXIS_TICK}
+                        width={32}
+                        allowDecimals={false}
+                      />
+                      <Tooltip
+                        cursor={{ fill: "var(--color-surface-sunken)", opacity: 0.7 }}
+                        content={(p) => {
+                          const row = p.payload?.[0]?.payload as
+                            { hour: number; orders: number } | undefined;
+                          if (!row) return null;
+                          return (
+                            <ChartTooltip
+                              active={p.active}
+                              title={hourLabel(row.hour)}
+                              rows={[
+                                {
+                                  name: "Orders",
+                                  value: String(row.orders),
+                                  color: "var(--color-chart-1)",
+                                },
+                              ]}
+                            />
+                          );
+                        }}
+                      />
+                      <Bar
+                        dataKey="orders"
+                        radius={[4, 4, 0, 0]}
+                        maxBarSize={28}
+                        isAnimationActive={animate}
+                      >
+                        {shown.map((h) => (
+                          <Cell
+                            key={h.hour}
+                            fill="var(--color-chart-1)"
+                            fillOpacity={h.orders === peak ? 1 : 0.5}
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )
+            }
+            table={{
+              columns: ["Hour", "Orders"],
+              rows: data.hourly
+                .filter((h) => h.orders > 0)
+                .map((h) => [hourLabel(h.hour), h.orders]),
+            }}
+          />
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+/* ---------- Needs a look, and a single number tile ---------- */
+
+export function NeedsLook({
+  data,
+  showWhenEmpty = false,
+}: {
+  data: BusinessInsights;
+  showWhenEmpty?: boolean;
+}) {
+  if (data.exceptions.length === 0 && !showWhenEmpty) return null;
+  return (
+    <Card className={cn(data.exceptions.length > 0 && "border-warning/50")}>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <AlertTriangle className="size-5 text-warning" aria-hidden="true" />
+          Needs a look
+        </CardTitle>
+        <CardDescription>What stands out at your outlets today.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {data.exceptions.length === 0 ? (
+          <p className="text-text-muted">All clear. Nothing stands out right now.</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-border">
+            {data.exceptions.map((e) => (
+              <li
+                key={`${e.branchId}-${e.kind}`}
+                className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2"
+              >
+                <span className="font-medium">{e.outletName}</span>
+                <span className="text-text-muted">{e.message}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** One headline number for a dashboard: the value, the change against the period before, and a small trend for sales. */
+export function KpiWidget({
+  data,
+  metric,
+  animate,
+}: {
+  data: BusinessInsights;
+  metric: "sales" | "orders" | "served" | "aov" | "cancelled";
+  animate: boolean;
+}) {
+  const t = data.totals;
+  const c = data.changes;
+  const tile = {
+    sales: {
+      label: "Sales",
+      value: <MoneyText paise={t.netSalesPaise} trimZeroDecimals />,
+      change: c.netSalesPaise,
+      goodWhenUp: true,
+    },
+    orders: {
+      label: "Orders placed",
+      value: t.ordersPlaced,
+      change: c.ordersPlaced,
+      goodWhenUp: true,
+    },
+    served: {
+      label: "Orders served",
+      value: t.ordersServed,
+      change: c.ordersServed,
+      goodWhenUp: true,
+    },
+    aov: {
+      label: "Average bill",
+      value: <MoneyText paise={t.aovPaise} trimZeroDecimals />,
+      change: c.aovPaise,
+      goodWhenUp: true,
+    },
+    cancelled: {
+      label: "Cancelled or declined",
+      value: t.ordersCancelled,
+      change: c.ordersCancelled,
+      goodWhenUp: false,
+    },
+  }[metric];
+  return (
+    <Card className="h-full">
+      <CardHeader className="pb-1">
+        <CardDescription>{tile.label}</CardDescription>
+        <CardTitle className="text-3xl font-semibold tracking-tight">{tile.value}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-1 pt-1">
+        <Delta change={tile.change} goodWhenUp={tile.goodWhenUp} />
+        {metric === "sales" ? (
+          <Sparkline values={data.daily.map((d) => d.salesPaise)} animate={animate} />
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -875,27 +1304,7 @@ export function InsightsBoard({ data, openable }: { data: BusinessInsights; open
     <div className="flex flex-col gap-6">
       <LiveStrip data={data} openable={openable} />
 
-      {data.exceptions.length > 0 ? (
-        <Card className="border-warning/50">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <AlertTriangle className="size-5 text-warning" aria-hidden="true" />
-              Needs a look
-            </CardTitle>
-            <CardDescription>What stands out at your outlets today.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ul className="flex flex-col divide-y divide-border">
-              {data.exceptions.map((e) => (
-                <li key={`${e.branchId}-${e.kind}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
-                  <span className="font-medium">{e.outletName}</span>
-                  <span className="text-text-muted">{e.message}</span>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      ) : null}
+      <NeedsLook data={data} />
 
       <Kpis data={data} animate={animate} />
       <Highlights data={data} />

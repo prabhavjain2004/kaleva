@@ -30,6 +30,11 @@ export const AUDIT_ACTIONS = {
   "invitation.revoked": "Invitation was cancelled",
   "invitation.accepted": "Invitation was accepted",
 
+  // Dashboards (A141)
+  "dashboard.created": "A custom dashboard was created",
+  "dashboard.updated": "A custom dashboard was changed",
+  "dashboard.deleted": "A custom dashboard was deleted",
+
   // Setup (Phase 2)
   "branch_settings.updated": "Outlet ordering or billing setting was changed",
   "branch_hours.updated": "Opening hours were changed",
