@@ -264,11 +264,19 @@ export async function createBranchRow(
   tx: Tx,
   input: { organizationId: string; name: string; timezone?: string; businessDayCutoff?: string },
 ): Promise<{ id: string }> {
+  // The next outlet code is one more than the highest the restaurant has ever used. Outlets are archived, never deleted, so
+  // a code is never handed out twice. Two outlets created at the same moment would pick the same code and the second insert
+  // is refused by the unique index (organisation, code) rather than printing duplicate invoice numbers.
+  const [highest] = await tx
+    .select({ n: sql<number>`coalesce(max(substring(${branches.invoiceCode} from 2)::int), 0)::int` })
+    .from(branches)
+    .where(eq(branches.organizationId, input.organizationId));
   const [row] = await tx
     .insert(branches)
     .values({
       organizationId: input.organizationId,
       name: input.name,
+      invoiceCode: `B${(highest?.n ?? 0) + 1}`,
       ...(input.timezone ? { timezone: input.timezone } : {}),
       ...(input.businessDayCutoff ? { businessDayCutoff: input.businessDayCutoff } : {}),
     })

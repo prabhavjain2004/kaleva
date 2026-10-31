@@ -27,9 +27,9 @@ import {
   bills,
   getFinancialYear,
 } from "@/modules/billing";
-import { currentBusinessDate, readOrganization } from "@/modules/tenancy";
+import { createBranchRow, currentBusinessDate, readOrganization } from "@/modules/tenancy";
 import { createPlatformAdmin } from "@/modules/platform";
-import { organizations, organizationMemberships } from "@/modules/tenancy/schema";
+import { branches, organizations, organizationMemberships } from "@/modules/tenancy/schema";
 import { menuItems } from "@/modules/menu/schema";
 import { handles } from "@/modules/publicpage/schema";
 import { sessionParticipants } from "@/modules/orders/schema";
@@ -682,17 +682,48 @@ describe("Business dates and invoice numbers (Tech_7.1.3, Tech_6.6.2)", () => {
     // Two payments arriving together for the first invoice of the year: both must succeed.
     const [x, y] = await Promise.all([run(w.T.branchId), run(w.T.branchId)]);
     expect([x.sequence, y.sequence].sort()).toEqual([1, 2]);
-    expect(x.invoiceNumber).toMatch(/^INV\/B1\/2027-28\/0000[12]$/);
+    expect(x.invoiceNumber).toMatch(/^B1\/27-28\/0000[12]$/);
     expect(x.invoiceDate).toBe("2027-04-01");
 
     // The other outlet gets its own code, so the two never print the same number.
     const other = await run(w.T.secondBranchId);
-    expect(other.invoiceNumber).toBe("INV/B2/2027-28/00001");
+    expect(other.invoiceNumber).toBe("B2/27-28/00001");
 
     // 02:00 on 1 April is still the previous business day, so still the previous financial year.
     const late = await run(w.T.branchId, new Date("2027-04-01T02:00:00+05:30"));
     expect(late.financialYear).toBe("2026-27");
-    expect(late.invoiceNumber).toBe("INV/B1/2026-27/00001");
+    expect(late.invoiceNumber).toBe("B1/26-27/00001");
+  });
+
+  it("keeps each outlet's invoice code when outlets are archived or reordered, so later numbers stay unique (issue #62)", async () => {
+    const w = await world("p8c-inv-stable");
+    const at = new Date("2027-04-01T05:00:00+05:30");
+    const scope = { orgId: w.T.orgId, userId: w.T.owner.id, branchIds: "*" } as const;
+    const run = (branchId: string) => withScope(scope, (tx) => nextInvoiceNumber(tx, branchId, w.T.orgId, at));
+    const codeOf = (branchId: string) =>
+      withScope(scope, async (tx) => (await tx.select({ c: branches.invoiceCode }).from(branches).where(eq(branches.id, branchId)))[0]?.c);
+
+    expect(await codeOf(w.T.branchId)).toBe("B1");
+    expect(await codeOf(w.T.secondBranchId)).toBe("B2");
+    expect((await run(w.T.secondBranchId)).invoiceNumber).toBe("B2/27-28/00001");
+
+    // The first outlet is archived and the order of creation is shuffled. Neither changes a code.
+    await withScope(scope, (tx) =>
+      tx.update(branches).set({ status: "archived", createdAt: new Date("2099-01-01T00:00:00Z") }).where(eq(branches.id, w.T.branchId)),
+    );
+    expect(await codeOf(w.T.secondBranchId)).toBe("B2");
+    expect((await run(w.T.secondBranchId)).invoiceNumber).toBe("B2/27-28/00002");
+
+    // A new outlet takes the next code and does not reuse the archived outlet's.
+    const third = await withScope(scope, (tx) => createBranchRow(tx, { organizationId: w.T.orgId, name: "Third outlet" }));
+    expect(await codeOf(third.id)).toBe("B3");
+    const numbers = [
+      (await run(w.T.branchId)).invoiceNumber,
+      (await run(w.T.secondBranchId)).invoiceNumber,
+      (await run(third.id)).invoiceNumber,
+    ];
+    expect(new Set(numbers).size).toBe(3);
+    expect(numbers.every((n) => n.length <= 16)).toBe(true);
   });
 });
 
