@@ -15,6 +15,14 @@ Denser than the restaurant app, same tokens, a distinct accent (Turmeric on dark
 ### UX_8.1.2 — Screens [Decided]
 Tenant directory (search, status filter), tenant detail (plan, status, usage, recent audit), plans and prices, feature flags with per-restaurant overrides, platform health, audit and security events.
 
+### UX_8.1.4 — Console pages [Decided]
+The console has seven pages in one menu that scrolls sideways on a phone and marks the current page: **Overview**, **Restaurants**, **Plans**, **Feature flags**, **Activity**, **Admins** and **System config**.
+- **Overview** shows restaurants (active, suspended, leaving), new sign-ups, monthly recurring revenue from paying subscriptions, orders this month, what needs attention (payment overdue, trials ending within seven days, open support access) and recent platform activity. Every number comes from tables the platform may read across restaurants. A restaurant's own orders, menu and guests are never shown here.
+- **Restaurants** searches by name and filters by status and subscription, and shows plan, payment state and orders against the plan limit. A restaurant page shows its subscription, usage against limits, overrides, invoices and the platform's own history for it, with Change plan, Extend trial (a live trial only, up to 60 days), Suspend or Reactivate, and Open access. Each needs a written reason.
+- **Activity** lists what the platform team did, filterable by kind of action.
+- **Admins** adds a Super Admin, turns an account off or on (which signs it out at once), ends someone's sign-ins and changes your own password. Nobody can turn off their own account and the last active admin cannot be turned off.
+- **System config** holds the AI provider for menu reading and an announcement shown at the top of every restaurant's staff app.
+
 ### UX_8.1.3 — Dangerous actions [Decided]
 Suspend, reactivate and access-tenant-data each open a dialog that names the restaurant, the effect and requires a reason. Destructive buttons use the red style and a typed confirmation of the restaurant name for suspension.
 

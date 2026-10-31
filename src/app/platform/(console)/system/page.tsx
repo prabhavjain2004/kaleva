@@ -2,7 +2,12 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { ActionForm } from "@/components/shared/action-form";
+import {
+  ActionForm,
+  SelectField,
+  SwitchField,
+  TextAreaField,
+} from "@/components/shared/action-form";
 import { ChoiceCards } from "@/components/shared/choice-cards";
 import { PageHeader } from "@/components/shared/page";
 import { serverEnv } from "@/lib/env";
@@ -16,9 +21,10 @@ import {
   AI_PROVIDER_LABEL,
   AI_PROVIDERS,
   currentPlatformAdmin,
+  readAnnouncement,
   readSystemConfig,
 } from "@/modules/platform";
-import { setAiProviderAction } from "../../actions";
+import { setAiProviderAction, setAnnouncementAction } from "../../actions";
 
 export const metadata: Metadata = {
   title: "System config | Platform",
@@ -45,7 +51,7 @@ export default async function PlatformSystemPage() {
   const admin = await currentPlatformAdmin();
   if (!admin) redirect("/platform/login");
 
-  const config = await readSystemConfig();
+  const [config, announcement] = await Promise.all([readSystemConfig(), readAnnouncement()]);
   const keys = providerKeys();
   const env = serverEnv();
   const inUse = effectiveProvider(config.aiProvider);
@@ -99,6 +105,43 @@ export default async function PlatformSystemPage() {
             <span className="font-mono">GEMINI_MODEL</span> in the environment, tried in order. A
             provider without a key cannot be chosen.
           </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Announcement</CardTitle>
+          <CardDescription>
+            A message shown at the top of the staff app for every restaurant, for example planned
+            maintenance. It appears on the next page load and stays until you switch it off.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ActionForm action={setAnnouncementAction} submit="Save announcement" pending="Saving">
+            <SwitchField
+              name="enabled"
+              label="Show the announcement"
+              description="Off hides it from every restaurant straight away."
+              defaultChecked={announcement.enabled}
+            />
+            <SelectField
+              name="tone"
+              label="Style"
+              defaultValue={announcement.tone}
+              options={[
+                { value: "info", label: "Information" },
+                { value: "warning", label: "Warning" },
+              ]}
+            />
+            <TextAreaField
+              name="message"
+              label="Message"
+              hint="Up to 300 characters. Plain words, no links needed."
+              defaultValue={announcement.message}
+              rows={3}
+              maxLength={300}
+            />
+          </ActionForm>
         </CardContent>
       </Card>
     </div>

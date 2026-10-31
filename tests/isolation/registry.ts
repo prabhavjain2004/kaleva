@@ -1568,6 +1568,48 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
     exempt: "Reads one global setting (the AI provider). Returns no tenant data.",
   },
   "menu.readingEnabled": { coveredBy: "menu.currentVisionProvider" },
+  "platform.getPlatformOverview": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.listRestaurants": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.getRestaurantProfile": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.listPlatformActivity": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.changePlan": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.extendTrial": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.listAdmins": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.addAdmin": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.setAdminStatus": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.revokeAdminSessions": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.changeOwnPassword": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.readAnnouncement": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.setAnnouncement": {
+    exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
+  },
+  "platform.currentAnnouncement": {
+    exempt: "Reads one global setting (the announcement). Returns no tenant data.",
+  },
   "platform.suspendTenant": {
     exempt: "Super Admin platform realm. Requires platform admin session.",
   },
@@ -2038,4 +2080,11 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "platform.action.reactivateTenant": { coveredBy: "platform.reactivateTenant" },
   "platform.action.setFlagOverride": { coveredBy: "platform.setFeatureFlagOverride" },
   "platform.action.setAiProvider": { coveredBy: "platform.setAiProvider" },
+  "platform.action.changePlan": { coveredBy: "platform.changePlan" },
+  "platform.action.extendTrial": { coveredBy: "platform.extendTrial" },
+  "platform.action.setAnnouncement": { coveredBy: "platform.setAnnouncement" },
+  "platform.action.addAdmin": { coveredBy: "platform.addAdmin" },
+  "platform.action.setAdminStatus": { coveredBy: "platform.setAdminStatus" },
+  "platform.action.revokeAdminSessions": { coveredBy: "platform.revokeAdminSessions" },
+  "platform.action.changePassword": { coveredBy: "platform.changeOwnPassword" },
 };
