@@ -299,12 +299,21 @@ describe("Phase 5 — Kitchen, Confirmation and Service Integration", () => {
     const table4 = await setupTable(A, "T4");
 
     const guestKey = key();
-    await placeOrder(table3, null, guestKey, {
+    const poojaOrder = await placeOrder(table3, null, guestKey, {
       cart: {
         lines: [{ itemId: tikkaItem.id, variantId: tikkaItem.variants[0]!.id, quantity: 2 }],
       },
       customer: { name: "Pooja", phone: "9876543210" },
     });
+    // The guest ate: the order was confirmed, cooked and served. An order still waiting, or not served, is not owed when a
+    // table is closed (it is declined or cancelled), so the unpaid amount below is for food that was served.
+    await confirmOrder(A.ownerCtx, poojaOrder.order.id);
+    const poojaTicket = (await listTickets(A.ownerCtx, A.branchId)).find(
+      (tk) => tk.orderId === poojaOrder.order.id,
+    )!;
+    await transitionTicket(A.ownerCtx, poojaTicket.id, "preparing");
+    await transitionTicket(A.ownerCtx, poojaTicket.id, "ready");
+    await markOrderServed(A.ownerCtx, poojaOrder.order.id);
 
     const board = await getTableBoard(A.ownerCtx, A.branchId);
     const t3Board = board.find((t) => t.tableId === table3.tableId)!;

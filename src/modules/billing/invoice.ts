@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { branches } from "@/modules/tenancy/schema";
 import { currentBusinessDate } from "@/modules/tenancy";
@@ -27,19 +27,18 @@ export function getFinancialYear(date: Date | string = new Date()): string {
   return `${year - 1}-${String(year % 100).padStart(2, "0")}`;
 }
 
+/** Rule 46 of the CGST Rules allows an invoice number of at most 16 characters: letters, numbers, "/" and "-" (issue #62). */
+export const INVOICE_NUMBER_MAX_LENGTH = 16;
+
 /**
- * The outlet's number among the restaurant's outlets, oldest first: B1, B2, ... It is part of the
- * invoice number because one GSTIN covers every outlet of a restaurant, so two outlets must never
- * print the same number (braindump A59).
+ * The invoice number: outlet code, financial year and a five-digit running number, for example `B1/26-27/00001` (14
+ * characters). The outlet code is stored on the outlet when it is created (braindump A59), because one GSTIN covers every
+ * outlet and two outlets must never print the same number.
  */
-async function outletCode(tx: Tx, branchId: string, organizationId: string): Promise<string> {
-  const rows = await tx
-    .select({ id: branches.id })
-    .from(branches)
-    .where(eq(branches.organizationId, organizationId))
-    .orderBy(asc(branches.createdAt), asc(branches.id));
-  const index = rows.findIndex((r) => r.id === branchId);
-  return `B${index >= 0 ? index + 1 : rows.length + 1}`;
+export function formatInvoiceNumber(outletCode: string, financialYear: string, sequence: number): string {
+  const [from, to] = financialYear.split("-");
+  const shortYear = `${(from ?? "").slice(-2)}-${to ?? ""}`;
+  return `${outletCode}/${shortYear}/${String(sequence).padStart(5, "0")}`;
 }
 
 /**
@@ -87,7 +86,12 @@ export async function nextInvoiceNumber(
       ),
     );
 
-  const code = await outletCode(tx, branchId, organizationId);
-  const invoiceNumber = `INV/${code}/${financialYear}/${String(sequence).padStart(5, "0")}`;
+  const [branch] = await tx
+    .select({ invoiceCode: branches.invoiceCode })
+    .from(branches)
+    .where(and(eq(branches.id, branchId), eq(branches.organizationId, organizationId)))
+    .limit(1);
+  if (!branch) throw new Error("Outlet not found for the invoice number");
+  const invoiceNumber = formatInvoiceNumber(branch.invoiceCode, financialYear, sequence);
   return { invoiceNumber, invoiceDate, financialYear, sequence };
 }

@@ -1,0 +1,2 @@
+ALTER TABLE "loyalty_ledgers" DROP CONSTRAINT "loyalty_ledgers_reason_chk";--> statement-breakpoint
+ALTER TABLE "loyalty_ledgers" ADD CONSTRAINT "loyalty_ledgers_reason_chk" CHECK ("loyalty_ledgers"."reason" in ('order_earned', 'reward_redeemed', 'manual_adjustment', 'bonus', 'refund_reversed'));

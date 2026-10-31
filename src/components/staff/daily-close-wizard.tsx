@@ -59,7 +59,7 @@ export function DailyCloseWizard({
       <div className="space-y-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-border bg-surface p-6 shadow-sm">
           <div className="flex items-start gap-4">
-            <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-success/10 text-success">
               <CheckCircle2 className="size-6" />
             </div>
             <div>
@@ -67,7 +67,7 @@ export function DailyCloseWizard({
                 <h3 className="text-xl font-bold tracking-tight text-text">Business Day Closed</h3>
                 <Badge
                   tone="success"
-                  className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  className="bg-success/10"
                 >
                   Closed
                 </Badge>
@@ -90,7 +90,7 @@ export function DailyCloseWizard({
               <DialogTrigger asChild>
                 <Button
                   variant="outline"
-                  className="gap-2 border-amber-500/30 text-amber-600 hover:bg-amber-500/10"
+                  className="gap-2 border-warning/40 text-text hover:bg-warning/10"
                 >
                   <RotateCcw className="size-4" />
                   Reopen Day (Admin)
@@ -117,7 +117,7 @@ export function DailyCloseWizard({
 
                   <div className="space-y-4 my-2">
                     <label className="block text-sm font-medium text-text">
-                      Reason for Reopening <span className="text-rose-500">*</span>
+                      Reason for Reopening <span className="text-danger">*</span>
                     </label>
                     <Textarea
                       name="reason"
@@ -192,10 +192,10 @@ export function DailyCloseWizard({
                   className={cn(
                     "font-semibold px-2 py-0.5 rounded text-xs",
                     (status.variancePaise ?? 0) === 0
-                      ? "bg-emerald-500/10 text-emerald-600"
+                      ? "bg-success/10 text-text"
                       : (status.variancePaise ?? 0) > 0
-                        ? "bg-blue-500/10 text-blue-600"
-                        : "bg-rose-500/10 text-rose-600",
+                        ? "bg-info/10 text-info"
+                        : "bg-danger/10 text-danger",
                   )}
                 >
                   {(status.variancePaise ?? 0) > 0 ? "+" : ""}
@@ -220,6 +220,10 @@ export function DailyCloseWizard({
               <div className="flex justify-between">
                 <span>Unsettled Amount:</span>
                 <span className="font-medium text-text">{formatRupees(status.unsettledPaise)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Written Off at Table Close:</span>
+                <span className="font-medium text-text">{formatRupees(status.writtenOffPaise)}</span>
               </div>
               {status.notes && (
                 <div className="pt-2 border-t border-border">
@@ -281,7 +285,7 @@ export function DailyCloseWizard({
           </span>
         </div>
 
-        <Badge tone="warning" className="bg-amber-500/10 text-amber-600 border-amber-500/30">
+        <Badge tone="warning" className="bg-warning/10">
           Status: In Progress
         </Badge>
       </div>
@@ -298,14 +302,14 @@ export function DailyCloseWizard({
           </div>
 
           {status.openSessionsCount > 0 ? (
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 flex items-start gap-3">
-              <AlertTriangle className="size-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="rounded-xl border border-warning/40 bg-warning/5 p-4 flex items-start gap-3">
+              <AlertTriangle className="size-5 text-warning shrink-0 mt-0.5" />
               <div>
-                <h4 className="font-semibold text-amber-900 dark:text-amber-200">
+                <h4 className="font-semibold text-text">
                   {status.openSessionsCount} Active Table Session
                   {status.openSessionsCount > 1 ? "s" : ""} Still Open
                 </h4>
-                <p className="text-sm text-amber-800/90 dark:text-amber-300/90 mt-1">
+                <p className="text-sm text-text-muted mt-1">
                   There are active sessions with unsettled orders totaling{" "}
                   <strong>{formatRupees(status.unsettledPaise)}</strong>. It is strongly recommended
                   to settle or void open orders before completing the day close.
@@ -313,13 +317,20 @@ export function DailyCloseWizard({
               </div>
             </div>
           ) : (
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 flex items-center gap-3">
-              <CheckCircle2 className="size-5 text-emerald-600 shrink-0" />
-              <p className="text-sm text-emerald-900 dark:text-emerald-200 font-medium">
+            <div className="rounded-xl border border-success/40 bg-success/5 p-4 flex items-center gap-3">
+              <CheckCircle2 className="size-5 text-success shrink-0" />
+              <p className="text-sm text-text font-medium">
                 All dining tables and guest sessions have been settled for this business day.
               </p>
             </div>
           )}
+
+          {status.writtenOffPaise > 0 ? (
+            <p className="rounded-xl border border-border bg-surface-sunken p-3 text-sm text-text">
+              <strong>{formatRupees(status.writtenOffPaise)}</strong> was written off today when tables were closed with food
+              served and not paid for. It is part of Total Billed, and not in the cash drawer.
+            </p>
+          ) : null}
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <Card>
@@ -424,10 +435,10 @@ export function DailyCloseWizard({
               className={cn(
                 "border",
                 variancePaise === 0
-                  ? "border-emerald-500/40 bg-emerald-500/5"
+                  ? "border-success/40 bg-success/5"
                   : variancePaise > 0
-                    ? "border-blue-500/40 bg-blue-500/5"
-                    : "border-rose-500/40 bg-rose-500/5",
+                    ? "border-info/40 bg-info/5"
+                    : "border-danger/40 bg-danger/5",
               )}
             >
               <CardHeader className="pb-2">
@@ -436,10 +447,10 @@ export function DailyCloseWizard({
                   className={cn(
                     "text-3xl font-extrabold",
                     variancePaise === 0
-                      ? "text-emerald-600 dark:text-emerald-400"
+                      ? "text-text"
                       : variancePaise > 0
-                        ? "text-blue-600 dark:text-blue-400"
-                        : "text-rose-600 dark:text-rose-400",
+                        ? "text-info"
+                        : "text-danger",
                   )}
                 >
                   {variancePaise > 0 ? "+" : ""}
@@ -519,22 +530,28 @@ export function DailyCloseWizard({
                   className={cn(
                     "font-bold",
                     variancePaise === 0
-                      ? "text-emerald-600"
+                      ? "text-text"
                       : variancePaise > 0
-                        ? "text-blue-600"
-                        : "text-rose-600",
+                        ? "text-info"
+                        : "text-danger",
                   )}
                 >
                   {variancePaise > 0 ? "+" : ""}
                   {formatRupees(variancePaise)}
                 </span>
               </div>
+              {status.writtenOffPaise > 0 ? (
+                <div className="flex justify-between border-b border-border pb-2">
+                  <span className="text-text-muted">Written off at table close:</span>
+                  <span className="font-medium text-text">{formatRupees(status.writtenOffPaise)}</span>
+                </div>
+              ) : null}
               <div className="flex justify-between border-b border-border pb-2">
                 <span className="text-text-muted">Open Tables at Close:</span>
                 <span
                   className={cn(
                     "font-medium",
-                    status.openSessionsCount > 0 ? "text-amber-600" : "text-text",
+                    status.openSessionsCount > 0 ? "text-text font-semibold" : "text-text",
                   )}
                 >
                   {status.openSessionsCount} ({formatRupees(status.unsettledPaise)} unsettled)

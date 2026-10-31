@@ -76,6 +76,8 @@ export const AUDIT_ACTIONS = {
   "bill.line_comped": "An item was marked complimentary",
   "bill.line_voided": "An item was voided from a bill",
   "bill.voided": "An entire bill was voided",
+  "bill.written_off": "A bill was settled with the unpaid amount written off when the table was closed",
+  "bill.settled_on_table_close": "A bill was settled when the table was closed",
   "payment.recorded": "A payment was recorded on a bill",
   "bill.orders_added_after_payment": "Orders placed after a payment were added to the bill",
   "bill.refund_issued": "A refund was issued on a settled bill",
@@ -110,6 +112,7 @@ export const AUDIT_ACTIONS = {
   "subscription.invoice_issued": "A subscription invoice was issued",
   "online_payment.created": "An online payment was started for a bill",
   "online_payment.recorded": "An online payment was confirmed and recorded",
+  "online_payment.refund_needed": "A guest paid online but the payment could not be recorded, so it must be refunded",
 
   // Back office (Phase 9)
   "back_office_settings.updated": "Stock, purchasing or expense limits were changed",

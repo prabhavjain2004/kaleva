@@ -1,12 +1,14 @@
-import { and, eq, inArray, not } from "drizzle-orm";
+import { and, eq, inArray, ne, not } from "drizzle-orm";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { emitEvent } from "@/lib/outbox";
 import { can, forTenant, type TenantContext } from "@/modules/access";
+import { bills, ensureBillTx, writeOffBillTx } from "@/modules/billing";
 import { assertBranchVisible } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
 import { compareTableLabels } from "@/modules/tables";
 import { areas, tables } from "@/modules/tables/schema";
+import { cancelOrderRowsTx } from "./cancellation";
 import { SERVICE_POINT_AREA, STAFF_ORDER_NAME } from "./service-point";
 import {
   orders,
@@ -15,6 +17,7 @@ import {
   sessionParticipants,
   tableSessions,
 } from "./schema";
+import { transitionOrder } from "./transition";
 
 export type TableBoardItemView = {
   /** A table, or a walk-up or takeaway order that has no table. */
@@ -385,8 +388,27 @@ export const transferTableSession = defineService(
   },
 );
 
+export type ManualCloseResult = {
+  sessionId: string;
+  status: "closed";
+  /** What the guests owed and did not pay, written off on the bill. */
+  unpaidPaise: number;
+  /** Orders that were waiting for confirmation and were declined. */
+  declinedOrders: number;
+  /** Orders that were confirmed or being cooked and were cancelled. */
+  cancelledOrders: number;
+  /** Money the guests paid for food that was then cancelled, which staff still owe back. */
+  refundDuePaise: number;
+};
+
 /**
  * Manually closes a table session with reason and records unpaid amount (Tech_5.8.3, UX_5.8.3).
+ *
+ * Closing a table settles everything on it (issue #55):
+ * - an order still waiting for confirmation is declined, so nobody can confirm it afterwards;
+ * - an order confirmed, being cooked or ready but not served is cancelled with its kitchen tickets (cooked food counts as waste);
+ * - an order that was served stays, and whatever of it is still unpaid is written off on the bill, which is then settled with the
+ *   amount and the reason on it. The write-off shows in the day's close and reports.
  */
 export const manualCloseTableSession = defineService(
   "orders.manualCloseTableSession",
@@ -395,8 +417,28 @@ export const manualCloseTableSession = defineService(
     sessionId: string,
     reason: string,
     note?: string,
-  ): Promise<{ sessionId: string; status: "closed"; unpaidPaise: number }> => {
+  ): Promise<ManualCloseResult> => {
     return forTenant(ctx, async (tx) => {
+      const [peek] = await tx
+        .select({ branchId: tableSessions.branchId })
+        .from(tableSessions)
+        .where(eq(tableSessions.id, sessionId))
+        .limit(1);
+
+      if (!peek) throw AppError.notFound("Table session not found");
+
+      if (!can(ctx, "sessions.close", { branchId: peek.branchId })) {
+        throw AppError.forbidden("You do not have permission to close table sessions.");
+      }
+
+      // The bill is taken before the session, as a payment takes it, so closing and paying cannot wait on each other.
+      const [liveBill] = await tx
+        .select({ id: bills.id })
+        .from(bills)
+        .where(and(eq(bills.tableSessionId, sessionId), ne(bills.status, "void")))
+        .for("update")
+        .limit(1);
+
       const [session] = await tx
         .select()
         .from(tableSessions)
@@ -406,27 +448,55 @@ export const manualCloseTableSession = defineService(
 
       if (!session) throw AppError.notFound("Table session not found");
 
-      if (!can(ctx, "sessions.close", { branchId: session.branchId })) {
-        throw AppError.forbidden("You do not have permission to close table sessions.");
-      }
-
       if (session.status === "closed") {
-        return { sessionId, status: "closed", unpaidPaise: session.unpaidPaise };
+        return {
+          sessionId,
+          status: "closed",
+          unpaidPaise: session.unpaidPaise,
+          declinedOrders: 0,
+          cancelledOrders: 0,
+          refundDuePaise: 0,
+        };
       }
-
-      // Calculate unpaid amount from non-cancelled, non-rejected orders
-      const sessionOrders = await tx
-        .select({ totalPaise: orders.totalPaise, status: orders.status })
-        .from(orders)
-        .where(eq(orders.tableSessionId, sessionId));
-
-      const billable = sessionOrders.filter(
-        (o) => o.status !== "cancelled" && o.status !== "rejected",
-      );
-      const unpaidPaise = billable.reduce((sum, o) => sum + o.totalPaise, 0);
 
       const now = new Date();
       const closeNote = note ? `${reason}: ${note}` : reason;
+      const orderReason = `Table closed: ${closeNote}`;
+
+      const sessionOrders = await tx
+        .select()
+        .from(orders)
+        .where(eq(orders.tableSessionId, sessionId))
+        .for("update");
+
+      let declinedOrders = 0;
+      let cancelledOrders = 0;
+      for (const order of sessionOrders) {
+        if (order.status === "pending_confirmation") {
+          await transitionOrder(tx, order.id, "rejected", {
+            actorType: "staff",
+            actorId: ctx.userId,
+            reason: orderReason,
+          });
+          declinedOrders += 1;
+        } else if (order.status === "confirmed" || order.status === "in_preparation" || order.status === "ready") {
+          const tickets = await tx
+            .select()
+            .from(preparationTickets)
+            .where(eq(preparationTickets.orderId, order.id))
+            .for("update");
+          await cancelOrderRowsTx(tx, order, tickets, orderReason, ctx.userId ?? null);
+          cancelledOrders += 1;
+        }
+      }
+
+      // What was served is owed. Settle the bill for it, writing off what was not paid.
+      const hasServed = sessionOrders.some((o) => o.status === "served");
+      const billId = liveBill?.id ?? (hasServed ? await ensureBillTx(tx, sessionId) : null);
+      const settlement = billId
+        ? await writeOffBillTx(tx, { userId: ctx.userId }, billId, closeNote)
+        : { writtenOffPaise: 0, refundDuePaise: 0 };
+      const unpaidPaise = settlement.writtenOffPaise;
 
       await tx
         .update(tableSessions)
@@ -458,7 +528,14 @@ export const manualCloseTableSession = defineService(
         actor: { type: "staff", id: ctx.userId },
         action: "session.manual_closed",
         entity: { type: "session", id: sessionId },
-        after: { reason, note: note ?? null, unpaidPaise },
+        after: {
+          reason,
+          note: note ?? null,
+          unpaidPaise,
+          declinedOrders,
+          cancelledOrders,
+          refundDuePaise: settlement.refundDuePaise,
+        },
         requestId: ctx.requestId ?? null,
       });
 
@@ -473,11 +550,21 @@ export const manualCloseTableSession = defineService(
           closeReason: "staff_closed",
           closeNote,
           unpaidPaise,
+          declinedOrders,
+          cancelledOrders,
           closedBy: ctx.userId,
+          isTest: session.isTest,
         },
       });
 
-      return { sessionId, status: "closed", unpaidPaise };
+      return {
+        sessionId,
+        status: "closed",
+        unpaidPaise,
+        declinedOrders,
+        cancelledOrders,
+        refundDuePaise: settlement.refundDuePaise,
+      };
     });
   },
 );

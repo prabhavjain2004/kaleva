@@ -17,6 +17,7 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { addDays } from "@/lib/time";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -55,6 +56,8 @@ export type ReportsDashboardProps = {
   initialDate: string;
   initialFrom: string;
   initialTo: string;
+  /** Today's business date for this outlet (its own time zone and day cut-off), not the browser's UTC day. */
+  today: string;
 };
 
 function formatRupees(paise: number): string {
@@ -76,6 +79,7 @@ export function ReportsDashboard({
   initialDate,
   initialFrom,
   initialTo,
+  today: todayStr,
 }: ReportsDashboardProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -103,32 +107,24 @@ export function ReportsDashboard({
   };
 
   const setPreset = (preset: "today" | "yesterday" | "week" | "month") => {
-    const today = new Date();
-    const todayStr = today.toISOString().split("T")[0]!;
-
     if (preset === "today") {
       setFromDate(todayStr);
       setToDate(todayStr);
       setBusinessDate(todayStr);
       applyDateFilter(todayStr, todayStr, todayStr);
     } else if (preset === "yesterday") {
-      const yest = new Date(today);
-      yest.setDate(yest.getDate() - 1);
-      const yestStr = yest.toISOString().split("T")[0]!;
+      const yestStr = addDays(todayStr, -1);
       setFromDate(yestStr);
       setToDate(yestStr);
       setBusinessDate(yestStr);
       applyDateFilter(yestStr, yestStr, yestStr);
     } else if (preset === "week") {
-      const weekAgo = new Date(today);
-      weekAgo.setDate(weekAgo.getDate() - 6);
-      const weekStr = weekAgo.toISOString().split("T")[0]!;
+      const weekStr = addDays(todayStr, -6);
       setFromDate(weekStr);
       setToDate(todayStr);
       applyDateFilter(weekStr, todayStr, todayStr);
     } else if (preset === "month") {
-      const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-      const monthStr = monthStart.toISOString().split("T")[0]!;
+      const monthStr = `${todayStr.slice(0, 8)}01`;
       setFromDate(monthStr);
       setToDate(todayStr);
       applyDateFilter(monthStr, todayStr, todayStr);
@@ -176,7 +172,7 @@ export function ReportsDashboard({
           <Button
             size="sm"
             variant={
-              fromDate === toDate && fromDate === new Date().toISOString().split("T")[0]
+              fromDate === toDate && fromDate === todayStr
                 ? "primary"
                 : "secondary"
             }
@@ -393,8 +389,20 @@ export function ReportsDashboard({
                   {formatRupees(initialOverview.totalBilledPaise)}
                 </p>
                 <span className="text-[11px] text-text-muted">
-                  {initialOverview.totalBillsCount} total bills
+                  {initialOverview.totalBillsCount} paid bills
                 </span>
+                {initialOverview.writtenOffPaise > 0 ? (
+                  <span className="mt-0.5 block text-[11px] text-text-muted">
+                    {formatRupees(initialOverview.writtenOffPaise)} written off at table close
+                  </span>
+                ) : null}
+                {initialOverview.openBillsCount > 0 ? (
+                  <span className="mt-0.5 block text-[11px] text-text-muted">
+                    Not counted: {initialOverview.openBillsCount} open{" "}
+                    {initialOverview.openBillsCount === 1 ? "bill" : "bills"},{" "}
+                    {formatRupees(initialOverview.outstandingPaise)} still to collect
+                  </span>
+                ) : null}
               </CardContent>
             </Card>
 
@@ -412,7 +420,7 @@ export function ReportsDashboard({
                 <p className="text-xl font-bold text-text mt-1">
                   {formatRupees(initialOverview.netSalesPaise)}
                 </p>
-                <span className="text-[11px] text-text-muted">Gross less discounts</span>
+                <span className="text-[11px] text-text-muted">Paid bills, before tax and service charge</span>
               </CardContent>
             </Card>
 
@@ -430,7 +438,7 @@ export function ReportsDashboard({
                 <p className="text-xl font-bold text-text mt-1">
                   {formatRupees(initialOverview.collectedPaise)}
                 </p>
-                <span className="text-[11px] text-emerald-600 font-medium">
+                <span className="text-[11px] text-text font-medium">
                   All tender received
                 </span>
               </CardContent>
@@ -565,7 +573,7 @@ export function ReportsDashboard({
                             <td className="py-2 text-right font-semibold text-text">
                               {formatRupees(d.totalBilledPaise)}
                             </td>
-                            <td className="py-2 text-right text-emerald-600 font-medium">
+                            <td className="py-2 text-right text-text font-medium">
                               {formatRupees(d.collectedPaise)}
                             </td>
                           </tr>
@@ -719,9 +727,9 @@ export function ReportsDashboard({
                 <div className="h-4 w-full bg-surface-sunken rounded-full overflow-hidden flex">
                   {initialPayments.methods.map((m, idx) => {
                     const colors = [
-                      "bg-emerald-500",
-                      "bg-blue-500",
-                      "bg-amber-500",
+                      "bg-success",
+                      "bg-info",
+                      "bg-warning",
                       "bg-purple-500",
                     ];
                     return (
@@ -738,9 +746,9 @@ export function ReportsDashboard({
                 <div className="flex flex-wrap gap-4 pt-2 text-xs">
                   {initialPayments.methods.map((m, idx) => {
                     const bgColors = [
-                      "bg-emerald-500",
-                      "bg-blue-500",
-                      "bg-amber-500",
+                      "bg-success",
+                      "bg-info",
+                      "bg-warning",
                       "bg-purple-500",
                     ];
                     return (
@@ -806,7 +814,7 @@ export function ReportsDashboard({
                 <p className="text-xl font-bold text-text mt-1">
                   {formatRupees(initialDiscounts.summary.voidsPaise)}
                 </p>
-                <span className="text-[11px] text-rose-600 font-medium">
+                <span className="text-[11px] text-danger font-medium">
                   {initialDiscounts.summary.voidsCount} voids logged
                 </span>
               </CardContent>

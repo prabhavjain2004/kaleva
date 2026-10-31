@@ -64,7 +64,7 @@ export default async function SubscriptionSettingsPage() {
               </CardDescription>
             </div>
             {org?.status === "pending_deletion" ? (
-              <div className="flex items-center gap-2 rounded-md bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-400">
+              <div className="flex items-center gap-2 rounded-md bg-warning/10 p-2 text-xs text-text">
                 <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
                 <span>Scheduled for deletion (30-day grace period).</span>
                 <ActionForm action={cancelDeletionAction} submit="Cancel Deletion" />
@@ -83,9 +83,9 @@ export default async function SubscriptionSettingsPage() {
                   key={m.metric}
                   className={`rounded-lg border p-4 ${
                     m.isLimitReached
-                      ? "border-red-500/40 bg-red-500/5"
+                      ? "border-danger/40 bg-danger/5"
                       : m.isNearLimit
-                      ? "border-amber-500/40 bg-amber-500/5"
+                      ? "border-warning/40 bg-warning/5"
                       : "border-border bg-surface"
                   }`}
                 >
@@ -99,13 +99,13 @@ export default async function SubscriptionSettingsPage() {
                   <div className="h-2 w-full rounded-full bg-surface-muted overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all ${
-                        m.isLimitReached ? "bg-red-500" : m.isNearLimit ? "bg-amber-500" : "bg-primary"
+                        m.isLimitReached ? "bg-danger" : m.isNearLimit ? "bg-warning" : "bg-primary"
                       }`}
                       style={{ width: `${m.percentage}%` }}
                     />
                   </div>
                   {m.isLimitReached ? (
-                    <p className="mt-2 text-xs text-red-600 dark:text-red-400">Limit reached</p>
+                    <p className="mt-2 text-xs text-danger">Limit reached</p>
                   ) : null}
                 </div>
               ))}
@@ -173,9 +173,9 @@ export default async function SubscriptionSettingsPage() {
 
       {/* Danger Zone: Restaurant Deletion (UX_8.6.1) */}
       {canManage && org?.status !== "pending_deletion" ? (
-        <Card className="border-red-500/30">
+        <Card className="border-danger/30">
           <CardHeader>
-            <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
+            <div className="flex items-center gap-2 text-danger">
               <ShieldAlert className="size-5" aria-hidden="true" />
               <CardTitle>Delete This Restaurant</CardTitle>
             </div>

@@ -1,15 +1,28 @@
-import { and, eq, gte, inArray, isNull, lte, not } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, lte, type SQL } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Tx } from "@/lib/db";
+import { excludeTestRows } from "@/lib/db/test-flag";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { emitEvent } from "@/lib/outbox";
+import { businessDate as businessDateAt, DEFAULT_CUTOFF, DEFAULT_TIMEZONE } from "@/lib/time";
 import { can, forTenant, type TenantContext } from "@/modules/access";
-import { assertBranchVisible } from "@/modules/tenancy";
+import { assertBranchVisible, currentBusinessDate, getBranchDetails } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
-import { bills, billLines, billAdjustments, payments, refunds } from "@/modules/billing";
+import {
+  bills,
+  billLines,
+  billAdjustments,
+  lockBusinessDay,
+  payments,
+  refunds,
+} from "@/modules/billing";
 import { orders, orderLines, tableSessions } from "@/modules/orders/schema";
 import { menuCategories, menuItems } from "@/modules/menu/schema";
+import { assertBusinessDate, assertReportRange, billNetSalesPaise } from "./figures";
 import { dailyCloses, type TenderSummaryItem } from "./schema";
+
+const DAY_MS = 86_400_000;
 
 export type ReportFilter = {
   branchId?: string;
@@ -29,6 +42,10 @@ export type OverviewReport = {
   collectedPaise: number;
   refundedPaise: number;
   netCollectedPaise: number;
+  /** Unpaid amounts given up when staff closed a table, on the bills paid in the range (issue #55). */
+  writtenOffPaise: number;
+  /** Bills that are open or part paid right now, with what is still to collect on them. They are not sales yet. */
+  openBillsCount: number;
   outstandingPaise: number;
   aovPaise: number;
   dailyTrend: {
@@ -99,6 +116,8 @@ export type DailyCloseView = {
   serviceChargePaise: number;
   discountsPaise: number;
   roundOffPaise: number;
+  /** Unpaid amounts given up when staff closed a table, on the bills settled on this day (issue #55). */
+  writtenOffPaise: number;
   expectedCashPaise: number;
   countedCashPaise: number | null;
   variancePaise: number | null;
@@ -113,8 +132,29 @@ export type DailyCloseView = {
   reopenReason: string | null;
 };
 
-function formatIsoDate(d: Date): string {
-  return d.toISOString().split("T")[0]!;
+/**
+ * Sales are paid bills (a bill that is only open is not a sale yet), placed on the business date the bill was paid in full,
+ * which is its invoice date. Practice orders never count (issue #49). `from` and `to` are the outlet's business dates, not
+ * UTC days (issue #47).
+ */
+function paidBillConditions(filter: ReportFilter): SQL[] {
+  const conditions: SQL[] = [eq(bills.status, "paid"), excludeTestRows(bills.isTest)];
+  if (filter.branchId) conditions.push(eq(bills.branchId, filter.branchId));
+  if (filter.from) conditions.push(gte(bills.invoiceDate, filter.from));
+  if (filter.to) conditions.push(lte(bills.invoiceDate, filter.to));
+  return conditions;
+}
+
+/** Payments and refunds carry the business date they were taken or paid out on. Practice rows are left out. */
+function moneyConditions(
+  table: { branchId: AnyPgColumn; businessDate: AnyPgColumn; isTest: AnyPgColumn },
+  filter: ReportFilter,
+): SQL[] {
+  const conditions: SQL[] = [excludeTestRows(table.isTest)];
+  if (filter.branchId) conditions.push(eq(table.branchId, filter.branchId));
+  if (filter.from) conditions.push(gte(table.businessDate, filter.from));
+  if (filter.to) conditions.push(lte(table.businessDate, filter.to));
+  return conditions;
 }
 
 /**
@@ -126,29 +166,17 @@ export const getOverviewReport = defineService(
     if (!can(ctx, "reports.view", { branchId: filter.branchId })) {
       throw AppError.forbidden("You do not have access to view reports.");
     }
+    assertReportRange(filter);
 
     return forTenant(ctx, async (tx: Tx) => {
       if (filter.branchId) {
         await assertBranchVisible(tx, filter.branchId);
       }
 
-      const conditions = [not(eq(bills.status, "void"))];
-      if (filter.branchId) {
-        conditions.push(eq(bills.branchId, filter.branchId));
-      }
-      if (filter.from) {
-        const fromDate = new Date(`${filter.from}T00:00:00Z`);
-        conditions.push(gte(bills.createdAt, fromDate));
-      }
-      if (filter.to) {
-        const toDate = new Date(`${filter.to}T23:59:59.999Z`);
-        conditions.push(lte(bills.createdAt, toDate));
-      }
-
       const matchBills = await tx
         .select()
         .from(bills)
-        .where(and(...conditions));
+        .where(and(...paidBillConditions(filter)));
 
       const totalBillsCount = matchBills.length;
       let totalBilledPaise = 0;
@@ -158,49 +186,74 @@ export const getOverviewReport = defineService(
       let taxesPaise = 0;
       let serviceChargePaise = 0;
       let roundOffPaise = 0;
-      let collectedPaise = 0;
-      let refundedPaise = 0;
-      let outstandingPaise = 0;
+      let writtenOffPaise = 0;
 
       const dailyMap = new Map<
         string,
         { totalBilledPaise: number; netSalesPaise: number; billsCount: number; collectedPaise: number }
       >();
+      const dayStat = (date: string) => {
+        let stat = dailyMap.get(date);
+        if (!stat) {
+          stat = { totalBilledPaise: 0, netSalesPaise: 0, billsCount: 0, collectedPaise: 0 };
+          dailyMap.set(date, stat);
+        }
+        return stat;
+      };
 
       for (const b of matchBills) {
+        const billNet = billNetSalesPaise(b);
         totalBilledPaise += b.totalPaise;
-        subtotalAdd: {
-          grossSalesPaise += b.subtotalPaise;
-          discountsPaise += b.discountPaise;
-          netSalesPaise += Math.max(0, b.subtotalPaise - b.discountPaise);
-          taxesPaise += b.taxTotalPaise;
-          serviceChargePaise += b.serviceChargePaise;
-          roundOffPaise += b.roundOffPaise;
-          collectedPaise += b.paidPaise;
-          refundedPaise += b.refundedPaise;
-          if (b.status !== "paid") {
-            outstandingPaise += b.duePaise;
-          }
-        }
+        grossSalesPaise += b.subtotalPaise;
+        discountsPaise += b.discountPaise;
+        netSalesPaise += billNet;
+        taxesPaise += b.taxTotalPaise;
+        serviceChargePaise += b.serviceChargePaise;
+        roundOffPaise += b.roundOffPaise;
+        writtenOffPaise += b.writtenOffPaise;
 
-        const dateKey = formatIsoDate(b.createdAt);
-        const dayStat = dailyMap.get(dateKey) ?? {
-          totalBilledPaise: 0,
-          netSalesPaise: 0,
-          billsCount: 0,
-          collectedPaise: 0,
-        };
-        dayStat.totalBilledPaise += b.totalPaise;
-        dayStat.netSalesPaise += Math.max(0, b.subtotalPaise - b.discountPaise);
-        dayStat.billsCount += 1;
-        dayStat.collectedPaise += b.paidPaise;
-        dailyMap.set(dateKey, dayStat);
+        const stat = dayStat(b.invoiceDate ?? "");
+        stat.totalBilledPaise += b.totalPaise;
+        stat.netSalesPaise += billNet;
+        stat.billsCount += 1;
       }
+
+      // Money in and out is counted on the day it moved, not on the day the bill was made (issue #47).
+      const paymentRows = await tx
+        .select({ amountPaise: payments.amountPaise, businessDate: payments.businessDate })
+        .from(payments)
+        .where(and(...moneyConditions(payments, filter)));
+      let collectedPaise = 0;
+      for (const p of paymentRows) {
+        collectedPaise += p.amountPaise;
+        dayStat(p.businessDate).collectedPaise += p.amountPaise;
+      }
+
+      const refundRows = await tx
+        .select({ amountPaise: refunds.amountPaise })
+        .from(refunds)
+        .where(and(...moneyConditions(refunds, filter)));
+      const refundedPaise = refundRows.reduce((sum, r) => sum + r.amountPaise, 0);
+
+      // Bills still open are shown on their own. They have no business date yet, so this is how things stand now.
+      const openConditions: SQL[] = [
+        inArray(bills.status, ["open", "partially_paid"]),
+        gt(bills.totalPaise, 0),
+        excludeTestRows(bills.isTest),
+      ];
+      if (filter.branchId) openConditions.push(eq(bills.branchId, filter.branchId));
+      const openBills = await tx
+        .select({ duePaise: bills.duePaise })
+        .from(bills)
+        .where(and(...openConditions));
+      const openBillsCount = openBills.length;
+      const outstandingPaise = openBills.reduce((sum, b) => sum + b.duePaise, 0);
 
       const netCollectedPaise = Math.max(0, collectedPaise - refundedPaise);
       const aovPaise = totalBillsCount > 0 ? Math.round(totalBilledPaise / totalBillsCount) : 0;
 
       const dailyTrend = Array.from(dailyMap.entries())
+        .filter(([date]) => date !== "")
         .map(([date, val]) => ({
           date,
           totalBilledPaise: val.totalBilledPaise,
@@ -208,7 +261,7 @@ export const getOverviewReport = defineService(
           billsCount: val.billsCount,
           collectedPaise: val.collectedPaise,
         }))
-        .sort((a, b) => a.date.localeCompare(b.date));
+        .sort((x, y) => x.date.localeCompare(y.date));
 
       return {
         totalBillsCount,
@@ -222,6 +275,8 @@ export const getOverviewReport = defineService(
         collectedPaise,
         refundedPaise,
         netCollectedPaise,
+        writtenOffPaise,
+        openBillsCount,
         outstandingPaise,
         aovPaise,
         dailyTrend,
@@ -242,16 +297,15 @@ export const getItemPerformanceReport = defineService(
     if (!can(ctx, "reports.view", { branchId: filter.branchId })) {
       throw AppError.forbidden("You do not have access to view reports.");
     }
+    assertReportRange(filter);
 
     return forTenant(ctx, async (tx: Tx) => {
       if (filter.branchId) await assertBranchVisible(tx, filter.branchId);
 
-      const billConditions = [not(eq(bills.status, "void"))];
-      if (filter.branchId) billConditions.push(eq(bills.branchId, filter.branchId));
-      if (filter.from) billConditions.push(gte(bills.createdAt, new Date(`${filter.from}T00:00:00Z`)));
-      if (filter.to) billConditions.push(lte(bills.createdAt, new Date(`${filter.to}T23:59:59.999Z`)));
-
-      const matchBills = await tx.select({ id: bills.id }).from(bills).where(and(...billConditions));
+      const matchBills = await tx
+        .select({ id: bills.id })
+        .from(bills)
+        .where(and(...paidBillConditions(filter)));
       if (matchBills.length === 0) return { items: [], categories: [] };
 
       const billIds = matchBills.map((b) => b.id);
@@ -366,19 +420,15 @@ export const getPaymentMethodsReport = defineService(
     if (!can(ctx, "reports.view", { branchId: filter.branchId })) {
       throw AppError.forbidden("You do not have access to view reports.");
     }
+    assertReportRange(filter);
 
     return forTenant(ctx, async (tx: Tx) => {
       if (filter.branchId) await assertBranchVisible(tx, filter.branchId);
 
-      const payConditions = [];
-      if (filter.branchId) payConditions.push(eq(payments.branchId, filter.branchId));
-      if (filter.from) payConditions.push(gte(payments.createdAt, new Date(`${filter.from}T00:00:00Z`)));
-      if (filter.to) payConditions.push(lte(payments.createdAt, new Date(`${filter.to}T23:59:59.999Z`)));
-
       const rows = await tx
         .select()
         .from(payments)
-        .where(payConditions.length > 0 ? and(...payConditions) : undefined);
+        .where(and(...moneyConditions(payments, filter)));
 
       const methodMap = new Map<string, { count: number; amountPaise: number }>();
       let totalCollectedPaise = 0;
@@ -391,15 +441,10 @@ export const getPaymentMethodsReport = defineService(
         methodMap.set(p.method, m);
       }
 
-      const refConditions = [];
-      if (filter.branchId) refConditions.push(eq(refunds.branchId, filter.branchId));
-      if (filter.from) refConditions.push(gte(refunds.createdAt, new Date(`${filter.from}T00:00:00Z`)));
-      if (filter.to) refConditions.push(lte(refunds.createdAt, new Date(`${filter.to}T23:59:59.999Z`)));
-
       const refRows = await tx
         .select()
         .from(refunds)
-        .where(refConditions.length > 0 ? and(...refConditions) : undefined);
+        .where(and(...moneyConditions(refunds, filter)));
 
       const totalRefundedPaise = refRows.reduce((sum, r) => sum + r.amountPaise, 0);
 
@@ -427,19 +472,40 @@ export const getDiscountsAndVoidsReport = defineService(
     if (!can(ctx, "reports.view", { branchId: filter.branchId })) {
       throw AppError.forbidden("You do not have access to view reports.");
     }
+    assertReportRange(filter);
 
     return forTenant(ctx, async (tx: Tx) => {
       if (filter.branchId) await assertBranchVisible(tx, filter.branchId);
 
-      const adjConditions = [];
+      // An adjustment has a time, not a business date. Fetch a window wide enough to hold every outlet's days (time zones
+      // differ by at most a day, plus the cut-off), then keep the ones whose business date is in range (issue #47).
+      const adjConditions: SQL[] = [excludeTestRows(billAdjustments.isTest)];
       if (filter.branchId) adjConditions.push(eq(billAdjustments.branchId, filter.branchId));
-      if (filter.from) adjConditions.push(gte(billAdjustments.createdAt, new Date(`${filter.from}T00:00:00Z`)));
-      if (filter.to) adjConditions.push(lte(billAdjustments.createdAt, new Date(`${filter.to}T23:59:59.999Z`)));
+      if (filter.from) {
+        adjConditions.push(gte(billAdjustments.createdAt, new Date(Date.parse(`${filter.from}T00:00:00Z`) - 2 * DAY_MS)));
+      }
+      if (filter.to) {
+        adjConditions.push(lte(billAdjustments.createdAt, new Date(Date.parse(`${filter.to}T00:00:00Z`) + 3 * DAY_MS)));
+      }
 
-      const rows = await tx
+      const candidateRows = await tx
         .select()
         .from(billAdjustments)
-        .where(adjConditions.length > 0 ? and(...adjConditions) : undefined);
+        .where(and(...adjConditions));
+
+      const clocks = new Map<string, { timezone: string; cutoff: string }>();
+      for (const branchId of new Set(candidateRows.map((r) => r.branchId))) {
+        const details = await getBranchDetails(tx, branchId);
+        clocks.set(branchId, {
+          timezone: details?.timezone ?? DEFAULT_TIMEZONE,
+          cutoff: details?.businessDayCutoff ?? DEFAULT_CUTOFF,
+        });
+      }
+      const rows = candidateRows.filter((r) => {
+        const clock = clocks.get(r.branchId)!;
+        const day = businessDateAt(r.createdAt, clock.timezone, clock.cutoff);
+        return (!filter.from || day >= filter.from) && (!filter.to || day <= filter.to);
+      });
 
       let percentDiscountsCount = 0;
       let percentDiscountsPaise = 0;
@@ -524,6 +590,220 @@ export const getDiscountsAndVoidsReport = defineService(
   },
 );
 
+type DailyCloseRow = typeof dailyCloses.$inferSelect;
+
+function viewOfClose(existing: DailyCloseRow, branchId: string, businessDate: string): DailyCloseView {
+  return {
+    id: existing.id,
+    branchId,
+    businessDate,
+    isClosed: existing.status === "closed",
+    status: existing.status as "closed" | "reopened",
+    totalBillsCount: existing.totalBillsCount,
+    totalBilledPaise: existing.totalBilledPaise,
+    netSalesPaise: existing.netSalesPaise,
+    taxesPaise: existing.taxesPaise,
+    serviceChargePaise: existing.serviceChargePaise,
+    discountsPaise: existing.discountsPaise,
+    roundOffPaise: existing.roundOffPaise,
+    writtenOffPaise: existing.writtenOffPaise,
+    expectedCashPaise: existing.expectedCashPaise,
+    countedCashPaise: existing.countedCashPaise,
+    variancePaise: existing.variancePaise,
+    byMethod: existing.byMethod,
+    openSessionsCount: existing.openSessionsCount,
+    unsettledPaise: existing.unsettledPaise,
+    notes: existing.notes,
+    closedById: existing.closedById,
+    closedAt: existing.closedAt.toISOString(),
+    reopenedById: existing.reopenedById,
+    reopenedAt: existing.reopenedAt ? existing.reopenedAt.toISOString() : null,
+    reopenReason: existing.reopenReason,
+  };
+}
+
+/**
+ * The figures of one business day as they stand now, worked out inside the caller's transaction. Sales are bills paid in full on
+ * that business date. Cash is every cash payment taken on that date less every cash refund paid out on that date, whatever day
+ * the payment was on (issue #47). Practice orders are left out (issue #49). `unsettledOrdersCount` counts orders on open tables
+ * that nobody has paid for yet, which stop the day from being closed.
+ */
+async function computeLiveDayTx(
+  tx: Tx,
+  branchId: string,
+  businessDate: string,
+): Promise<{ view: DailyCloseView; unsettledOrdersCount: number }> {
+  const day = { branchId, from: businessDate, to: businessDate };
+
+  const dateBills = await tx
+    .select()
+    .from(bills)
+    .where(and(...paidBillConditions(day)));
+
+  const totalBillsCount = dateBills.length;
+  let totalBilledPaise = 0;
+  let netSalesPaise = 0;
+  let taxesPaise = 0;
+  let serviceChargePaise = 0;
+  let discountsPaise = 0;
+  let roundOffPaise = 0;
+  let writtenOffPaise = 0;
+
+  for (const b of dateBills) {
+    totalBilledPaise += b.totalPaise;
+    netSalesPaise += billNetSalesPaise(b);
+    taxesPaise += b.taxTotalPaise;
+    serviceChargePaise += b.serviceChargePaise;
+    discountsPaise += b.discountPaise;
+    roundOffPaise += b.roundOffPaise;
+    writtenOffPaise += b.writtenOffPaise;
+  }
+
+  const datePayments = await tx
+    .select()
+    .from(payments)
+    .where(and(...moneyConditions(payments, day)));
+
+  const byMethod: Record<string, TenderSummaryItem> = {};
+  let expectedCashPaise = 0;
+
+  for (const p of datePayments) {
+    const item = byMethod[p.method] ?? { count: 0, amountPaise: 0 };
+    item.count += 1;
+    item.amountPaise += p.amountPaise;
+    byMethod[p.method] = item;
+    if (p.method === "cash") {
+      expectedCashPaise += p.amountPaise;
+    }
+  }
+
+  // A cash refund comes out of today's drawer, even when the payment it refunds was taken on another day.
+  const dateRefunds = await tx
+    .select({ amountPaise: refunds.amountPaise, paymentId: refunds.paymentId })
+    .from(refunds)
+    .where(and(...moneyConditions(refunds, day)));
+
+  const refundedPaymentIds = [...new Set(dateRefunds.map((r) => r.paymentId).filter((id): id is string => Boolean(id)))];
+  const refundedPayments =
+    refundedPaymentIds.length > 0
+      ? await tx
+          .select({ id: payments.id, method: payments.method })
+          .from(payments)
+          .where(inArray(payments.id, refundedPaymentIds))
+      : [];
+  const cashPaymentIds = new Set(refundedPayments.filter((p) => p.method === "cash").map((p) => p.id));
+
+  let cashRefundsPaise = 0;
+  for (const r of dateRefunds) {
+    if (r.paymentId && cashPaymentIds.has(r.paymentId)) {
+      cashRefundsPaise += r.amountPaise;
+    }
+  }
+
+  // Not clamped at zero: a day that pays out more cash than it takes in has a negative expected cash, and the drawer should be
+  // short by that much.
+  expectedCashPaise -= cashRefundsPaise;
+  if (cashRefundsPaise > 0) {
+    const cash = byMethod["cash"] ?? { count: 0, amountPaise: 0 };
+    cash.amountPaise -= cashRefundsPaise;
+    byMethod["cash"] = cash;
+  }
+
+  // Open tables and the food on them that nobody has paid for. Practice tables do not count.
+  const openSessions = await tx
+    .select({ id: tableSessions.id })
+    .from(tableSessions)
+    .where(
+      and(eq(tableSessions.branchId, branchId), isNull(tableSessions.closedAt), excludeTestRows(tableSessions.isTest)),
+    );
+
+  const openSessionsCount = openSessions.length;
+  let unsettledPaise = 0;
+  let unsettledOrdersCount = 0;
+
+  if (openSessionsCount > 0) {
+    const openOrders = await tx
+      .select({ totalPaise: orders.totalPaise, status: orders.status })
+      .from(orders)
+      .where(
+        and(
+          inArray(
+            orders.tableSessionId,
+            openSessions.map((s) => s.id),
+          ),
+          inArray(orders.status, ["pending_confirmation", "confirmed", "in_preparation", "ready", "served"]),
+          lte(orders.businessDate, businessDate),
+          excludeTestRows(orders.isTest),
+        ),
+      );
+    unsettledOrdersCount = openOrders.length;
+    unsettledPaise = openOrders
+      .filter((o) => o.status !== "pending_confirmation")
+      .reduce((sum, o) => sum + o.totalPaise, 0);
+  }
+
+  return {
+    unsettledOrdersCount,
+    view: {
+      branchId,
+      businessDate,
+      isClosed: false,
+      status: "open",
+      totalBillsCount,
+      totalBilledPaise,
+      netSalesPaise,
+      taxesPaise,
+      serviceChargePaise,
+      discountsPaise,
+      roundOffPaise,
+      writtenOffPaise,
+      expectedCashPaise,
+      countedCashPaise: null,
+      variancePaise: null,
+      byMethod,
+      openSessionsCount,
+      unsettledPaise,
+      notes: null,
+      closedById: null,
+      closedAt: null,
+      reopenedById: null,
+      reopenedAt: null,
+      reopenReason: null,
+    },
+  };
+}
+
+/** The saved close of a day if there is one, otherwise the day as it stands now. */
+async function loadDailyCloseTx(
+  tx: Tx,
+  branchId: string,
+  businessDate: string,
+): Promise<{ view: DailyCloseView; unsettledOrdersCount: number }> {
+  const [existing] = await tx
+    .select()
+    .from(dailyCloses)
+    .where(and(eq(dailyCloses.branchId, branchId), eq(dailyCloses.businessDate, businessDate)))
+    .limit(1);
+
+  // A day that is closed is a signed-off snapshot. A day that was reopened is worked out afresh, so the figures include what
+  // was fixed, but it keeps the row so it can be closed again.
+  if (existing && existing.status === "closed") {
+    return { view: viewOfClose(existing, branchId, businessDate), unsettledOrdersCount: 0 };
+  }
+  const live = await computeLiveDayTx(tx, branchId, businessDate);
+  if (existing) {
+    live.view = {
+      ...live.view,
+      id: existing.id,
+      status: "reopened",
+      reopenedById: existing.reopenedById,
+      reopenedAt: existing.reopenedAt ? existing.reopenedAt.toISOString() : null,
+      reopenReason: existing.reopenReason,
+    };
+  }
+  return live;
+}
+
 /**
  * 7.2: Fetches current status or preview of a business day for daily close.
  */
@@ -533,178 +813,11 @@ export const getDailyCloseStatus = defineService(
     if (!can(ctx, "reports.view", { branchId }) && !can(ctx, "billing.view", { branchId })) {
       throw AppError.forbidden("You do not have permission to view daily close.");
     }
+    assertBusinessDate(businessDate);
 
     return forTenant(ctx, async (tx: Tx) => {
       await assertBranchVisible(tx, branchId);
-
-      // Check if already closed
-      const [existing] = await tx
-        .select()
-        .from(dailyCloses)
-        .where(and(eq(dailyCloses.branchId, branchId), eq(dailyCloses.businessDate, businessDate)))
-        .limit(1);
-
-      if (existing) {
-        return {
-          id: existing.id,
-          branchId,
-          businessDate,
-          isClosed: existing.status === "closed",
-          status: existing.status as "closed" | "reopened",
-          totalBillsCount: existing.totalBillsCount,
-          totalBilledPaise: existing.totalBilledPaise,
-          netSalesPaise: existing.netSalesPaise,
-          taxesPaise: existing.taxesPaise,
-          serviceChargePaise: existing.serviceChargePaise,
-          discountsPaise: existing.discountsPaise,
-          roundOffPaise: existing.roundOffPaise,
-          expectedCashPaise: existing.expectedCashPaise,
-          countedCashPaise: existing.countedCashPaise,
-          variancePaise: existing.variancePaise,
-          byMethod: existing.byMethod,
-          openSessionsCount: existing.openSessionsCount,
-          unsettledPaise: existing.unsettledPaise,
-          notes: existing.notes,
-          closedById: existing.closedById,
-          closedAt: existing.closedAt.toISOString(),
-          reopenedById: existing.reopenedById,
-          reopenedAt: existing.reopenedAt ? existing.reopenedAt.toISOString() : null,
-          reopenReason: existing.reopenReason,
-        };
-      }
-
-      // Compute live state for this business date
-      const fromDate = new Date(`${businessDate}T00:00:00Z`);
-      const toDate = new Date(`${businessDate}T23:59:59.999Z`);
-
-      const dateBills = await tx
-        .select()
-        .from(bills)
-        .where(
-          and(
-            eq(bills.branchId, branchId),
-            gte(bills.createdAt, fromDate),
-            lte(bills.createdAt, toDate),
-            not(eq(bills.status, "void")),
-          ),
-        );
-
-      const totalBillsCount = dateBills.length;
-      let totalBilledPaise = 0;
-      let netSalesPaise = 0;
-      let taxesPaise = 0;
-      let serviceChargePaise = 0;
-      let discountsPaise = 0;
-      let roundOffPaise = 0;
-
-      for (const b of dateBills) {
-        totalBilledPaise += b.totalPaise;
-        netSalesPaise += Math.max(0, b.subtotalPaise - b.discountPaise);
-        taxesPaise += b.taxTotalPaise;
-        serviceChargePaise += b.serviceChargePaise;
-        discountsPaise += b.discountPaise;
-        roundOffPaise += b.roundOffPaise;
-      }
-
-      const datePayments = await tx
-        .select()
-        .from(payments)
-        .where(
-          and(
-            eq(payments.branchId, branchId),
-            gte(payments.createdAt, fromDate),
-            lte(payments.createdAt, toDate),
-          ),
-        );
-
-      const byMethod: Record<string, TenderSummaryItem> = {};
-      let expectedCashPaise = 0;
-
-      for (const p of datePayments) {
-        const item = byMethod[p.method] ?? { count: 0, amountPaise: 0 };
-        item.count += 1;
-        item.amountPaise += p.amountPaise;
-        byMethod[p.method] = item;
-        if (p.method === "cash") {
-          expectedCashPaise += p.amountPaise;
-        }
-      }
-
-      // Subtract cash refunds from expected cash
-      const dateRefunds = await tx
-        .select({ id: refunds.id, amountPaise: refunds.amountPaise, paymentId: refunds.paymentId })
-        .from(refunds)
-        .where(
-          and(
-            eq(refunds.branchId, branchId),
-            gte(refunds.createdAt, fromDate),
-            lte(refunds.createdAt, toDate),
-          ),
-        );
-
-      const cashPaymentIds = new Set(
-        datePayments.filter((p) => p.method === "cash").map((p) => p.id),
-      );
-      let cashRefundsPaise = 0;
-      for (const r of dateRefunds) {
-        if (r.paymentId && cashPaymentIds.has(r.paymentId)) {
-          cashRefundsPaise += r.amountPaise;
-        }
-      }
-
-      expectedCashPaise = Math.max(0, expectedCashPaise - cashRefundsPaise);
-      if (byMethod["cash"] && cashRefundsPaise > 0) {
-        byMethod["cash"].amountPaise = Math.max(0, byMethod["cash"].amountPaise - cashRefundsPaise);
-      }
-
-      // Check open sessions and unsettled orders
-      const openSessions = await tx
-        .select()
-        .from(tableSessions)
-        .where(and(eq(tableSessions.branchId, branchId), isNull(tableSessions.closedAt)));
-
-      const openSessionsCount = openSessions.length;
-      let unsettledPaise = 0;
-
-      if (openSessionsCount > 0) {
-        const openSessionIds = openSessions.map((s) => s.id);
-        const openOrders = await tx
-          .select({ totalPaise: orders.totalPaise })
-          .from(orders)
-          .where(
-            and(
-              inArray(orders.tableSessionId, openSessionIds),
-              inArray(orders.status, ["confirmed", "in_preparation", "ready", "served"]),
-            ),
-          );
-        unsettledPaise = openOrders.reduce((sum, o) => sum + o.totalPaise, 0);
-      }
-
-      return {
-        branchId,
-        businessDate,
-        isClosed: false,
-        status: "open",
-        totalBillsCount,
-        totalBilledPaise,
-        netSalesPaise,
-        taxesPaise,
-        serviceChargePaise,
-        discountsPaise,
-        roundOffPaise,
-        expectedCashPaise,
-        countedCashPaise: null,
-        variancePaise: null,
-        byMethod,
-        openSessionsCount,
-        unsettledPaise,
-        notes: null,
-        closedById: null,
-        closedAt: null,
-        reopenedById: null,
-        reopenedAt: null,
-        reopenReason: null,
-      };
+      return (await loadDailyCloseTx(tx, branchId, businessDate)).view;
     });
   },
 );
@@ -718,6 +831,10 @@ export type CloseDayInput = {
 
 /**
  * 7.2: Formally closes a business day with counted cash reconciliation (Tech_7.2.1, PRD_7.2).
+ *
+ * Decisions (issue #48, braindump A-series): a day cannot be closed while a table still has orders nobody has paid for, so
+ * nothing that belongs to the day is left to land after it; the date must be a real date that is not in the future; and once
+ * closed, the day takes no payment or refund until an Administrator reopens it.
  */
 export const closeDay = defineService(
   "reports.closeDay",
@@ -726,8 +843,10 @@ export const closeDay = defineService(
       throw AppError.forbidden("You do not have permission to close the business day.");
     }
 
-    if (input.countedCashPaise < 0) {
-      throw AppError.validation("Counted cash cannot be negative.", {
+    assertBusinessDate(input.businessDate);
+
+    if (!Number.isInteger(input.countedCashPaise) || input.countedCashPaise < 0) {
+      throw AppError.validation("Counted cash must be a whole number of paise, zero or more.", {
         countedCashPaise: ["Enter a valid cash amount."],
       });
     }
@@ -735,9 +854,25 @@ export const closeDay = defineService(
     return forTenant(ctx, async (tx: Tx) => {
       await assertBranchVisible(tx, input.branchId);
 
-      const live = await getDailyCloseStatus(ctx, input.branchId, input.businessDate);
+      const today = await currentBusinessDate(tx, input.branchId);
+      if (input.businessDate > today) {
+        throw AppError.validation("You cannot close a day that has not started yet.", {
+          businessDate: [`Choose ${today} or an earlier date.`],
+        });
+      }
+
+      // Wait for any payment or refund being recorded on this day, then keep new ones out until this close is written.
+      await lockBusinessDay(tx, input.branchId, input.businessDate);
+
+      const { view: live, unsettledOrdersCount } = await loadDailyCloseTx(tx, input.branchId, input.businessDate);
       if (live.isClosed) {
         throw AppError.rule("This business day is already closed.");
+      }
+      if (unsettledOrdersCount > 0) {
+        throw AppError.rule(
+          `${unsettledOrdersCount} ${unsettledOrdersCount === 1 ? "order is" : "orders are"} still open on a table. Collect payment or cancel ${unsettledOrdersCount === 1 ? "it" : "them"} before closing the day.`,
+          { unsettledOrdersCount },
+        );
       }
 
       const variancePaise = input.countedCashPaise - live.expectedCashPaise;
@@ -757,6 +892,7 @@ export const closeDay = defineService(
             taxesPaise: live.taxesPaise,
             serviceChargePaise: live.serviceChargePaise,
             roundOffPaise: live.roundOffPaise,
+            writtenOffPaise: live.writtenOffPaise,
             expectedCashPaise: live.expectedCashPaise,
             countedCashPaise: input.countedCashPaise,
             variancePaise,
@@ -790,6 +926,7 @@ export const closeDay = defineService(
             taxesPaise: live.taxesPaise,
             serviceChargePaise: live.serviceChargePaise,
             roundOffPaise: live.roundOffPaise,
+            writtenOffPaise: live.writtenOffPaise,
             expectedCashPaise: live.expectedCashPaise,
             countedCashPaise: input.countedCashPaise,
             variancePaise,
@@ -872,8 +1009,11 @@ export const reopenDay = defineService(
       });
     }
 
+    assertBusinessDate(input.businessDate);
+
     return forTenant(ctx, async (tx: Tx) => {
       await assertBranchVisible(tx, input.branchId);
+      await lockBusinessDay(tx, input.branchId, input.businessDate);
 
       const [existing] = await tx
         .select()

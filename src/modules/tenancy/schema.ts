@@ -100,6 +100,11 @@ export const branches = pgTable(
     timezone: text("timezone").notNull().default("Asia/Kolkata"),
     /** Business-day cut-off as HH:MM (Tech_0.7.6). */
     businessDayCutoff: text("business_day_cutoff").notNull().default("04:00"),
+    /**
+     * The outlet's part of every invoice number it issues: B1, B2, ... Set once when the outlet is created and never worked out
+     * again, so an outlet that is archived or reordered cannot hand its code to another outlet (issue #62).
+     */
+    invoiceCode: text("invoice_code").notNull(),
     addressLine1: text("address_line1"),
     addressLine2: text("address_line2"),
     city: text("city"),
@@ -112,6 +117,8 @@ export const branches = pgTable(
     index("branches_org_idx").on(t.organizationId),
     // Lets other tables point at an outlet together with its restaurant, so they cannot cross restaurants.
     unique("branches_id_org_uq").on(t.id, t.organizationId),
+    // One GSTIN covers every outlet of a restaurant, so two outlets must never share an invoice code.
+    uniqueIndex("branches_org_invoice_code_uq").on(t.organizationId, t.invoiceCode),
     check("branches_status_chk", sql`${t.status} in ('active', 'archived')`),
     check("branches_cutoff_chk", sql`${t.businessDayCutoff} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
     ...tenantPolicies("branches"),

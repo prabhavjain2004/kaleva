@@ -35,6 +35,8 @@ export const dailyCloses = pgTable(
     taxesPaise: paise("taxes_paise").notNull().default(0),
     serviceChargePaise: paise("service_charge_paise").notNull().default(0),
     roundOffPaise: paise("round_off_paise").notNull().default(0),
+    /** Bills settled on this day by closing a table with money still owing (issue #55). */
+    writtenOffPaise: paise("written_off_paise").notNull().default(0),
 
     expectedCashPaise: paise("expected_cash_paise").notNull().default(0),
     countedCashPaise: paise("counted_cash_paise").notNull().default(0),

@@ -26,6 +26,7 @@ const REASON: Record<string, string> = {
   order_earned: "Earned on a bill",
   reward_redeemed: "Used on a bill",
   manual_adjustment: "Changed by hand",
+  refund_reversed: "Taken back after a refund",
   bonus: "Bonus",
 };
 

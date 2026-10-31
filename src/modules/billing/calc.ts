@@ -74,7 +74,8 @@ export type BillCalculationResult = {
  * 4. Service charge is computed on the discounted subtotal.
  * 5. Tax is computed per line:
  *    - Tax-exclusive: on line net amount (+ share of taxable service charge).
- *    - Tax-inclusive: extracted from line net amount (Tech_6.1.3).
+ *    - Tax-inclusive: extracted from line net amount (Tech_6.1.3), plus tax on the line's share of a taxable service
+ *      charge, which is added on top of the price.
  * 6. A round-off line brings the total to the nearest rupee, shown separately.
  */
 export function calculateBill(params: {
@@ -182,98 +183,69 @@ export function calculateBill(params: {
   // Tax map: key -> { rateName, rateBp, taxablePaise, taxPaise }
   const taxMap = new Map<string, TaxBreakupItem>();
 
-  let calculatedLines: CalculatedLine[] = [];
+  // A taxable service charge is spread over the lines in proportion to what each one cost, so each share is taxed at its own
+  // line's rate, whether menu prices include tax or not (issue #51).
+  const activeNetAmounts = linesWithNet.map((l) => l.netPaise);
+  const serviceChargeShares =
+    serviceCharge.taxable && serviceChargePaise > 0
+      ? allocate(serviceChargePaise, activeNetAmounts)
+      : activeNetAmounts.map(() => 0);
 
-  if (pricingMode === "tax_inclusive") {
-    // Tax is extracted from net line amounts
-    calculatedLines = linesWithNet.map((l) => {
-      let taxPaise: Paise = 0;
-      if (l.netPaise > 0 && l.input.taxRateBp > 0) {
+  // Tax that is already inside the menu prices. Zero in tax-exclusive mode.
+  let includedTaxPaise: Paise = 0;
+
+  const calculatedLines: CalculatedLine[] = linesWithNet.map((l, index) => {
+    const share = serviceChargeShares[index] ?? 0;
+    let taxPaise: Paise = 0;
+    if (l.netPaise > 0 && l.input.taxRateBp > 0) {
+      let taxablePaise: Paise;
+      if (pricingMode === "tax_inclusive") {
+        // The line's tax is extracted from the price (Tech_6.1.3). The service charge sits on top of the price, so its tax is
+        // added, as the cart does (priceCart) and as braindump A44 says.
         const extracted = extractInclusiveTax(l.netPaise, l.input.taxRateBp);
-        taxPaise = extracted.tax;
-
-        const key = `${l.input.taxRateName}_${l.input.taxRateBp}`;
-        const existing = taxMap.get(key) ?? {
-          rateName: l.input.taxRateName,
-          rateBp: l.input.taxRateBp,
-          taxablePaise: 0,
-          taxPaise: 0,
-        };
-        existing.taxablePaise += extracted.net;
-        existing.taxPaise += taxPaise;
-        taxMap.set(key, existing);
+        includedTaxPaise += extracted.tax;
+        taxPaise = extracted.tax + mulBps(share, l.input.taxRateBp);
+        taxablePaise = extracted.net + share;
+      } else {
+        taxablePaise = l.netPaise + share;
+        taxPaise = mulBps(taxablePaise, l.input.taxRateBp);
       }
 
-      return {
-        id: l.input.id,
-        itemName: l.input.itemName,
-        variantName: l.input.variantName,
-        quantity: l.input.quantity,
-        unitPricePaise: l.input.unitPricePaise,
-        modifiersPricePaise: l.input.modifiersPricePaise,
-        grossPaise: l.grossPaise,
-        discountPaise: l.discountPaise,
-        netPaise: l.netPaise,
-        taxRateName: l.input.taxRateName,
-        taxRateBp: l.input.taxRateBp,
-        taxPaise,
-        status: l.status,
+      const key = `${l.input.taxRateName}_${l.input.taxRateBp}`;
+      const existing = taxMap.get(key) ?? {
+        rateName: l.input.taxRateName,
+        rateBp: l.input.taxRateBp,
+        taxablePaise: 0,
+        taxPaise: 0,
       };
-    });
-  } else {
-    // Tax-exclusive
-    // If service charge is taxable, allocate service charge across active lines by netPaise
-    const activeNetAmounts = linesWithNet.map((l) => l.netPaise);
-    const serviceChargeShares =
-      serviceCharge.taxable && serviceChargePaise > 0
-        ? allocate(serviceChargePaise, activeNetAmounts)
-        : activeNetAmounts.map(() => 0);
+      existing.taxablePaise += taxablePaise;
+      existing.taxPaise += taxPaise;
+      taxMap.set(key, existing);
+    }
 
-    calculatedLines = linesWithNet.map((l, index) => {
-      let taxPaise: Paise = 0;
-      if (l.netPaise > 0 && l.input.taxRateBp > 0) {
-        const taxableBase = l.netPaise + (serviceChargeShares[index] ?? 0);
-        taxPaise = mulBps(taxableBase, l.input.taxRateBp);
-
-        const key = `${l.input.taxRateName}_${l.input.taxRateBp}`;
-        const existing = taxMap.get(key) ?? {
-          rateName: l.input.taxRateName,
-          rateBp: l.input.taxRateBp,
-          taxablePaise: 0,
-          taxPaise: 0,
-        };
-        existing.taxablePaise += taxableBase;
-        existing.taxPaise += taxPaise;
-        taxMap.set(key, existing);
-      }
-
-      return {
-        id: l.input.id,
-        itemName: l.input.itemName,
-        variantName: l.input.variantName,
-        quantity: l.input.quantity,
-        unitPricePaise: l.input.unitPricePaise,
-        modifiersPricePaise: l.input.modifiersPricePaise,
-        grossPaise: l.grossPaise,
-        discountPaise: l.discountPaise,
-        netPaise: l.netPaise,
-        taxRateName: l.input.taxRateName,
-        taxRateBp: l.input.taxRateBp,
-        taxPaise,
-        status: l.status,
-      };
-    });
-  }
+    return {
+      id: l.input.id,
+      itemName: l.input.itemName,
+      variantName: l.input.variantName,
+      quantity: l.input.quantity,
+      unitPricePaise: l.input.unitPricePaise,
+      modifiersPricePaise: l.input.modifiersPricePaise,
+      grossPaise: l.grossPaise,
+      discountPaise: l.discountPaise,
+      netPaise: l.netPaise,
+      taxRateName: l.input.taxRateName,
+      taxRateBp: l.input.taxRateBp,
+      taxPaise,
+      status: l.status,
+    };
+  });
 
   const taxTotalPaise = Array.from(taxMap.values()).reduce((sum, item) => sum + item.taxPaise, 0);
 
   // 6. Round-off and Total
-  let totalBeforeRoundOff: Paise = 0;
-  if (pricingMode === "tax_inclusive") {
-    totalBeforeRoundOff = discountedSubtotalPaise + serviceChargePaise;
-  } else {
-    totalBeforeRoundOff = discountedSubtotalPaise + serviceChargePaise + taxTotalPaise;
-  }
+  // Included tax is already inside the prices; excluded tax is added on top.
+  const totalBeforeRoundOff: Paise =
+    discountedSubtotalPaise + serviceChargePaise + (taxTotalPaise - includedTaxPaise);
 
   const roundOffPaise = roundOffToRupee(totalBeforeRoundOff);
   const totalPaise = totalBeforeRoundOff + roundOffPaise;
