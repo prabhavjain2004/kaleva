@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import { NoAccess } from "@/components/shared/page";
-import { OrdersInbox } from "@/components/staff/orders-inbox";
+import { OrdersBoard } from "@/components/staff/orders-board";
 import { can, requireTenantContext } from "@/modules/access";
-import { confirmAllOrders, listPendingOrders } from "@/modules/orders";
+import { confirmAllOrders, listBranchOrders } from "@/modules/orders";
 import { getOrderConfirmationMode } from "@/modules/outlets";
 import { resolveActiveOutlet } from "../../active-outlet";
 
-export const metadata: Metadata = { title: "Orders Inbox" };
+export const metadata: Metadata = { title: "Orders" };
 export const dynamic = "force-dynamic";
 
 export default async function OrdersPage() {
@@ -14,9 +14,9 @@ export default async function OrdersPage() {
   const { active } = await resolveActiveOutlet(ctx);
   if (!active) return <NoAccess area="Orders" />;
 
-  const canView = can(ctx, "orders.view", { branchId: active.id });
-  const canConfirm = can(ctx, "orders.confirm", { branchId: active.id });
-  const canCreate = can(ctx, "orders.create", { branchId: active.id });
+  const branch = { branchId: active.id };
+  const canView = can(ctx, "orders.view", branch);
+  const canConfirm = can(ctx, "orders.confirm", branch);
   if (!canView && !canConfirm) return <NoAccess area="Orders" />;
 
   const { orderConfirmationRequired } = await getOrderConfirmationMode(ctx, active.id);
@@ -25,16 +25,18 @@ export default async function OrdersPage() {
   // otherwise sit unseen with no way to reach the kitchen, so confirm it now. This is safe to repeat.
   if (!orderConfirmationRequired && canConfirm) await confirmAllOrders(ctx, active.id);
 
-  const orders = orderConfirmationRequired
-    ? await listPendingOrders(ctx, active.id)
-    : [];
+  const board = canView ? await listBranchOrders(ctx, active.id) : { orders: [] };
 
   return (
-    <OrdersInbox
-      initialOrders={orders}
+    <OrdersBoard
+      orders={board.orders}
+      serverNow={new Date().toISOString()}
       branchId={active.id}
       canConfirm={canConfirm}
-      canCreate={canCreate}
+      canCreate={can(ctx, "orders.create", branch)}
+      canServe={can(ctx, "tickets.update", branch)}
+      canCancel={can(ctx, "orders.cancel", branch)}
+      canVoid={can(ctx, "voids.issue", branch)}
       orderConfirmationRequired={orderConfirmationRequired}
     />
   );

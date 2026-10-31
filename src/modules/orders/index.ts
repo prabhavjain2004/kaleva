@@ -65,6 +65,12 @@ export {
   type PendingOrderView,
 } from "./inbox";
 export {
+  listBranchOrders,
+  type BoardOrderLineView,
+  type BoardOrderView,
+  type OrderBoardView,
+} from "./order-board";
+export {
   acknowledgeServiceRequest,
   callWaiter,
   listServiceRequests,

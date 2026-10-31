@@ -47,6 +47,9 @@ The Edit screen lists the order lines with stepper, remove, and "Replace with…
 ### UX_5.2.5 — Decline reasons [Decided]
 A short list (Item unavailable, Kitchen closed, Table problem, Other) plus an optional note. The customer sees "Declined" with the reason.
 
+### UX_5.2.6 — Orders screen [Decided]
+The Orders screen is the outlet's whole day of orders, not only the inbox. Tabs double as the day's counts (Open, Waiting, In the kitchen, Ready to serve, Served, Cancelled). A search finds an order by number, token, table, guest or dish, and an order-type filter splits dine-in, walk-up and takeaway. Orders waiting for confirmation come first with Confirm, Edit and Decline (`UX_5.2.1`); open orders show a progress bar, the counters that make them and **Mark served** or **Cancel order** (`UX_5.7.1`) to people who may; finished and cancelled orders stay readable with the reason. When confirmation is automatic the screen still lists every order and links to the kitchen board, with the note "Orders are confirmed automatically". A failed action shows its message instead of failing silently.
+
 ## UX_5.3 — Kitchen and station board
 
 ### UX_5.3.1 — Layout [Decided]

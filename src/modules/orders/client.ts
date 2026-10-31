@@ -34,6 +34,7 @@ export type {
   PendingOrderItemView,
   EditOrderInput,
 } from "./inbox";
+export type { BoardOrderLineView, BoardOrderView, OrderBoardView } from "./order-board";
 export type { PreparationTicketView } from "./tickets";
 export type { ServiceRequestView } from "./service-requests";
 export type { TableBoardItemView } from "./table-board";
