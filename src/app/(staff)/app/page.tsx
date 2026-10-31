@@ -1,6 +1,8 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { claimAtSignIn, homeRouteFor, resolveStaffRequest } from "@/modules/access";
 import { readOrganization } from "@/modules/tenancy";
+import { VIEW_COOKIE } from "./view-mode";
 
 export const dynamic = "force-dynamic";
 
@@ -12,5 +14,6 @@ export default async function AppEntry() {
   if ((await claimAtSignIn(req.session.user)) > 0) redirect("/app");
   if (!req.ctx) redirect(req.organizationCount === 0 ? "/app/new" : "/choose-restaurant");
   const org = await readOrganization({ orgId: req.ctx.orgId, userId: req.ctx.userId });
-  redirect(homeRouteFor(req.ctx, undefined, { multiOutlet: org?.outletMode === "multi" }));
+  const view = (await cookies()).get(VIEW_COOKIE)?.value ?? null;
+  redirect(homeRouteFor(req.ctx, undefined, { multiOutlet: org?.outletMode === "multi", view }));
 }

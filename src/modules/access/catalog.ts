@@ -305,6 +305,15 @@ export const PERMISSIONS = {
     requires: ["reports.view"],
   },
 
+  "business.view": {
+    area: "reports",
+    label: "See the stakeholder overview",
+    summary: "See the stakeholder overview across outlets",
+    description:
+      "Open the business-wide overview with charts for every outlet they can see reports for. View only: dashboards are changed by Admins.",
+    requires: ["reports.view"],
+  },
+
   "staff.view": {
     area: "staff",
     label: "See the team",

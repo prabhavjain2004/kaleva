@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ActionForm, SelectField, TextField } from "@/components/shared/action-form";
 import { HandleField } from "@/components/staff/handle-field";
-import { can, reachableBranchIds, requireTenantContext } from "@/modules/access";
+import { ViewSwitch } from "@/components/staff/view-switch";
+import { can, reachableBranchIds, requireTenantContext, seesSeveralOutlets } from "@/modules/access";
 import { SERVICE_STYLES, VENUE_TYPES, getOnboarding } from "@/modules/onboarding";
 import { getCurrentHandle } from "@/modules/publicpage";
 import { readOrganization } from "@/modules/tenancy";
 import { publicHost, publicPageUrl } from "@/lib/public-url";
+import { resolveViewMode } from "../../view-mode";
 import { saveHandleAction, saveRestaurantAction } from "./actions";
 
 export const metadata: Metadata = { title: "Restaurant settings" };
@@ -17,6 +19,7 @@ export default async function RestaurantSettingsPage() {
   const isAdmin = ctx.kind === "admin";
   const canHandle = isAdmin || can(ctx, "settings.manage");
   const scope = { orgId: ctx.orgId, userId: ctx.userId, branchIds: reachableBranchIds(ctx) };
+  const view = await resolveViewMode(ctx);
   const [org, handle, profile] = await Promise.all([
     readOrganization(scope),
     getCurrentHandle(ctx),
@@ -24,6 +27,21 @@ export default async function RestaurantSettingsPage() {
   ]);
   return (
     <>
+      {seesSeveralOutlets(ctx, view.multiOutlet) ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Your view</CardTitle>
+            <CardDescription>
+              The stakeholder view shows every outlet together: sales, orders and what is happening now, in charts. The outlet
+              view is the floor of one outlet. This only changes what you see; you can switch back at any time.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="max-w-xs">
+            <ViewSwitch mode={view.mode} />
+          </CardContent>
+        </Card>
+      ) : null}
+
       <Card>
         <CardHeader>
           <CardTitle>Your restaurant</CardTitle>

@@ -978,3 +978,5 @@ Prabhav asked to hide, not remove: the Back office group (Stock, Purchases, Expe
 # Note from Prabhav (2026-10-27): counter service
 
 A pilot cafe has no tables: a walking crowd, 2 or 3 staff, orders remembered by face. Built on `dev`: the "How do your guests get their order?" setup question, one Counter QR, a separate order and a small daily token (1 to 999) for every guest, staff Quick Order tokens, the two-tap Counter board (Ready, then Collected), no payment before the order (Collected takes it), and table-only screens hidden for counter orders. The brief is [counter-service.md](./counter-service.md); decisions are A101 to A110 in `braindump.md`. Migration `0020_counter_service`. Not built: track-my-token page, Ready board display, UPI pay-now, web push, personal order QRs, unpaid report, sound alerts.
+
+- 2026-11-01: Stakeholder overview (A140). New `business.view` permission, business and outlet views with a switch and a Settings card, `getBusinessInsights` service, charts page with period and outlet filters. Custom dashboards are next. Unit tests added; the Neon suites were not run for this change.

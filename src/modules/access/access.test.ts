@@ -23,7 +23,10 @@ import {
   holdsAll,
   homeRouteFor,
   navigationFor,
+  navigationForMode,
   reachableBranchIds,
+  seesSeveralOutlets,
+  viewModeFor,
   type AssignmentScope,
   type TenantContext,
 } from "./evaluate";
@@ -262,6 +265,38 @@ describe("home route and navigation", () => {
     // Someone who runs a floor still lands on their floor.
     const manager = staff([assignment({ permissions: ["orders.confirm", "reports.view"], allBranches: true, branchIds: [] })]);
     expect(homeRouteFor(manager, EVERYTHING, several)).toBe("/app/orders");
+  });
+  it("gives the stakeholder overview to Admins by default and to others only when their access level holds it", () => {
+    const owner = PERMISSION_TEMPLATES.find((t) => t.key === "owner_view")!;
+    const viewer = staff([assignment({ permissions: owner.permissions as PermissionId[], allBranches: true, branchIds: [] })]);
+    // Reports alone is not the overview: the access level has to carry `business.view`.
+    const reportsOnly = staff([assignment({ permissions: ["reports.view"], allBranches: true, branchIds: [] })]);
+    const waiter = staff([assignment({ permissions: ["orders.view", "orders.confirm"], allBranches: true, branchIds: [] })]);
+    expect(seesSeveralOutlets(admin(), true)).toBe(true);
+    expect(seesSeveralOutlets(viewer, true)).toBe(true);
+    expect(seesSeveralOutlets(reportsOnly, true)).toBe(false);
+    expect(seesSeveralOutlets(waiter, true)).toBe(false);
+    expect(seesSeveralOutlets(admin(), false)).toBe(false);
+    // Admins start in the business view; everyone else keeps the floor screens until they switch.
+    expect(viewModeFor(admin(), true)).toBe("business");
+    expect(viewModeFor(viewer, true)).toBe("outlet");
+    expect(viewModeFor(viewer, true, "business")).toBe("business");
+    expect(viewModeFor(admin(), true, "outlet")).toBe("outlet");
+    // A saved choice carries no authority.
+    expect(viewModeFor(waiter, true, "business")).toBe("outlet");
+    expect(viewModeFor(admin(), false, "business")).toBe("outlet");
+    // The landing page follows the mode.
+    expect(homeRouteFor(admin(), EVERYTHING, { multiOutlet: true, view: "outlet" })).toBe("/app/dashboard");
+    expect(homeRouteFor(viewer, EVERYTHING, { multiOutlet: true, view: "outlet" })).toBe("/app/dashboard");
+    expect(homeRouteFor(waiter, EVERYTHING, { multiOutlet: true, view: "business" })).toBe("/app/orders");
+  });
+  it("narrows the navigation in the business view to the overview, reports and setup screens", () => {
+    const items = navigationFor(admin(), EVERYTHING);
+    expect(navigationForMode(items, "outlet")).toEqual(items);
+    const business = navigationForMode(items, "business");
+    expect(business.map((n) => n.key)).toEqual(["business", "reports", "menu", "setup", "team", "access", "activity"]);
+    expect(business.slice(0, 2).every((n) => n.group === "Overview")).toBe(true);
+    expect(business.some((n) => ["orders", "kitchen", "tables", "billing", "dashboard"].includes(n.key))).toBe(false);
   });
   it("falls back to the overview while a screen has not shipped", () => {
     const kitchen = staff([assignment({ permissions: ["tickets.view", "tickets.update"] })]);

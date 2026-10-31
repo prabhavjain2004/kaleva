@@ -31,6 +31,24 @@
   --red-600: #c62828;
   --blue-600: #2761cc;
 
+  /* chart palette (validated for colour-blind separation; light and dark steps) */
+  --chart-blue: #2a78d6;
+  --chart-orange: #eb6834;
+  --chart-aqua: #1baf7a;
+  --chart-yellow: #eda100;
+  --chart-magenta: #e87ba4;
+  --chart-green: #008300;
+  --chart-violet: #6250d6;
+  --chart-red: #e34948;
+  --chart-blue-dark: #3987e5;
+  --chart-orange-dark: #d95926;
+  --chart-aqua-dark: #199e70;
+  --chart-yellow-dark: #c98500;
+  --chart-magenta-dark: #d55181;
+  --chart-green-dark: #008300;
+  --chart-violet-dark: #9085e9;
+  --chart-red-dark: #e66767;
+
   /* dark surfaces (UX_0.6.2) */
   --night-950: #0e1217;
   --night-900: #171c23;
@@ -80,6 +98,17 @@
   --color-danger: var(--red-600);
   --color-info: var(--blue-600);
   --color-on-status: var(--white);
+
+  /* data charts: categorical slots in a fixed order, never cycled */
+  --color-chart-1: var(--chart-blue);
+  --color-chart-2: var(--chart-orange);
+  --color-chart-3: var(--chart-aqua);
+  --color-chart-4: var(--chart-yellow);
+  --color-chart-5: var(--chart-magenta);
+  --color-chart-6: var(--chart-green);
+  --color-chart-7: var(--chart-violet);
+  --color-chart-8: var(--chart-red);
+  --color-chart-grid: var(--slate-100);
 
   /* order and ticket states (UX_0.6.2, UX_0.6.7) */
   --color-state-queued: var(--slate-500);
@@ -146,6 +175,15 @@
   --color-danger: var(--red-400);
   --color-info: var(--blue-400);
   --color-on-status: var(--ink-900);
+  --color-chart-1: var(--chart-blue-dark);
+  --color-chart-2: var(--chart-orange-dark);
+  --color-chart-3: var(--chart-aqua-dark);
+  --color-chart-4: var(--chart-yellow-dark);
+  --color-chart-5: var(--chart-magenta-dark);
+  --color-chart-6: var(--chart-green-dark);
+  --color-chart-7: var(--chart-violet-dark);
+  --color-chart-8: var(--chart-red-dark);
+  --color-chart-grid: var(--night-700);
   --color-state-queued: var(--fog-400);
   --color-state-accepted: var(--blue-400);
   --color-state-preparing: var(--amber-400);
@@ -176,6 +214,15 @@
     --color-danger: var(--red-400);
     --color-info: var(--blue-400);
     --color-on-status: var(--ink-900);
+    --color-chart-1: var(--chart-blue-dark);
+    --color-chart-2: var(--chart-orange-dark);
+    --color-chart-3: var(--chart-aqua-dark);
+    --color-chart-4: var(--chart-yellow-dark);
+    --color-chart-5: var(--chart-magenta-dark);
+    --color-chart-6: var(--chart-green-dark);
+    --color-chart-7: var(--chart-violet-dark);
+    --color-chart-8: var(--chart-red-dark);
+    --color-chart-grid: var(--night-700);
     --color-state-queued: var(--fog-400);
     --color-state-accepted: var(--blue-400);
     --color-state-preparing: var(--amber-400);

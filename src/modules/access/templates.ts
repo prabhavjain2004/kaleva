@@ -113,6 +113,7 @@ export const PERMISSION_TEMPLATES: PermissionTemplate[] = [
     permissions: [
       "reports.view",
       "reports.export",
+      "business.view",
       "orders.view",
       "sessions.view",
       "tables.view",
@@ -132,6 +133,7 @@ export const PERMISSION_TEMPLATES: PermissionTemplate[] = [
     permissions: [
       "reports.view",
       "reports.export",
+      "business.view",
       "customers.view",
       "expenses.view",
       "menu.view",

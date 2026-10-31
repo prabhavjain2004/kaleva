@@ -21,9 +21,12 @@ import {
   staffFormAction,
   updateAssignment,
   updatePermissionSet,
+  homeRouteFor,
+  viewModeFor,
 } from "@/modules/access";
 import { createOrganization } from "@/modules/onboarding";
 import { setActiveOrganization } from "@/modules/tenancy";
+import { VIEW_COOKIE, resolveViewMode } from "./view-mode";
 
 const OUTLET_COOKIE = "kaleva-outlet";
 
@@ -56,11 +59,32 @@ export const createRestaurantAction = sessionFormAction("staff.createRestaurant"
 });
 
 /** The active outlet is a convenience stored in a cookie. It carries no authority and is checked on every use. */
-export const switchOutletAction = staffFormAction("staff.switchOutlet", async (_ctx, fd) => {
-  const jar = await cookies();
-  jar.set(OUTLET_COOKIE, text(fd, "branchId"), { httpOnly: true, sameSite: "lax", path: "/app", maxAge: 60 * 60 * 24 * 90 });
+const COOKIE_OPTIONS = { httpOnly: true, sameSite: "lax", path: "/app", maxAge: 60 * 60 * 24 * 90 } as const;
+/** The value the outlet switcher sends for "All outlets". */
+const ALL_OUTLETS = "__all__";
+
+/**
+ * Moves the person into the business view or the outlet view and lands them on that mode's first screen. The cookie is a
+ * convenience: `viewModeFor` only honours "business" for someone who holds the stakeholder overview.
+ */
+async function enterView(ctx: Parameters<typeof viewModeFor>[0], wanted: string): Promise<never> {
+  const { multiOutlet } = await resolveViewMode(ctx);
+  const mode = viewModeFor(ctx, multiOutlet, wanted);
+  (await cookies()).set(VIEW_COOKIE, mode, COOKIE_OPTIONS);
+  revalidatePath("/app", "layout");
+  redirect(homeRouteFor(ctx, undefined, { multiOutlet, view: mode }));
+}
+
+export const switchOutletAction = staffFormAction("staff.switchOutlet", async (ctx, fd) => {
+  const wanted = text(fd, "branchId");
+  if (wanted === ALL_OUTLETS) return enterView(ctx, "business");
+  (await cookies()).set(OUTLET_COOKIE, wanted, COOKIE_OPTIONS);
+  // "Open outlet" on the business view: pick the outlet and go to its floor in one step.
+  if (text(fd, "open") === "1") return enterView(ctx, "outlet");
   revalidatePath("/app", "layout");
 });
+
+export const setViewAction = staffFormAction("staff.setView", async (ctx, fd) => enterView(ctx, text(fd, "view")));
 
 /* ---------- Access levels ---------- */
 

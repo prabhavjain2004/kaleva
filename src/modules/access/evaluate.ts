@@ -152,26 +152,44 @@ export const SHIPPED_ROUTES: ReadonlySet<string> = new Set([
 export function homeRouteFor(
   ctx: TenantContext,
   shipped: ReadonlySet<string> = SHIPPED_ROUTES,
-  options: { multiOutlet?: boolean } = {},
+  options: { multiOutlet?: boolean; view?: string | null } = {},
 ): string {
-  const route = preferredHomeRoute(ctx, options.multiOutlet === true);
+  const route = preferredHomeRoute(ctx, options.multiOutlet === true, options.view ?? null);
   return shipped.has(route) ? route : "/app/dashboard";
 }
 
 /**
- * Whether the person can see reports for more than one outlet. Only then is a screen across outlets worth opening
- * first (it would show a single row otherwise).
+ * Whether the person has the stakeholder overview across outlets: Admins always, everyone else when their access level holds
+ * `business.view` for more than one outlet. Only then is a screen across outlets worth opening (it would show a single row
+ * otherwise).
  */
 export function seesSeveralOutlets(ctx: TenantContext, multiOutlet: boolean): boolean {
   if (!multiOutlet) return false;
   if (ctx.kind === "admin") return true;
-  const reports = branchesWith(ctx, "reports.view");
-  return reports === "*" || reports.length > 1;
+  const overview = branchesWith(ctx, "business.view");
+  return overview === "*" || overview.length > 1;
 }
 
-function preferredHomeRoute(ctx: TenantContext, multiOutlet: boolean): string {
+/** Which half of the app a screen shows: the whole business (charts, no floor work) or one outlet's floor. */
+export type ViewMode = "business" | "outlet";
+
+/**
+ * The mode a person is in. The choice is a convenience (a cookie) and is checked here on every use, so it carries no
+ * authority: nobody without the overview can land in business mode. Admins start in the business view; everyone else keeps
+ * the screens they had until they switch it on themselves.
+ */
+export function viewModeFor(ctx: TenantContext, multiOutlet: boolean, preferred?: string | null): ViewMode {
+  if (!seesSeveralOutlets(ctx, multiOutlet)) return "outlet";
+  if (preferred === "business" || preferred === "outlet") return preferred;
+  return ctx.kind === "admin" ? "business" : "outlet";
+}
+
+function preferredHomeRoute(ctx: TenantContext, multiOutlet: boolean, view: string | null): string {
+  const mode = viewModeFor(ctx, multiOutlet, view);
   // An Admin of a restaurant with several outlets starts from the whole business, not from one floor.
-  if (ctx.kind === "admin") return multiOutlet ? "/app/business" : "/app/dashboard";
+  if (ctx.kind === "admin") return mode === "business" ? "/app/business" : "/app/dashboard";
+  // Someone who chose the stakeholder view in Settings starts there.
+  if (mode === "business" && view === "business") return "/app/business";
   if (
     canAny(ctx, ["tickets.update", "tickets.view"]) &&
     !canAny(ctx, ["orders.confirm", "billing.manage"])
@@ -183,7 +201,7 @@ function preferredHomeRoute(ctx: TenantContext, multiOutlet: boolean): string {
   if (can(ctx, "orders.confirm")) return "/app/orders";
   if (canAny(ctx, ["tickets.update", "tickets.view"])) return "/app/kitchen";
   // Someone who looks over several outlets and runs none of them (an owner or area manager).
-  if (can(ctx, "reports.view") && seesSeveralOutlets(ctx, multiOutlet)) return "/app/business";
+  if (view !== "outlet" && can(ctx, "business.view") && seesSeveralOutlets(ctx, multiOutlet)) return "/app/business";
   if (canAny(ctx, ["reports.view", "settings.view", "menu.view", "tables.view"]))
     return "/app/dashboard";
   return "/app/dashboard";
@@ -194,7 +212,7 @@ export type NavItem = {
   key: string;
   label: string;
   href: string;
-  group: "Today" | "Menu" | "Money" | "Setup" | "Team";
+  group: "Overview" | "Today" | "Menu" | "Money" | "Setup" | "Team";
 };
 
 const NAV: Array<NavItem & { anyOf: PermissionId[]; admin?: boolean }> = [
@@ -243,10 +261,10 @@ const NAV: Array<NavItem & { anyOf: PermissionId[]; admin?: boolean }> = [
   },
   {
     key: "business",
-    label: "All outlets",
+    label: "Stakeholder overview",
     href: "/app/business",
     group: "Money",
-    anyOf: ["reports.view"],
+    anyOf: ["business.view"],
   },
   {
     key: "reports",
@@ -280,6 +298,26 @@ const NAV: Array<NavItem & { anyOf: PermissionId[]; admin?: boolean }> = [
     admin: true,
   },
 ];
+
+/** In the business view the floor screens step aside: the person looks over the business, they do not run an outlet. */
+const BUSINESS_MODE_KEYS: ReadonlySet<string> = new Set([
+  "business",
+  "reports",
+  "menu",
+  "setup",
+  "team",
+  "access",
+  "activity",
+]);
+
+/** Narrows the navigation to the mode the person is in. Outlet mode is the full list. */
+export function navigationForMode(items: NavItem[], mode: ViewMode): NavItem[] {
+  if (mode === "outlet") return items;
+  return items
+    .filter((i) => BUSINESS_MODE_KEYS.has(i.key))
+    .map((i) => (i.key === "business" || i.key === "reports" ? { ...i, group: "Overview" as const } : i))
+    .sort((a, b) => Number(b.group === "Overview") - Number(a.group === "Overview"));
+}
 
 export function navigationFor(
   ctx: TenantContext,

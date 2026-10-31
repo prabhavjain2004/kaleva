@@ -262,6 +262,7 @@ import {
 import {
   closeDay,
   exportReportCsv,
+  getBusinessInsights,
   getBusinessView,
   getDailyCloseStatus,
   getDiscountsAndVoidsReport,
@@ -744,6 +745,10 @@ export const REGISTRY: Record<string, Entry> = {
   "staff.switchOutlet": {
     exempt:
       "Stores a convenience cookie only. The outlet is checked against the person's reachable outlets on every use.",
+  },
+  "staff.setView": {
+    exempt:
+      "Stores a convenience cookie only. The mode is checked against the permissions the person holds on every use.",
   },
   "staff.saveAccessLevel": { coveredBy: "access.updatePermissionSet" },
   "staff.deleteAccessLevel": { coveredBy: "access.deletePermissionSet" },
@@ -1444,6 +1449,19 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "reports.getOverviewReport": {
     negative: async (f) => {
       await refused(getOverviewReport(f.bCtx, { branchId: f.A.branchId }));
+    },
+  },
+  "reports.getBusinessInsights": {
+    negative: async (f) => {
+      const view = await getBusinessInsights(f.bCtx);
+      const mine = new Set([f.A.branchId, f.A.secondBranchId]);
+      expect(view.outlets.some((o) => mine.has(o.branchId))).toBe(false);
+      expect(view.available.some((o) => mine.has(o.branchId))).toBe(false);
+      expect(view.live.some((o) => mine.has(o.branchId))).toBe(false);
+      expect(view.exceptions.some((e) => mine.has(e.branchId))).toBe(false);
+      // Naming another restaurant's outlet by id shows nothing of it.
+      const asked = await getBusinessInsights(f.bCtx, { branchIds: [f.A.branchId] });
+      expect(asked.outlets.some((o) => o.branchId === f.A.branchId)).toBe(false);
     },
   },
   "reports.getBusinessView": {

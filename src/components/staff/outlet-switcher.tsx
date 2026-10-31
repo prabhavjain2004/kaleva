@@ -1,7 +1,6 @@
 "use client";
 
 import { useActionState, useRef } from "react";
-import { usePathname, useRouter } from "next/navigation";
 import {
   Select,
   SelectContent,
@@ -15,6 +14,7 @@ import { IDLE } from "@/lib/http/action";
 /**
  * Shown only in multi-outlet mode (UX_1.2.3). The current outlet is always visible. The choice is stored
  * in a cookie and checked against the person's reachable outlets on every use, so it carries no authority.
+ * "All outlets" moves the person to the business view; the server decides whether they may.
  */
 const ALL = "__all__";
 
@@ -25,11 +25,9 @@ export function OutletSwitcher({
 }: {
   outlets: { id: string; name: string }[];
   activeId: string;
-  /** Adds "All outlets", which opens the read-only view across outlets. */
+  /** Adds "All outlets", which opens the business view across outlets. */
   showAll?: boolean;
 }) {
-  const router = useRouter();
-  const onAll = usePathname().startsWith("/app/business");
   const [, action] = useActionState(switchOutletAction, IDLE);
   const formRef = useRef<HTMLFormElement>(null);
   const valueRef = useRef<HTMLInputElement>(null);
@@ -37,12 +35,8 @@ export function OutletSwitcher({
     <form ref={formRef} action={action}>
       <input ref={valueRef} type="hidden" name="branchId" defaultValue={activeId} />
       <Select
-        value={showAll && onAll ? ALL : activeId}
+        value={activeId}
         onValueChange={(v) => {
-          if (v === ALL) {
-            router.push("/app/business");
-            return;
-          }
           if (valueRef.current) valueRef.current.value = v;
           formRef.current?.requestSubmit();
         }}
