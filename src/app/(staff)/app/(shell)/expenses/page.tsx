@@ -5,6 +5,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ActionForm, SelectField, TextField } from "@/components/shared/action-form";
 import { MoneyText } from "@/components/shared/money-text";
 import { NoAccess, PageHeader } from "@/components/shared/page";
+import { ReceiptField } from "@/components/staff/receipt-field";
+import { getPrivateFileStore } from "@/lib/storage";
 import { businessDate } from "@/lib/time";
 import { can, requireTenantContext } from "@/modules/access";
 import { getExpenseSummary, listExpenseCategories, listExpenses } from "@/modules/expenses";
@@ -31,6 +33,8 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
   ]);
   const canManage = can(ctx, "expenses.manage", { branchId: active.id });
   const canApprove = can(ctx, "expenses.approve", { branchId: active.id });
+  // Receipt pictures need a private place to keep them; without one the field is simply not offered.
+  const receiptsOn = getPrivateFileStore() !== null;
   const categoryOptions = categories.filter((c) => c.active).map((c) => ({ value: c.id, label: c.name }));
 
   return (
@@ -113,7 +117,19 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
                   <TableRow key={e.id}>
                     <TableCell>{e.expenseDate}</TableCell>
                     <TableCell>{e.categoryName}</TableCell>
-                    <TableCell className="text-text-muted">{e.note ?? ""}</TableCell>
+                    <TableCell className="text-text-muted">
+                      {e.note ?? ""}
+                      {e.hasReceipt ? (
+                        <a
+                          href={`/api/expenses/${e.id}/receipt`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block text-sm underline"
+                        >
+                          View receipt
+                        </a>
+                      ) : null}
+                    </TableCell>
                     <TableCell className="text-right">
                       <MoneyText paise={e.amountPaise} />
                     </TableCell>
@@ -175,6 +191,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
                   <SelectField name="paymentStatus" label="Paid or still to pay" options={[{ value: "paid", label: "Paid" }, { value: "pending", label: "Still to pay" }]} />
                   <TextField name="dueDate" label="Due date" type="date" hint="For an expense that is still to pay." />
                   <TextField name="note" label="Note" />
+                  {receiptsOn ? <ReceiptField branchId={active.id} /> : null}
                 </ActionForm>
               )}
             </CardContent>

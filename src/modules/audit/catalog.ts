@@ -133,6 +133,7 @@ export const AUDIT_ACTIONS = {
   "expense.approved": "Expense was approved",
   "expense.rejected": "Expense was rejected",
   "expense.paid": "Expense was marked paid",
+  "expense.receipt_viewed": "A receipt picture was opened",
   "expense_category.created": "Expense category was added",
   "customer.created": "Guest record was created",
   "customer.updated": "Guest record was changed",

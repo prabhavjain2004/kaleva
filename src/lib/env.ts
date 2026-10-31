@@ -73,6 +73,14 @@ const serverSchema = z
     AWS_REGION: optionalString,
     S3_BUCKET: optionalString,
     S3_PUBLIC_URL_BASE: optionalString,
+    /**
+     * A second bucket that is NOT public, for exports and expense receipts. It uses the same endpoint and key pair as
+     * the picture bucket. Without it, local development keeps these files in PRIVATE_MEDIA_DIR and a deployment keeps
+     * exports in the database and cannot attach receipts.
+     */
+    S3_PRIVATE_BUCKET: optionalString,
+    /** Folder the local private store writes to. Defaults to .data/private. */
+    PRIVATE_MEDIA_DIR: optionalString,
     /** Reads menu pictures and PDFs (Tech_3.5.4). Absent means the screen says it is not switched on. */
     OPENROUTER_API_KEY: optionalString,
     /** Comma-separated model names, tried in order. Absent uses the built-in list of free vision models. */

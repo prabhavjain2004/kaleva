@@ -1,5 +1,6 @@
 export {
   EXPORT_LINK_TTL_MS,
+  EXPORT_MAX_ACTIVE,
   EXPORT_MAX_BYTES,
   REPORT_EXPORT_ROW_LIMIT,
   enqueueExport,

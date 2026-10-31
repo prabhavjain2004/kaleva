@@ -32,10 +32,12 @@ import {
   createExpense,
   createExpenseCategory,
   decideExpense,
+  getExpenseReceipt,
   getExpenseSummary,
   listExpenseCategories,
   listExpenses,
   markExpensePaid,
+  uploadReceipt,
 } from "@/modules/expenses";
 import {
   adjustLoyaltyPoints,
@@ -1071,6 +1073,8 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
     },
   },
   "route:media.upload": { coveredBy: "media.uploadImage" },
+  "route:expenses.uploadReceipt": { coveredBy: "expenses.uploadReceipt" },
+  "route:expenses.receipt": { coveredBy: "expenses.getExpenseReceipt" },
 
   // Menu from photos or a PDF (Tech_3.5.4). The service reads no restaurant data; what it guards is who may use it.
   "menu.extractMenuPage": {
@@ -1784,6 +1788,12 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "expenses.listExpenses": { negative: async (f) => refused(listExpenses(f.bCtx, f.A.branchId)) },
   "expenses.markExpensePaid": { negative: async (f) => refused(markExpensePaid(f.bCtx, f.aExpenseId)) },
   "expenses.decideExpense": { negative: async (f) => refused(decideExpense(f.bCtx, f.aExpenseId, { approve: true })) },
+  "expenses.uploadReceipt": {
+    negative: async (f) => refused(uploadReceipt(f.bCtx, f.A.branchId, Buffer.from("x"))),
+  },
+  "expenses.getExpenseReceipt": {
+    negative: async (f) => refused(getExpenseReceipt(f.bCtx, f.aExpenseId)),
+  },
   "expenses.getExpenseSummary": {
     negative: async (f) => refused(getExpenseSummary(f.bCtx, f.A.branchId, { from: "2026-10-01", to: "2026-10-31" })),
   },

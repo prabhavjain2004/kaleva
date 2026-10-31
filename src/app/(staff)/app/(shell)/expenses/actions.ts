@@ -15,6 +15,7 @@ export const createExpenseAction = staffFormAction("expenses.createExpenseAction
     dueDate: formText(fd, "dueDate") || undefined,
     paymentStatus: formText(fd, "paymentStatus") === "pending" ? "pending" : "paid",
     note: formText(fd, "note"),
+    receiptId: formText(fd, "receiptId") || undefined,
   });
   revalidatePath(PATH);
   return {

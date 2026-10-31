@@ -5,6 +5,8 @@ import { del, put } from "@vercel/blob";
 import { serverEnv } from "../env";
 import { s3ObjectUrl, s3PublicBase } from "./s3-url";
 
+export * from "./private";
+
 /**
  * File storage behind an interface (Tech_3.3.1, PRD_0.7.4). A public S3-compatible bucket (for example Neon) is used
  * when its endpoint, key pair and S3_BUCKET are set. Otherwise the Vercel Blob adapter (public reads)
