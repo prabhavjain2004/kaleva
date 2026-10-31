@@ -16,6 +16,7 @@ export {
   pointsForBill,
   reverseLoyaltyForRefundTx,
   redeemLoyaltyPoints,
+  releaseCouponForVoidedBill,
   revealCustomerPhone,
   saveLoyaltyRules,
   setCouponActive,
