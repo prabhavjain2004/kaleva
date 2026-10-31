@@ -20,6 +20,7 @@ export default async function KitchenPage() {
 
   const canReassign = can(ctx, "tickets.reassign", { branchId: active.id });
   const canCancel = can(ctx, "orders.cancel", { branchId: active.id }) || can(ctx, "voids.issue", { branchId: active.id });
+  const canDecline = can(ctx, "orders.confirm", { branchId: active.id });
 
   const [stations, tickets] = await Promise.all([
     listStations(ctx, active.id),
@@ -33,6 +34,7 @@ export default async function KitchenPage() {
       canUpdate={canUpdate}
       canReassign={canReassign}
       canCancel={canCancel}
+      canDecline={canDecline}
     />
   );
 }

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
@@ -16,6 +16,7 @@ import {
   sessionParticipants,
   type OrderStatus,
 } from "./schema";
+import { cancelOrderTickets } from "./cancellation";
 import { confirmWaitingOrders } from "./confirm-waiting";
 import { createTicketsForOrder } from "./tickets";
 import { transitionOrder } from "./transition";
@@ -219,7 +220,8 @@ export const confirmAllOrders = defineService(
 );
 
 /**
- * Declines a pending order with a reason and optional note (Tech_5.2.1, UX_5.2.5).
+ * Declines an order with a reason and optional note (Tech_5.2.1, UX_5.2.5). The guest sees the reason. An order waiting
+ * for confirmation can always be declined; a confirmed one only until its kitchen tickets are started.
  */
 export const declineOrder = defineService(
   "orders.declineOrder",
@@ -243,11 +245,24 @@ export const declineOrder = defineService(
         throw AppError.forbidden("You do not have permission to decline orders.");
       }
 
-      if (order.status !== "pending_confirmation") {
+      const fullReason = note ? `${reason}: ${note}` : reason;
+
+      if (order.status === "confirmed") {
+        // An order that went straight to the kitchen (automatic confirmation) can still be declined, with a reason the
+        // guest sees, until the kitchen starts it (issue #39). After that it can only be cancelled.
+        const tickets = await tx
+          .select()
+          .from(preparationTickets)
+          .where(eq(preparationTickets.orderId, order.id))
+          .for("update");
+        if (tickets.some((t) => t.status === "preparing" || t.status === "ready" || t.status === "served")) {
+          throw AppError.rule("The kitchen has already started this order. Cancel it instead.");
+        }
+        await cancelOrderTickets(tx, order, tickets, fullReason, { actorId: ctx.userId, isWaste: false });
+      } else if (order.status !== "pending_confirmation") {
         throw AppError.rule("Order is not awaiting confirmation.");
       }
 
-      const fullReason = note ? `${reason}: ${note}` : reason;
       const updated = await transitionOrder(tx, order.id, "rejected", {
         actorType: "staff",
         actorId: ctx.userId,
@@ -493,10 +508,8 @@ export const markOrderServed = defineService(
 
       if (!order) throw AppError.notFound("Order not found");
 
-      if (
-        !can(ctx, "orders.view", { branchId: order.branchId }) &&
-        !can(ctx, "tickets.update", { branchId: order.branchId })
-      ) {
+      // Viewing orders is not enough: serving changes the order and its kitchen tickets (issue #58).
+      if (!can(ctx, "tickets.update", { branchId: order.branchId })) {
         throw AppError.forbidden("You do not have permission to mark orders served.");
       }
 
@@ -506,10 +519,11 @@ export const markOrderServed = defineService(
       });
 
       const now = new Date();
+      // Only tickets that were actually made are served; a cancelled one stays cancelled.
       await tx
         .update(preparationTickets)
         .set({ servedAt: now, updatedAt: now })
-        .where(eq(preparationTickets.orderId, orderId));
+        .where(and(eq(preparationTickets.orderId, orderId), ne(preparationTickets.status, "cancelled")));
 
       return { orderId, status: "served" };
     });
