@@ -99,7 +99,7 @@ export const issueRefund = defineService(
           amountPaise: input.amountPaise,
           reason: input.reason.trim(),
           notes: input.notes?.trim() || null,
-          issuedById: ctx.userId ?? bill.organizationId,
+          issuedById: ctx.userId,
           businessDate,
           createdAt: now,
           updatedAt: now,

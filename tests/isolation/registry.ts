@@ -249,6 +249,7 @@ import {
   getOrCreateBillForSession,
   issueRefund,
   listBillSplits,
+  previewSessionBill,
   recordDailyReconciliation,
   recordPayment,
   voidBill,
@@ -1325,6 +1326,12 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
       await refused(getOrCreateBillForSession(f.bCtx, f.aSessionId));
     },
   },
+  "billing.previewSessionBill": {
+    negative: async (f) => {
+      await refused(previewSessionBill(f.bCtx, f.aSessionId));
+    },
+  },
+  "billing.openBillAction": { coveredBy: "billing.getOrCreateBillForSession" },
   "billing.getBill": {
     negative: async (f) => {
       await refused(getBill(f.bCtx, f.aBillId));
