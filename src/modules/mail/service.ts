@@ -7,6 +7,7 @@ import {
   dailyCloseMessage,
   exportReadyMessage,
   lowStockMessage,
+  onlineRefundNeededMessage,
   serviceInvoiceMessage,
   staleSessionMessage,
   subscriptionNoticeMessage,
@@ -49,7 +50,8 @@ export type EmailTemplateName =
   | "tenant_lifecycle"
   | "export_ready"
   | "service_invoice"
-  | "low_stock";
+  | "low_stock"
+  | "online_refund_needed";
 
 export type NewEmailJob = {
   organizationId: string;
@@ -94,6 +96,7 @@ const EVENT_TYPES = new Set([
   "export.ready",
   "subscription.invoice_issued",
   "stock.low",
+  "online_payment.refund_needed",
 ]);
 
 function str(value: unknown): string | undefined {
@@ -195,6 +198,18 @@ export function jobFromEvent(event: OutboxEventRow): NewEmailJob | null {
         audience: "org_admins",
         category: "digest",
         payload: { branchId: event.branchId, items: Array.isArray(p.items) ? p.items : [] },
+      };
+    case "online_payment.refund_needed":
+      return {
+        ...base,
+        template: "online_refund_needed",
+        audience: "org_admins",
+        category: "critical",
+        payload: {
+          branchId: event.branchId,
+          amountPaise: num(p.amountPaise),
+          reason: str(p.reason) ?? "",
+        },
       };
     default:
       return null;
@@ -441,6 +456,16 @@ async function buildMessage(job: JobRow, ctx: JobContext, to: Recipient): Promis
           onHand: string;
           unit: string;
         }[],
+        unsubscribeUrl,
+        dedupeKey,
+      });
+    case "online_refund_needed":
+      return onlineRefundNeededMessage({
+        to: to.email,
+        restaurant: ctx.restaurant,
+        outlet,
+        amountPaise: num(p.amountPaise),
+        reason: str(p.reason) ?? "",
         unsubscribeUrl,
         dedupeKey,
       });

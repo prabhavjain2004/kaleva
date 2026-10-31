@@ -1,20 +1,43 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, isNull, or } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
-import { can, decide, forTenant, type TenantContext } from "@/modules/access";
+import { can, decide, forTenant, loadTenantContext, type TenantContext } from "@/modules/access";
+import { verifyStaffPassword } from "@/modules/identity";
 import { assertBranchVisible } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
 import { recalculateBillTx } from "./service";
 import { bills, billLines, billAdjustments } from "./schema";
+
+/** A manager who approves a discount above the cashier's limit by typing their own email and password. */
+export type DiscountApprover = { email: string; password: string };
 
 export type ApplyDiscountInput = {
   type: "percent" | "amount";
   percentBp?: number;
   amountPaise?: number;
   reason: string;
-  approvedById?: string;
+  approver?: DiscountApprover;
 };
+
+/** Coupon discounts are written with this start to their reason, so a manual discount can tell a coupon is already on the bill. */
+export const COUPON_REASON_PREFIX = "Coupon ";
+
+const APPROVAL_REFUSED = "The approver's email or password is not right, or they cannot approve this discount.";
+
+/**
+ * Works out who is approving. The password is checked here, on the server, and the person must belong to this organisation.
+ * Every failure gives the same message, so it cannot be used to find out who works here.
+ */
+async function resolveApprover(ctx: TenantContext, approver: DiscountApprover): Promise<TenantContext> {
+  const approverId = await verifyStaffPassword(approver.email ?? "", approver.password ?? "");
+  const approverCtx = approverId ? await loadTenantContext({ userId: approverId, orgId: ctx.orgId }) : null;
+  if (!approverCtx) throw AppError.rule(APPROVAL_REFUSED);
+  if (approverCtx.userId === ctx.userId) {
+    throw AppError.rule("You cannot approve your own discount. Ask a manager to sign in here.");
+  }
+  return approverCtx;
+}
 
 /**
  * Applies a discount to an open bill with permission and limits check (Tech_6.3.1, Tech_6.3.2).
@@ -32,6 +55,9 @@ export const applyDiscount = defineService(
         reason: ["Reason is required."],
       });
     }
+
+    // The manager's sign-in is checked before the bill is locked, so a slow password check does not hold the lock.
+    const approverCtx = input.approver ? await resolveApprover(ctx, input.approver) : null;
 
     return forTenant(ctx, async (tx: Tx) => {
       const [bill] = await tx
@@ -51,6 +77,41 @@ export const applyDiscount = defineService(
         throw AppError.rule("The bill is frozen because a payment was already recorded.");
       }
 
+      // The server decides what a discount may be, whatever the form sent (issue #46).
+      if (input.type === "percent") {
+        const bp = input.percentBp;
+        if (!Number.isInteger(bp) || (bp as number) < 1 || (bp as number) > 10000) {
+          throw AppError.validation("Enter a discount between 0.01% and 100%.", {
+            percentBp: ["Enter a discount between 0.01% and 100%."],
+          });
+        }
+      } else {
+        const amount = input.amountPaise;
+        if (!Number.isInteger(amount) || (amount as number) < 1 || (amount as number) > bill.subtotalPaise) {
+          throw AppError.validation("Enter an amount above zero and no more than the bill's subtotal.", {
+            amountPaise: ["Enter an amount above zero and no more than the bill's subtotal."],
+          });
+        }
+      }
+
+      // A bill carries one discount (issue #52). A manual discount can be entered again to correct it, but a coupon is never
+      // overwritten, because its use has already been counted.
+      const [currentDiscount] = await tx
+        .select()
+        .from(billAdjustments)
+        .where(
+          and(
+            eq(billAdjustments.billId, billId),
+            isNull(billAdjustments.billLineId),
+            or(eq(billAdjustments.type, "percent_discount"), eq(billAdjustments.type, "amount_discount")),
+          ),
+        )
+        .orderBy(desc(billAdjustments.createdAt))
+        .limit(1);
+      if (currentDiscount?.reason.startsWith(COUPON_REASON_PREFIX)) {
+        throw AppError.rule("This bill already has a coupon. A bill takes one discount.");
+      }
+
       // Check user discount limit
       const decision = decide(ctx, "discounts.apply");
       const userMaxPercent = ctx.kind === "admin" ? 100 : (decision.limits["discounts.apply"]?.maxPercent ?? 0);
@@ -58,21 +119,24 @@ export const applyDiscount = defineService(
       let requestedPercent = 0;
       if (input.type === "percent") {
         requestedPercent = (input.percentBp ?? 0) / 100;
-      } else {
+      } else if (bill.subtotalPaise > 0) {
         // Amount discount: convert to effective percent of subtotal
-        if (bill.subtotalPaise > 0) {
-          requestedPercent = ((input.amountPaise ?? 0) / bill.subtotalPaise) * 100;
-        }
+        requestedPercent = ((input.amountPaise ?? 0) / bill.subtotalPaise) * 100;
       }
 
-      const approvedById = input.approvedById ?? null;
+      let approvedById: string | null = null;
       if (requestedPercent > userMaxPercent) {
-        if (!approvedById && ctx.kind !== "admin") {
+        if (!approverCtx) {
           throw AppError.rule(
             `This discount (${requestedPercent.toFixed(1)}%) exceeds your limit (${userMaxPercent}%). Manager approval is required.`,
             { needsApproval: true, limit: userMaxPercent },
           );
         }
+        // The approver's own limit has to cover it, in this outlet.
+        const approverDecision = decide(approverCtx, "discounts.apply", { branchId: bill.branchId });
+        const approverMax = approverCtx.kind === "admin" ? 100 : (approverDecision.limits["discounts.apply"]?.maxPercent ?? 0);
+        if (!approverDecision.allowed || requestedPercent > approverMax) throw AppError.rule(APPROVAL_REFUSED);
+        approvedById = approverCtx.userId;
       }
 
       // bill_adjustments is append-only (no delete). The latest discount adjustment is used.
@@ -155,7 +219,7 @@ export const compBillLine = defineService(
       const [line] = await tx
         .select()
         .from(billLines)
-        .where(and(eq(billLines.id, lineId), eq(billLines.billId, billId)))
+        .where(and(or(eq(billLines.id, lineId), eq(billLines.orderLineId, lineId)), eq(billLines.billId, billId)))
         .limit(1);
 
       if (!line) throw AppError.notFound("Bill line not found.");
@@ -238,7 +302,7 @@ export const voidBillLine = defineService(
       const [line] = await tx
         .select()
         .from(billLines)
-        .where(and(eq(billLines.id, lineId), eq(billLines.billId, billId)))
+        .where(and(or(eq(billLines.id, lineId), eq(billLines.orderLineId, lineId)), eq(billLines.billId, billId)))
         .limit(1);
 
       if (!line) throw AppError.notFound("Bill line not found.");

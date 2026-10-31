@@ -1,11 +1,11 @@
-import { and, asc, desc, eq, gte, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { withScope } from "@/lib/db/scope";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { can, forTenant, type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
-import { billAdjustments, bills, readReceiptToken, recalculateBillTx } from "@/modules/billing";
+import { billAdjustments, bills, COUPON_REASON_PREFIX, readReceiptToken, recalculateBillTx } from "@/modules/billing";
 import {
   decryptPhone,
   encryptPhone,
@@ -371,6 +371,10 @@ export const saveLoyaltyRules = defineService(
 /**
  * A person at the desk attaches a *paid* bill to a guest. Once per bill. It counts a visit and the
  * spend, and awards points when the loyalty rule is on and the guest agreed to loyalty (PRD_9.4.2).
+ *
+ * Spend and points are counted on what the guest kept: the bill total less anything already refunded (issue #53). Tax and service
+ * charge still count, as before; whether they should is a product rule (docs/braindump.md). A refund made after this link takes
+ * the points and spend back: see `reverseLoyaltyForRefundTx`.
  */
 export const linkBillToCustomer = defineService(
   "crm.linkBillToCustomer",
@@ -391,7 +395,8 @@ export const linkBillToCustomer = defineService(
       const rules = await readRules(tx, ctx.orgId);
       const consents = await latestConsents(tx, [customerId]);
       const loyaltyOk = rules.enabled && consents.get(customerId)?.loyalty === true;
-      const points = loyaltyOk ? pointsForBill(bill.totalPaise, rules) : 0;
+      const keptPaise = Math.max(0, bill.totalPaise - bill.refundedPaise);
+      const points = loyaltyOk ? pointsForBill(keptPaise, rules) : 0;
       const now = new Date();
 
       await tx.insert(customerBillLinks).values({
@@ -399,15 +404,15 @@ export const linkBillToCustomer = defineService(
         branchId: bill.branchId,
         customerId,
         billId,
-        spendPaise: bill.totalPaise,
+        spendPaise: keptPaise,
         pointsAwarded: points,
         linkedById: ctx.userId,
       });
       await tx
         .update(orgCustomers)
         .set({
-          visitCount: sql`${orgCustomers.visitCount} + 1`,
-          totalSpendPaise: sql`${orgCustomers.totalSpendPaise} + ${bill.totalPaise}`,
+          visitCount: sql`${orgCustomers.visitCount} + ${keptPaise > 0 ? 1 : 0}`,
+          totalSpendPaise: sql`${orgCustomers.totalSpendPaise} + ${keptPaise}`,
           loyaltyBalance: sql`${orgCustomers.loyaltyBalance} + ${points}`,
           lastVisitAt: now,
           updatedAt: now,
@@ -430,13 +435,95 @@ export const linkBillToCustomer = defineService(
         actor: { type: "staff", id: ctx.userId },
         action: "customer.updated",
         entity: { type: "customer", id: customerId },
-        after: { billId, spendPaise: bill.totalPaise, pointsAwarded: points },
+        after: { billId, spendPaise: keptPaise, pointsAwarded: points },
         requestId: ctx.requestId ?? null,
       });
       return { pointsAwarded: points };
     });
   },
 );
+
+/**
+ * Takes a guest's points and spend back after a refund on a bill that was attached to them (issue #53). Runs for the `bill.refunded`
+ * event, inside the dispatcher's transaction, and does nothing for a bill no guest was attached to.
+ *
+ * It works from what the guest has kept: the bill total less the refunds so far. The spend counted on the link is lowered to that,
+ * the guest's total spend falls by the difference, and the points still held from this bill are cut in the same proportion, as a
+ * negative ledger row. A bill refunded in full also takes back the visit. The balance never goes below zero: if the guest has
+ * already spent the points, only what is left is taken. Running it again with nothing new refunded changes nothing, because the
+ * link already holds the kept amount.
+ */
+export async function reverseLoyaltyForRefundTx(
+  tx: Tx,
+  billId: string,
+): Promise<{ pointsReversed: number; spendReversedPaise: number }> {
+  const none = { pointsReversed: 0, spendReversedPaise: 0 };
+  const [link] = await tx.select().from(customerBillLinks).where(eq(customerBillLinks.billId, billId)).for("update");
+  if (!link) return none;
+  const [bill] = await tx
+    .select({ totalPaise: bills.totalPaise, refundedPaise: bills.refundedPaise })
+    .from(bills)
+    .where(eq(bills.id, billId))
+    .limit(1);
+  if (!bill) return none;
+
+  const keptPaise = Math.max(0, Math.min(link.spendPaise, bill.totalPaise - bill.refundedPaise));
+  const spendReversedPaise = link.spendPaise - keptPaise;
+  if (spendReversedPaise <= 0) return none;
+
+  const [customer] = await tx.select().from(orgCustomers).where(eq(orgCustomers.id, link.customerId)).for("update");
+  if (!customer) return none;
+
+  // Points still held from this bill: what it awarded, less what earlier refunds already took back.
+  const taken = await tx
+    .select({ pointsChange: loyaltyLedgers.pointsChange })
+    .from(loyaltyLedgers)
+    .where(
+      and(
+        eq(loyaltyLedgers.customerId, link.customerId),
+        eq(loyaltyLedgers.referenceType, "bill"),
+        eq(loyaltyLedgers.referenceId, billId),
+        eq(loyaltyLedgers.reason, "refund_reversed"),
+      ),
+    );
+  const alreadyTaken = taken.reduce((sum, r) => sum - r.pointsChange, 0);
+  const held = Math.max(0, link.pointsAwarded - alreadyTaken);
+  const keep = link.spendPaise > 0 ? Math.floor((held * keptPaise) / link.spendPaise) : 0;
+  const pointsReversed = Math.min(held - keep, customer.loyaltyBalance);
+  const now = new Date();
+
+  await tx.update(customerBillLinks).set({ spendPaise: keptPaise, updatedAt: now }).where(eq(customerBillLinks.id, link.id));
+  await tx
+    .update(orgCustomers)
+    .set({
+      totalSpendPaise: sql`greatest(${orgCustomers.totalSpendPaise} - ${spendReversedPaise}, 0)`,
+      visitCount: sql`greatest(${orgCustomers.visitCount} - ${keptPaise === 0 ? 1 : 0}, 0)`,
+      loyaltyBalance: sql`${orgCustomers.loyaltyBalance} - ${pointsReversed}`,
+      updatedAt: now,
+    })
+    .where(eq(orgCustomers.id, link.customerId));
+  if (pointsReversed > 0) {
+    await tx.insert(loyaltyLedgers).values({
+      organizationId: link.organizationId,
+      customerId: link.customerId,
+      pointsChange: -pointsReversed,
+      reason: "refund_reversed",
+      referenceType: "bill",
+      referenceId: billId,
+      note: pointsReversed < held - keep ? "The guest had already used some of these points" : null,
+      createdById: null,
+    });
+  }
+  await audit(tx, {
+    organizationId: link.organizationId,
+    branchId: link.branchId,
+    actor: { type: "system" },
+    action: "customer.updated",
+    entity: { type: "customer", id: link.customerId },
+    after: { billId, refundReversal: true, spendReversedPaise, pointsReversed },
+  });
+  return { pointsReversed, spendReversedPaise };
+}
 
 /** A manual change with a reason, for a mistake or a gift. The balance never goes below zero. */
 export const adjustLoyaltyPoints = defineService(
@@ -660,8 +747,10 @@ export const setCouponActive = defineService(
 
 /**
  * Applies a coupon to an open bill. Every limit is checked here: switched on, inside its dates,
- * not used up, the bill big enough, and a bill takes one coupon. A used-up count is taken with a
- * guarded update, so two cashiers cannot both use the last one.
+ * not used up, the bill big enough, and a bill takes one discount, so a coupon is refused on a bill that
+ * already has a manual discount. A used-up count is taken with a guarded update, so two cashiers cannot both
+ * use the last one. The redemption records the discount the bill actually took, which is less than the coupon's
+ * face value when lines have been comped.
  */
 export const applyCouponToBill = defineService(
   "crm.applyCouponToBill",
@@ -676,17 +765,36 @@ export const applyCouponToBill = defineService(
       if (bill.status === "paid" || bill.status === "void" || bill.frozenAt) {
         throw AppError.rule("A coupon cannot be added to this bill any more.");
       }
+      // Work the bill out first, so the minimum-bill check and the discount taken below start from today's numbers.
+      await recalculateBillTx(tx, billId);
+      const [fresh] = await tx.select().from(bills).where(eq(bills.id, billId)).limit(1);
+      if (!fresh) throw AppError.notFound("Bill not found.");
+      const discountBefore = fresh.discountPaise;
+      const subtotalPaise = fresh.subtotalPaise;
       // The same message for a code that does not exist and one that is not allowed, so codes cannot be guessed.
       const refuse = () => AppError.rule("That coupon cannot be used on this bill.");
       const [coupon] = await tx.select().from(coupons).where(sql`upper(${coupons.code}) = ${wanted}`).for("update");
       if (!coupon || !coupon.active) throw refuse();
       const today = await currentBusinessDate(tx, bill.branchId);
       if ((coupon.validFrom && today < coupon.validFrom) || (coupon.validTo && today > coupon.validTo)) throw refuse();
-      if (bill.subtotalPaise < coupon.minBillPaise) {
+      if (subtotalPaise < coupon.minBillPaise) {
         throw AppError.rule(`This coupon needs a bill of at least ₹${(coupon.minBillPaise / 100).toFixed(2)}.`);
       }
       const taken = await tx.select({ id: couponRedemptions.id }).from(couponRedemptions).where(eq(couponRedemptions.billId, billId)).limit(1);
       if (taken.length > 0) throw AppError.rule("This bill already has a coupon.");
+      // A bill takes one discount (issue #52): only the latest bill-level discount counts, so a second one would silently replace the first.
+      const manual = await tx
+        .select({ id: billAdjustments.id })
+        .from(billAdjustments)
+        .where(
+          and(
+            eq(billAdjustments.billId, billId),
+            isNull(billAdjustments.billLineId),
+            inArray(billAdjustments.type, ["percent_discount", "amount_discount"]),
+          ),
+        )
+        .limit(1);
+      if (manual.length > 0) throw AppError.rule("This bill already has a discount. A bill takes one discount.");
 
       const used = await tx
         .update(coupons)
@@ -697,8 +805,8 @@ export const applyCouponToBill = defineService(
 
       const discount =
         coupon.type === "percent"
-          ? Math.min(Math.round((bill.subtotalPaise * coupon.value) / 10000), bill.subtotalPaise)
-          : Math.min(coupon.value, bill.subtotalPaise);
+          ? Math.min(Math.round((subtotalPaise * coupon.value) / 10000), subtotalPaise)
+          : Math.min(coupon.value, subtotalPaise);
       if (discount <= 0) throw refuse();
 
       await tx.insert(billAdjustments).values({
@@ -709,29 +817,68 @@ export const applyCouponToBill = defineService(
         type: coupon.type === "percent" ? "percent_discount" : "amount_discount",
         percentBp: coupon.type === "percent" ? coupon.value : null,
         amountPaise: coupon.type === "percent" ? discount : discount,
-        reason: `Coupon ${coupon.code}`,
+        reason: `${COUPON_REASON_PREFIX}${coupon.code}`,
         appliedById: ctx.userId,
         approvedById: null,
       });
+      await recalculateBillTx(tx, billId);
+      // What the coupon really took off the bill, after comps, voids and the lines it can apply to.
+      const [after] = await tx.select({ discountPaise: bills.discountPaise }).from(bills).where(eq(bills.id, billId)).limit(1);
+      const applied = (after?.discountPaise ?? discountBefore) - discountBefore;
+      if (applied <= 0) throw refuse();
       await tx.insert(couponRedemptions).values({
         organizationId: ctx.orgId,
         branchId: bill.branchId,
         couponId: coupon.id,
         billId,
-        discountPaise: discount,
+        discountPaise: applied,
         redeemedById: ctx.userId,
       });
-      await recalculateBillTx(tx, billId);
       await audit(tx, {
         organizationId: ctx.orgId,
         branchId: bill.branchId,
         actor: { type: "staff", id: ctx.userId },
         action: "bill.discount_applied",
         entity: { type: "bill", id: billId },
-        after: { coupon: coupon.code, discountPaise: discount },
+        after: { coupon: coupon.code, discountPaise: applied },
         requestId: ctx.requestId ?? null,
       });
-      return { discountPaise: discount };
+      return { discountPaise: applied };
+    });
+  },
+);
+
+/**
+ * Gives a coupon back when the bill it was used on is voided: the use is taken off the coupon's count and the redemption
+ * is removed, so the same code can be used again and the bill no longer shows a coupon. Does nothing for a bill that is
+ * not void or has no coupon, so it is safe to repeat.
+ */
+export const releaseCouponForVoidedBill = defineService(
+  "crm.releaseCouponForVoidedBill",
+  async (ctx: TenantContext, billId: string): Promise<{ released: boolean }> => {
+    if (!can(ctx, "voids.issue")) throw AppError.forbidden("You do not have permission to void bills.");
+    return forTenant(ctx, async (tx) => {
+      const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).for("update");
+      if (!bill) throw AppError.notFound("Bill not found.");
+      await assertBranchVisible(tx, bill.branchId);
+      if (bill.status !== "void") return { released: false };
+      const [redemption] = await tx.select().from(couponRedemptions).where(eq(couponRedemptions.billId, billId)).limit(1);
+      if (!redemption) return { released: false };
+      await tx.delete(couponRedemptions).where(eq(couponRedemptions.id, redemption.id));
+      await tx
+        .update(coupons)
+        .set({ usedCount: sql`greatest(${coupons.usedCount} - 1, 0)`, updatedAt: new Date() })
+        .where(eq(coupons.id, redemption.couponId));
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        branchId: bill.branchId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "coupon.released",
+        entity: { type: "bill", id: billId },
+        after: { couponId: redemption.couponId, discountPaise: redemption.discountPaise },
+        requestId: ctx.requestId ?? null,
+      });
+      return { released: true };
     });
   },
 );

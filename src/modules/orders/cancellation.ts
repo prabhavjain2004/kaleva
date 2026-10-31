@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { emitEvent } from "@/lib/outbox";
@@ -8,6 +9,60 @@ import { CANCELLATION_REASONS } from "./cancellation-reasons";
 import { transitionOrder } from "./transition";
 
 export { CANCELLATION_REASONS };
+
+/**
+ * Cancels every live ticket of an order, with history and events. Shared by cancelling an order and by declining one that
+ * was already confirmed, so both leave the kitchen the same way.
+ */
+export async function cancelOrderTickets(
+  tx: Tx,
+  order: Pick<typeof orders.$inferSelect, "id" | "organizationId" | "branchId">,
+  tickets: (typeof preparationTickets.$inferSelect)[],
+  reason: string,
+  options: { actorId: string | null; isWaste: boolean },
+): Promise<void> {
+  const now = new Date();
+  for (const ticket of tickets) {
+    if (ticket.status === "cancelled") continue;
+
+    await tx
+      .update(preparationTickets)
+      .set({
+        status: "cancelled",
+        cancelledAt: now,
+        cancelledReason: reason,
+        isWaste: options.isWaste || ticket.isWaste,
+        updatedAt: now,
+      })
+      .where(eq(preparationTickets.id, ticket.id));
+
+    await tx.insert(ticketStatusHistory).values({
+      organizationId: order.organizationId,
+      branchId: order.branchId,
+      ticketId: ticket.id,
+      fromStatus: ticket.status,
+      toStatus: "cancelled",
+      actorType: "staff",
+      actorId: options.actorId,
+      reason,
+      occurredAt: now,
+    });
+
+    await emitEvent(tx, {
+      organizationId: order.organizationId,
+      branchId: order.branchId,
+      type: "ticket.cancelled",
+      aggregateType: "ticket",
+      aggregateId: ticket.id,
+      payload: {
+        ticketId: ticket.id,
+        orderId: order.id,
+        reason,
+        isWaste: options.isWaste,
+      },
+    });
+  }
+}
 
 /**
  * Cancels an order following the preparation cutoff rule (Tech_5.7.1, HLD_5.7.1, UX_5.7.1):
@@ -63,50 +118,9 @@ export const cancelOrder = defineService(
         }
       }
 
-      const now = new Date();
       const isWaste = hasStartedPreparation;
 
-      // Update tickets
-      for (const ticket of tickets) {
-        if (ticket.status === "cancelled") continue;
-
-        await tx
-          .update(preparationTickets)
-          .set({
-            status: "cancelled",
-            cancelledAt: now,
-            cancelledReason: reason,
-            isWaste: isWaste || ticket.isWaste,
-            updatedAt: now,
-          })
-          .where(eq(preparationTickets.id, ticket.id));
-
-        await tx.insert(ticketStatusHistory).values({
-          organizationId: order.organizationId,
-          branchId: order.branchId,
-          ticketId: ticket.id,
-          fromStatus: ticket.status,
-          toStatus: "cancelled",
-          actorType: "staff",
-          actorId: ctx.userId,
-          reason,
-          occurredAt: now,
-        });
-
-        await emitEvent(tx, {
-          organizationId: order.organizationId,
-          branchId: order.branchId,
-          type: "ticket.cancelled",
-          aggregateType: "ticket",
-          aggregateId: ticket.id,
-          payload: {
-            ticketId: ticket.id,
-            orderId: order.id,
-            reason,
-            isWaste,
-          },
-        });
-      }
+      await cancelOrderTickets(tx, order, tickets, reason, { actorId: ctx.userId, isWaste });
 
       // Transition order to cancelled
       const updated = await transitionOrder(tx, order.id, "cancelled", {

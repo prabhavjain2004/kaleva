@@ -48,6 +48,7 @@ import {
   getRetentionSummary,
   linkBillToCustomer,
   listCoupons,
+  releaseCouponForVoidedBill,
   listCustomers,
   listMarketingAudience,
   redeemLoyaltyPoints,
@@ -248,6 +249,7 @@ import {
   getOrCreateBillForSession,
   issueRefund,
   listBillSplits,
+  previewSessionBill,
   recordDailyReconciliation,
   recordPayment,
   voidBill,
@@ -1088,6 +1090,10 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
     exempt:
       "System job authenticated by the cron secret. Takes no input, raises an alert per old session and never closes one.",
   },
+  "route:jobs.orderTimeouts": {
+    exempt:
+      "System job authenticated by the cron secret. Takes no input and only declines orders still waiting for confirmation past twice their alert time.",
+  },
   "route:jobs.mediaCleanup": {
     exempt:
       "System job authenticated by the cron secret. Takes no input and deletes only unused files older than a week.",
@@ -1320,6 +1326,12 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
       await refused(getOrCreateBillForSession(f.bCtx, f.aSessionId));
     },
   },
+  "billing.previewSessionBill": {
+    negative: async (f) => {
+      await refused(previewSessionBill(f.bCtx, f.aSessionId));
+    },
+  },
+  "billing.openBillAction": { coveredBy: "billing.getOrCreateBillForSession" },
   "billing.getBill": {
     negative: async (f) => {
       await refused(getBill(f.bCtx, f.aBillId));
@@ -1847,6 +1859,7 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   },
   "crm.setCouponActive": { negative: async (f) => refused(setCouponActive(f.bCtx, f.aCouponId, false)) },
   "crm.applyCouponToBill": { negative: async (f) => refused(applyCouponToBill(f.bCtx, f.aBillId, "ISOCOUP")) },
+  "crm.releaseCouponForVoidedBill": { negative: async (f) => refused(releaseCouponForVoidedBill(f.bCtx, f.aBillId)) },
   "crm.getFeedbackSummary": { negative: async (f) => refused(getFeedbackSummary(f.bCtx, f.A.branchId)) },
   "crm.submitFeedback": { negative: async () => refused(submitFeedback("not-a-real-token", 5)) },
   "integrations.listApiKeys": {
