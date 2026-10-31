@@ -142,6 +142,7 @@ export const AUDIT_ACTIONS = {
   "loyalty.redeemed": "Loyalty points were redeemed",
   "coupon.created": "Coupon was created",
   "coupon.updated": "Coupon was changed",
+  "coupon.released": "A coupon was given back after its bill was voided",
   "print_job.created": "A print job was queued",
   "printer.saved": "A printer was set up",
   "integration.connected": "An integration was connected",

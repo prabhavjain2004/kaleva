@@ -14,6 +14,7 @@ export {
   listMarketingAudience,
   pointsForBill,
   redeemLoyaltyPoints,
+  releaseCouponForVoidedBill,
   revealCustomerPhone,
   saveLoyaltyRules,
   setCouponActive,
