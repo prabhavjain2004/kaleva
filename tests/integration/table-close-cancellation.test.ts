@@ -167,7 +167,7 @@ describe("closing a table and cancelling an order", () => {
       expect(row.writtenOffReason).toMatch(/Walked out/);
       expect(row.duePaise).toBe(0);
       expect(row.paidPaise).toBe(0);
-      expect(row.invoiceNumber).toMatch(/^INV\//);
+      expect(row.invoiceNumber).toMatch(/\/\d{5}$/);
 
       // And the day's report shows it.
       const day = businessDateAt(new Date());

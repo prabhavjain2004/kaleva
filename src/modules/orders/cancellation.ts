@@ -12,20 +12,17 @@ import { transitionOrder } from "./transition";
 export { CANCELLATION_REASONS };
 
 /**
- * Cancels the unfinished tickets of an order and then the order, inside the caller's transaction. The caller holds the order row
- * and has checked who may do this. A ticket that was already being cooked, or was ready, counts as waste. Returns whether any
- * of it was waste.
+ * Cancels every live ticket of an order, with history and events. Shared by cancelling an order and by declining one that
+ * was already confirmed, so both leave the kitchen the same way.
  */
-export async function cancelOrderRowsTx(
+export async function cancelOrderTickets(
   tx: Tx,
-  order: typeof orders.$inferSelect,
+  order: Pick<typeof orders.$inferSelect, "id" | "organizationId" | "branchId">,
   tickets: (typeof preparationTickets.$inferSelect)[],
   reason: string,
-  actorId: string | null,
-): Promise<{ isWaste: boolean }> {
-  const isWaste = tickets.some((t) => t.status === "preparing" || t.status === "ready");
+  options: { actorId: string | null; isWaste: boolean },
+): Promise<void> {
   const now = new Date();
-
   for (const ticket of tickets) {
     if (ticket.status === "cancelled") continue;
 
@@ -35,7 +32,7 @@ export async function cancelOrderRowsTx(
         status: "cancelled",
         cancelledAt: now,
         cancelledReason: reason,
-        isWaste: isWaste || ticket.isWaste,
+        isWaste: options.isWaste || ticket.isWaste,
         updatedAt: now,
       })
       .where(eq(preparationTickets.id, ticket.id));
@@ -47,7 +44,7 @@ export async function cancelOrderRowsTx(
       fromStatus: ticket.status,
       toStatus: "cancelled",
       actorType: "staff",
-      actorId,
+      actorId: options.actorId,
       reason,
       occurredAt: now,
     });
@@ -62,11 +59,26 @@ export async function cancelOrderRowsTx(
         ticketId: ticket.id,
         orderId: order.id,
         reason,
-        isWaste,
+        isWaste: options.isWaste,
       },
     });
   }
+}
 
+/**
+ * Cancels the unfinished tickets of an order and then the order, inside the caller's transaction. The caller holds the order row
+ * and has checked who may do this. A ticket that was already being cooked, or was ready, counts as waste. Returns whether any
+ * of it was waste. Used when a table is closed (issue #55).
+ */
+export async function cancelOrderRowsTx(
+  tx: Tx,
+  order: typeof orders.$inferSelect,
+  tickets: (typeof preparationTickets.$inferSelect)[],
+  reason: string,
+  actorId: string | null,
+): Promise<{ isWaste: boolean }> {
+  const isWaste = tickets.some((t) => t.status === "preparing" || t.status === "ready");
+  await cancelOrderTickets(tx, order, tickets, reason, { actorId, isWaste });
   await transitionOrder(tx, order.id, "cancelled", { actorType: "staff", actorId, reason });
   return { isWaste };
 }

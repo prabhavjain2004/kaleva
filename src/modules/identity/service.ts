@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { withTransaction } from "@/lib/db";
 import { AppError } from "@/lib/errors";
@@ -225,6 +225,33 @@ export async function revokeAllSessions(userId: string): Promise<number> {
 
 export async function revokeSession(sessionId: string): Promise<void> {
   await withTransaction((tx) => tx.delete(sessions).where(eq(sessions.id, sessionId)));
+}
+
+let dummyHash: Promise<string> | null = null;
+
+/**
+ * Checks an email and password without signing anyone in, for a second person confirming something at the till (a manager
+ * approving a discount). Returns the person's id, or null for any problem, so the caller can give one message for a wrong
+ * email, a wrong password and an account that has no password. Wrong tries are rate limited per address.
+ */
+export async function verifyStaffPassword(email: string, password: string): Promise<string | null> {
+  const parsed = emailSchema.safeParse(email);
+  if (!parsed.success || !password || password.length > 128) return null;
+  await enforceRateLimit(RULES.approverByAccount, emailKey(parsed.data));
+  const [row] = await withTransaction((tx) =>
+    tx
+      .select({ userId: users.id, hash: accounts.password })
+      .from(users)
+      .innerJoin(accounts, and(eq(accounts.userId, users.id), eq(accounts.providerId, "credential")))
+      .where(eq(users.email, parsed.data))
+      .limit(1),
+  );
+  const auth = await getAuth().$context;
+  // Hash a stand-in when there is no account, so the answer takes about as long either way.
+  dummyHash ??= auth.password.hash("no-such-account-password");
+  const hash = row?.hash ?? (await dummyHash);
+  const ok = await auth.password.verify({ hash, password });
+  return row && ok ? row.userId : null;
 }
 
 export async function findUserByEmail(

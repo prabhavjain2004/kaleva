@@ -25,7 +25,7 @@ import {
   serveOrderAction,
   transitionTicketAction,
 } from "@/app/(staff)/app/(shell)/kitchen/actions";
-import { cancelOrderAction } from "@/app/(staff)/app/(shell)/orders/actions";
+import { cancelOrderAction, declineOrderAction } from "@/app/(staff)/app/(shell)/orders/actions";
 
 function formatElapsed(createdMs: number, now: number): string {
   const diffSec = Math.max(0, Math.floor((now - createdMs) / 1000));
@@ -41,6 +41,7 @@ export function KitchenBoard({
   canUpdate,
   canReassign,
   canCancel,
+  canDecline = false,
 }: {
   initialTickets: PreparationTicketView[];
   stations: StationView[];
@@ -48,6 +49,8 @@ export function KitchenBoard({
   canUpdate: boolean;
   canReassign: boolean;
   canCancel: boolean;
+  /** Can decline an order that is still waiting in the kitchen queue, with a reason the guest sees (issue #39). */
+  canDecline?: boolean;
 }) {
   const router = useRouter();
   const tickets = initialTickets;
@@ -240,6 +243,24 @@ export function KitchenBoard({
     }
   };
 
+  const handleDeclineSubmit = async () => {
+    if (!cancelTarget || submitting) return;
+    setSubmitting(true);
+    const fd = new FormData();
+    fd.set("orderId", cancelTarget.orderId);
+    fd.set("reason", cancelReason);
+    try {
+      await declineOrderAction(IDLE, fd);
+      setCancelTarget(null);
+      router.refresh();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Only an order the kitchen has not started can be declined; after that it can only be cancelled.
+  const notStarted = cancelTarget?.status === "queued" || cancelTarget?.status === "accepted";
+
   // Filter tickets by station if one is chosen
   const filteredTickets = activeStationId
     ? tickets.filter((t) => t.stationId === activeStationId)
@@ -329,7 +350,7 @@ export function KitchenBoard({
                   ticket={ticket}
                   canUpdate={canUpdate}
                   canReassign={canReassign}
-                  canCancel={canCancel}
+                  canCancel={canCancel || canDecline}
                   onMove={() => void handleMove(ticket, "preparing")}
                   moveButtonLabel="Start"
                   moveButtonIcon={Flame}
@@ -366,7 +387,7 @@ export function KitchenBoard({
                   ticket={ticket}
                   canUpdate={canUpdate}
                   canReassign={canReassign}
-                  canCancel={canCancel}
+                  canCancel={canCancel || canDecline}
                   onMove={() => void handleMove(ticket, "ready")}
                   moveButtonLabel="Mark ready"
                   moveButtonIcon={Check}
@@ -405,7 +426,7 @@ export function KitchenBoard({
                   ticket={ticket}
                   canUpdate={canUpdate}
                   canReassign={canReassign}
-                  canCancel={canCancel}
+                  canCancel={canCancel || canDecline}
                   onMove={() => void handleServeOrder(ticket.orderId)}
                   moveButtonLabel="Served"
                   moveButtonIcon={Utensils}
@@ -498,7 +519,9 @@ export function KitchenBoard({
 
           <form onSubmit={handleCancelSubmit} className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <label className="text-sm font-medium">Reason for cancellation</label>
+              <label className="text-sm font-medium">
+                {canDecline && notStarted ? "Reason (shown to the guest if you decline)" : "Reason for cancellation"}
+              </label>
               <input
                 type="text"
                 value={cancelReason}
@@ -512,9 +535,16 @@ export function KitchenBoard({
               <Button type="button" variant="outline" onClick={() => setCancelTarget(null)}>
                 Keep Order
               </Button>
-              <Button type="submit" variant="danger" disabled={submitting}>
-                Cancel Order
-              </Button>
+              {canDecline && notStarted ? (
+                <Button type="button" variant="outline" disabled={submitting} onClick={() => void handleDeclineSubmit()}>
+                  Decline and tell guest
+                </Button>
+              ) : null}
+              {canCancel ? (
+                <Button type="submit" variant="danger" disabled={submitting}>
+                  Cancel Order
+                </Button>
+              ) : null}
             </DialogFooter>
           </form>
         </DialogContent>

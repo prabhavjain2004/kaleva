@@ -8,11 +8,11 @@ import { orders, orderStatusHistory, tableSessions, type OrderStatus } from "./s
  * Order state machine (Tech_5.1.1, HLD_5.1.1, PRD_5.1.1).
  * Allowed transitions:
  * pending_confirmation -> confirmed -> in_preparation -> ready -> served -> settled
- * plus rejected (from pending only) and cancelled.
+ * plus rejected (from pending, or from confirmed before the kitchen starts, issue #39) and cancelled.
  */
 export const ALLOWED_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
   pending_confirmation: ["confirmed", "rejected", "cancelled"],
-  confirmed: ["in_preparation", "ready", "cancelled"],
+  confirmed: ["in_preparation", "ready", "rejected", "cancelled"],
   in_preparation: ["ready", "cancelled"],
   ready: ["served", "cancelled"],
   served: ["settled"],

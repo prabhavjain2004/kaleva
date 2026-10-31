@@ -25,6 +25,8 @@ export interface RateLimiter {
 export const RULES = {
   signInByIp: { name: "sign-in-ip", limit: 20, windowSec: 15 * 60 },
   signInByAccount: { name: "sign-in-account", limit: 8, windowSec: 15 * 60 },
+  /** A manager's email and password typed at the till to approve a discount. Counted apart from sign-in so wrong tries here cannot lock the manager out. */
+  approverByAccount: { name: "approver-account", limit: 8, windowSec: 15 * 60 },
   signUpByIp: { name: "sign-up-ip", limit: 10, windowSec: 60 * 60 },
   googleStartByIp: { name: "google-start-ip", limit: 20, windowSec: 15 * 60 },
   customerGoogleStartByIp: { name: "customer-google-start-ip", limit: 20, windowSec: 15 * 60 },

@@ -217,7 +217,8 @@ export const payments = pgTable(
     reference: text("reference"),
     status: text("status").notNull().default("completed"),
     idempotencyKey: text("idempotency_key").notNull(),
-    recordedById: uuid("recorded_by_id").notNull(),
+    /** The person who took the payment. Null when the system recorded it (a verified online payment). */
+    recordedById: uuid("recorded_by_id"),
     businessDate: text("business_date").notNull(),
 
     isTest: isTestColumn(),
@@ -388,7 +389,7 @@ export const reconciliationRecords = pgTable(
   ],
 );
 
-export const ONLINE_ATTEMPT_STATUSES = ["created", "paid", "failed", "expired"] as const;
+export const ONLINE_ATTEMPT_STATUSES = ["created", "paid", "failed", "expired", "refund_needed"] as const;
 export type OnlineAttemptStatus = (typeof ONLINE_ATTEMPT_STATUSES)[number];
 
 /**
@@ -423,7 +424,7 @@ export const onlinePaymentAttempts = pgTable(
     }).onDelete("cascade"),
     uniqueIndex("online_attempts_provider_order_uq").on(t.provider, t.providerOrderId),
     index("online_attempts_bill_idx").on(t.billId),
-    check("online_attempts_status_chk", sql`${t.status} in ('created', 'paid', 'failed', 'expired')`),
+    check("online_attempts_status_chk", sql`${t.status} in ('created', 'paid', 'failed', 'expired', 'refund_needed')`),
     check("online_attempts_amount_chk", sql`${t.amountPaise} > 0`),
     ...branchPolicies("online_payment_attempts"),
     // The gateway's webhook finds an attempt by the gateway's order id, across restaurants.

@@ -4,11 +4,13 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { formJson, formNumber, formNumberOr, formText } from "@/lib/http/form";
 import { staffFormAction } from "@/modules/access";
+import { releaseCouponForVoidedBill } from "@/modules/crm";
 import {
   applyDiscount,
   compBillLine,
   createPayLink,
   createBillSplits,
+  getOrCreateBillForSession,
   issueRefund,
   recordDailyReconciliation,
   recordPayment,
@@ -23,6 +25,17 @@ const splitInputSchema = z.array(
     label: z.string().trim().min(1),
     amountPaise: z.number().int().min(1),
   }),
+);
+
+/** The only way a bill is opened from the cashier screen: viewing a table writes nothing (issue #12). */
+export const openBillAction = staffFormAction(
+  "billing.openBillAction",
+  async (ctx, fd) => {
+    await getOrCreateBillForSession(ctx, formText(fd, "sessionId"));
+    revalidatePath("/app/billing");
+    revalidatePath("/app/tables");
+    return { status: "ok", message: "Bill opened." };
+  },
 );
 
 export const createPayLinkAction = staffFormAction(
@@ -42,14 +55,15 @@ export const applyDiscountAction = staffFormAction(
     const percentBp = formNumberOr(fd, "percentBp", 0);
     const amountPaise = formNumberOr(fd, "amountPaise", 0);
     const reason = formText(fd, "reason");
-    const approvedById = formText(fd, "approvedById") || undefined;
+    const approverEmail = formText(fd, "approverEmail");
+    const approverPassword = formText(fd, "approverPassword");
 
     await applyDiscount(ctx, billId, {
       type,
       percentBp: type === "percent" ? percentBp : undefined,
       amountPaise: type === "amount" ? amountPaise : undefined,
       reason,
-      approvedById,
+      approver: approverEmail && approverPassword ? { email: approverEmail, password: approverPassword } : undefined,
     });
 
     revalidatePath("/app/billing");
@@ -95,6 +109,8 @@ export const voidBillAction = staffFormAction(
     const reason = formText(fd, "reason");
 
     await voidBill(ctx, billId, reason);
+    // A coupon used on this bill goes back to the coupon, so the guest's next visit can use it (issue #52).
+    await releaseCouponForVoidedBill(ctx, billId);
 
     revalidatePath("/app/billing");
     revalidatePath("/app/tables");

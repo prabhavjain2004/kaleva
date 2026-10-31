@@ -112,6 +112,7 @@ export const AUDIT_ACTIONS = {
   "subscription.invoice_issued": "A subscription invoice was issued",
   "online_payment.created": "An online payment was started for a bill",
   "online_payment.recorded": "An online payment was confirmed and recorded",
+  "online_payment.refund_needed": "A guest paid online but the payment could not be recorded, so it must be refunded",
 
   // Back office (Phase 9)
   "back_office_settings.updated": "Stock, purchasing or expense limits were changed",
@@ -144,6 +145,7 @@ export const AUDIT_ACTIONS = {
   "loyalty.redeemed": "Loyalty points were redeemed",
   "coupon.created": "Coupon was created",
   "coupon.updated": "Coupon was changed",
+  "coupon.released": "A coupon was given back after its bill was voided",
   "print_job.created": "A print job was queued",
   "printer.saved": "A printer was set up",
   "integration.connected": "An integration was connected",

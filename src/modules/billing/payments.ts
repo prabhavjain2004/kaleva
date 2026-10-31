@@ -147,6 +147,11 @@ export async function recordPaymentTx(
       .limit(1);
 
     if (existingPayment) {
+      // The key is the guest's or cashier's proof that this is a retry of one payment. On another bill it is not a retry, and
+      // answering "done" would tell the cashier a payment was recorded when nothing was (issue #60).
+      if (existingPayment.billId !== bill.id) {
+        throw AppError.conflict("This payment reference was already used on another bill. Try the payment again.");
+      }
       return {
         paymentId: existingPayment.id,
         billId: bill.id,
@@ -181,6 +186,12 @@ export async function recordPaymentTx(
 
     if (bill.status === "paid" || bill.duePaise === 0) {
       throw AppError.rule("This bill is already fully paid.");
+    }
+
+    // A closed table cannot take a payment: it would close the table a second time and overwrite why it was really closed
+    // (issue #60). Staff reopen the table first if it was closed by mistake.
+    if (session?.status === "closed") {
+      throw AppError.rule("This table is already closed, so a payment cannot be recorded on it.");
     }
 
     // Check overpayment (Tech_6.4.2)
@@ -223,7 +234,7 @@ export async function recordPaymentTx(
         reference: input.reference?.trim() || null,
         status: "completed",
         idempotencyKey: input.idempotencyKey.trim(),
-        recordedById: actorId ?? bill.organizationId,
+        recordedById: actorId,
         businessDate,
         isTest: bill.isTest,
         createdAt: now,
