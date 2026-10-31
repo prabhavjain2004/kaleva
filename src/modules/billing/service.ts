@@ -268,45 +268,57 @@ export async function recalculateBillTx(
 
   const now = new Date();
 
-  // Re-sync bill_lines
-  await tx.delete(billLines).where(eq(billLines.billId, billId));
+  // Re-sync bill_lines. Each line is kept under the same id for as long as its order line is on the bill, so a screen that is
+  // already open can still comp or void it after the bill is worked out again (issue #59). Only lines whose order line has
+  // left the bill are removed, and only new order lines are inserted.
+  const existingLines = await tx.select().from(billLines).where(eq(billLines.billId, billId));
+  const existingByOrderLine = new Map(existingLines.map((l) => [l.orderLineId, l]));
+  const keptOrderLineIds = new Set(calc.lines.map((cl) => cl.id));
+  const goneIds = existingLines.filter((l) => !keptOrderLineIds.has(l.orderLineId)).map((l) => l.id);
+  if (goneIds.length > 0) await tx.delete(billLines).where(inArray(billLines.id, goneIds));
 
-  if (calc.lines.length > 0) {
-    const linesToInsert = calc.lines.map((cl) => {
-      const originalLine = eligibleLines.find((ol) => ol.id === cl.id)!;
-      return {
+  const linesToInsert: (typeof billLines.$inferInsert)[] = [];
+  for (const cl of calc.lines) {
+    const originalLine = eligibleLines.find((ol) => ol.id === cl.id)!;
+    const values = {
+      itemName: cl.itemName,
+      variantName: cl.variantName,
+      quantity: cl.quantity,
+      unitPricePaise: cl.unitPricePaise,
+      modifiers: originalLine.modifiers.map((m) => ({
+        id: m.id,
+        name: m.name,
+        priceDeltaPaise: m.pricePaise,
+      })),
+      grossPaise: cl.grossPaise,
+      discountPaise: cl.discountPaise,
+      netPaise: cl.netPaise,
+      taxRateName: cl.taxRateName,
+      taxRateBp: cl.taxRateBp,
+      taxPaise: cl.taxPaise,
+      status: cl.status,
+      adjustmentReason:
+        adjustments
+          .filter((a) => a.billLineId === originalLine.id)
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]?.reason ?? null,
+      updatedAt: now,
+    };
+    const existing = existingByOrderLine.get(originalLine.id);
+    if (existing) {
+      await tx.update(billLines).set(values).where(eq(billLines.id, existing.id));
+    } else {
+      linesToInsert.push({
+        ...values,
         organizationId: bill.organizationId,
         branchId: bill.branchId,
         billId: bill.id,
         orderId: originalLine.orderId,
         orderLineId: originalLine.id,
-        itemName: cl.itemName,
-        variantName: cl.variantName,
-        quantity: cl.quantity,
-        unitPricePaise: cl.unitPricePaise,
-        modifiers: originalLine.modifiers.map((m) => ({
-          id: m.id,
-          name: m.name,
-          priceDeltaPaise: m.pricePaise,
-        })),
-        grossPaise: cl.grossPaise,
-        discountPaise: cl.discountPaise,
-        netPaise: cl.netPaise,
-        taxRateName: cl.taxRateName,
-        taxRateBp: cl.taxRateBp,
-        taxPaise: cl.taxPaise,
-        status: cl.status,
-        adjustmentReason:
-          adjustments
-            .filter((a) => a.billLineId === originalLine.id)
-            .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]?.reason ?? null,
         createdAt: now,
-        updatedAt: now,
-      };
-    });
-
-    await tx.insert(billLines).values(linesToInsert);
+      });
+    }
   }
+  if (linesToInsert.length > 0) await tx.insert(billLines).values(linesToInsert);
 
   // Update bill totals
   await tx

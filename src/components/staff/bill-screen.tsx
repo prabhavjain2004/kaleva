@@ -115,7 +115,9 @@ export function BillScreen({
   const [discountType, setDiscountType] = React.useState<"percent" | "amount">("percent");
   const [discountValue, setDiscountValue] = React.useState("10");
   const [discountReason, setDiscountReason] = React.useState(DISCOUNT_REASONS[0]!);
-  const [approverId, setApproverId] = React.useState("");
+  const [approverEmail, setApproverEmail] = React.useState("");
+  const [approverPassword, setApproverPassword] = React.useState("");
+  const [discountError, setDiscountError] = React.useState<string | null>(null);
 
   const [splitParts, setSplitParts] = React.useState("2");
 
@@ -177,6 +179,7 @@ export function BillScreen({
   const handleApplyDiscount = async () => {
     if (numValue <= 0) return;
     setIsSubmitting(true);
+    setDiscountError(null);
     try {
       const fd = new FormData();
       fd.set("billId", bill.id);
@@ -187,11 +190,20 @@ export function BillScreen({
         fd.set("amountPaise", String(Math.round(numValue * 100)));
       }
       fd.set("reason", discountReason);
-      if (approverId.trim()) {
-        fd.set("approvedById", approverId.trim());
+      if (needsManagerApproval) {
+        fd.set("approverEmail", approverEmail.trim());
+        fd.set("approverPassword", approverPassword);
       }
-      await applyDiscountAction(IDLE, fd);
+      const res = await applyDiscountAction(IDLE, fd);
+      if (res.status === "error") {
+        // Keep the dialog open so the cashier can fix it or ask the manager to try again.
+        setDiscountError(res.message);
+        setApproverPassword("");
+        return;
+      }
       setDiscountOpen(false);
+      setApproverEmail("");
+      setApproverPassword("");
     } finally {
       setIsSubmitting(false);
     }
@@ -644,7 +656,10 @@ export function BillScreen({
 
                 {bill.duePaise > 0 && !bill.frozenAt ? (
                   <div className="grid grid-cols-2 gap-2">
-                    <Button variant="outline" onClick={() => setDiscountOpen(true)}>
+                    <Button variant="outline" onClick={() => {
+                      setDiscountError(null);
+                      setDiscountOpen(true);
+                    }}>
                       <Tag className="mr-1.5 h-4 w-4" />
                       Discount
                     </Button>
@@ -896,13 +911,23 @@ export function BillScreen({
                   <span className="text-xs font-semibold">Manager approval required</span>
                 </div>
                 <p className="text-xs">
-                  This discount exceeds your {userDiscountLimitPercent}% limit. Enter manager staff
-                  ID to approve.
+                  This discount exceeds your {userDiscountLimitPercent}% limit. A manager must sign in
+                  here with their own email and password to approve it.
                 </p>
                 <Input
-                  placeholder="Manager Staff ID"
-                  value={approverId}
-                  onChange={(e) => setApproverId(e.target.value)}
+                  type="email"
+                  autoComplete="off"
+                  placeholder="Manager email"
+                  value={approverEmail}
+                  onChange={(e) => setApproverEmail(e.target.value)}
+                  className="bg-surface text-foreground"
+                />
+                <Input
+                  type="password"
+                  autoComplete="off"
+                  placeholder="Manager password"
+                  value={approverPassword}
+                  onChange={(e) => setApproverPassword(e.target.value)}
                   className="bg-surface text-foreground"
                 />
               </div>
@@ -923,6 +948,12 @@ export function BillScreen({
               </select>
             </div>
 
+            {discountError ? (
+              <p role="alert" className="text-sm text-danger">
+                {discountError}
+              </p>
+            ) : null}
+
             <p className="text-xs text-text-muted">
               Note: This discount will be recorded in the immutable audit log.
             </p>
@@ -935,7 +966,9 @@ export function BillScreen({
             <Button
               onClick={handleApplyDiscount}
               disabled={
-                isSubmitting || numValue <= 0 || (needsManagerApproval && !approverId.trim())
+                isSubmitting ||
+                numValue <= 0 ||
+                (needsManagerApproval && (!approverEmail.trim() || !approverPassword))
               }
             >
               {isSubmitting ? "Applying…" : "Apply Discount"}

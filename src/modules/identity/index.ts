@@ -17,6 +17,7 @@ export {
   signUpStaff,
   startGoogleSignIn,
   validationError,
+  verifyStaffPassword,
   type StaffSession,
 } from "./service";
 export {
