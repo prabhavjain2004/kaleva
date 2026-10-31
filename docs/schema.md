@@ -3,8 +3,8 @@
 Every table in the Kaleva database and every column in each table, with a one-line description of what it is for.
 
 - **Database:** PostgreSQL on Neon, schema `kaleva`.
-- **Size:** 110 tables, 1171 columns, 296 foreign-key links (the `__kaleva_migrations` table is included).
-- **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file was generated from the live database on 2026-10-24. If a migration changes a table, update the matching section here.
+- **Size:** 114 tables, 1212 columns, 217 foreign-key links (the `__kaleva_migrations` table is included).
+- **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file was last checked against the live database on 2026-10-27, after migration `0020_counter_service`. If a migration changes a table, update the matching section here.
 
 ## How to read this
 
@@ -23,7 +23,7 @@ Every table in the Kaleva database and every column in each table, with a one-li
 ## Contents
 
 - **Platform plumbing**: [`__kaleva_migrations`](#__kaleva_migrations), [`idempotency_records`](#idempotency_records), [`outbox_events`](#outbox_events), [`audit_logs`](#audit_logs)
-- **Staff identity (sign-in)**: [`users`](#users), [`sessions`](#sessions), [`accounts`](#accounts), [`verifications`](#verifications)
+- **Staff identity (sign-in)**: [`users`](#users), [`sessions`](#sessions), [`accounts`](#accounts), [`customer_users`](#customer_users), [`customer_sessions`](#customer_sessions), [`customer_accounts`](#customer_accounts), [`customer_verifications`](#customer_verifications), [`verifications`](#verifications)
 - **Restaurants, outlets and team**: [`organizations`](#organizations), [`branches`](#branches), [`branch_settings`](#branch_settings), [`branch_hours`](#branch_hours), [`branch_special_hours`](#branch_special_hours), [`organization_memberships`](#organization_memberships), [`session_organizations`](#session_organizations), [`onboarding_progress`](#onboarding_progress), [`onboarding_events`](#onboarding_events)
 - **Roles and access**: [`permission_sets`](#permission_sets), [`permission_set_items`](#permission_set_items), [`staff_assignments`](#staff_assignments), [`staff_assignment_branches`](#staff_assignment_branches), [`staff_assignment_stations`](#staff_assignment_stations), [`invitations`](#invitations)
 - **Tables, QR codes, kitchen counters and tax setup**: [`areas`](#areas), [`tables`](#tables), [`qr_credentials`](#qr_credentials), [`stations`](#stations), [`tax_rates`](#tax_rates), [`service_charge_settings`](#service_charge_settings), [`handles`](#handles), [`public_page_settings`](#public_page_settings), [`media_assets`](#media_assets)
@@ -113,7 +113,7 @@ Append-only history of who did what: sensitive actions by staff, platform admins
 
 ## Staff identity (sign-in)
 
-Staff accounts and their sign-in sessions. These are global: one person can belong to several restaurants.
+Staff accounts and their sign-in sessions, plus the separate sign-in tables for customers who order with Google. These are global: one person can belong to several restaurants.
 
 ### users
 
@@ -498,7 +498,7 @@ A group of tables inside an outlet, such as indoor, rooftop or garden.
 
 ### tables
 
-A table (or seat group) in an outlet, with its own QR code.
+A table (or seat group) in an outlet, with its own QR code. It also holds the two built-in service points an outlet can have for guests without a table: walk-up and takeaway.
 
 | Column | Type | Required | Key | What it is for |
 |---|---|---|---|---|
@@ -508,6 +508,7 @@ A table (or seat group) in an outlet, with its own QR code.
 | `area_id` | uuid | No | FK → `areas` | The area it sits in, if any. |
 | `label` | text | Yes |  | Name or number shown for the table, for example "T4". |
 | `seats` | integer | Yes |  | Number of seats. |
+| `kind` | text | Yes |  | `table` for a normal table, `walk_up` or `takeaway` for a service point. An outlet has at most one walk-up and one takeaway row. Defaults to `table`. |
 | `status` | text | Yes |  | enabled or disabled. A disabled table accepts no new sessions or orders. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
@@ -594,7 +595,7 @@ How a restaurant's public page looks and what it shows.
 | Column | Type | Required | Key | What it is for |
 |---|---|---|---|---|
 | `organization_id` | uuid | Yes | PK, FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `published` | boolean | Yes |  | Whether the public page is live. |
+| `published` | boolean | Yes |  | Whether the public page is live. New restaurants start live (defaults to true). |
 | `tagline` | text | Yes |  | One-line tagline shown under the name. |
 | `about` | text | Yes |  | Longer "about us" text. |
 | `cuisine` | _text[] | Yes |  | List of cuisine tags. |
@@ -879,6 +880,7 @@ One occupied table, from the first scan until it is closed. Customers never see 
 | `closed_at` | timestamptz | No |  | When the session ended. |
 | `stale_alerted_at` | timestamptz | No |  | When the manager was warned that it has been open too long. |
 | `is_test` | boolean | Yes |  | True for a test order made during setup. Test rows are left out of reports, billing totals and stock. |
+| `solo` | boolean | Yes |  | True for a one-guest session at a walk-up or takeaway point. Many solo sessions can be open on the same point at once; a real table allows only one live session. Defaults to false. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 | `unpaid_paise` | bigint (paise) | Yes |  | Amount left unpaid, recorded if it was closed manually with money still due. |

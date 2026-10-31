@@ -45,3 +45,6 @@ Thumbs.db
 
 # Google OAuth client downloads hold a secret
 client_secret_*.json
+
+# Local reference material
+context/
