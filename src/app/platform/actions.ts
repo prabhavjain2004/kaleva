@@ -11,8 +11,7 @@ import {
   PLATFORM_COOKIE,
   openSupportAccess,
   platformFormAction,
-  platformSignInStep1,
-  platformSignInStep2,
+  platformSignIn,
   platformSignOut,
   revokeSupportAccess,
 } from "@/modules/platform";
@@ -31,26 +30,13 @@ function cookieOptions(maxAgeSeconds: number) {
   };
 }
 
-/** Step one: the password. On success a short-lived cookie lets the person enter the one-time code. */
+/** Email and password. On success the session cookie is set and the person lands on the platform. */
 export const platformPasswordAction = publicFormAction("platform.signInPassword", async (fd) => {
-  const { pendingToken } = await platformSignInStep1(
+  const { token } = await platformSignIn(
     { email: text(fd, "email"), password: text(fd, "password") },
     requestMeta(await headers()),
   );
-  (await cookies()).set(PLATFORM_COOKIE, pendingToken, cookieOptions(10 * 60));
-  return { status: "ok", message: "Enter the code from your authenticator app." };
-});
-
-/** Step two: the one-time code. Replaces the pending cookie with the session cookie. */
-export const platformCodeAction = publicFormAction("platform.signInCode", async (fd) => {
-  const jar = await cookies();
-  const pending = jar.get(PLATFORM_COOKIE)?.value ?? "";
-  const { token } = await platformSignInStep2(
-    pending,
-    text(fd, "code").replace(/\s/g, ""),
-    requestMeta(await headers()),
-  );
-  jar.set(PLATFORM_COOKIE, token, cookieOptions(8 * 60 * 60));
+  (await cookies()).set(PLATFORM_COOKIE, token, cookieOptions(8 * 60 * 60));
   redirect("/platform");
 });
 

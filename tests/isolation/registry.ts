@@ -782,9 +782,6 @@ export const REGISTRY: Record<string, Entry> = {
     exempt:
       "Super Admin realm, separate credentials and cookie. Covered by tests/integration/platform.test.ts.",
   },
-  "platform.signInCode": {
-    exempt: "Super Admin realm. Covered by tests/integration/platform.test.ts.",
-  },
   "platform.signOutNow": { exempt: "Ends the caller's own Super Admin session." },
   "platform.action.openAccess": { coveredBy: "platform.openSupportAccess" },
   "platform.action.endAccess": { coveredBy: "platform.revokeSupportAccess" },

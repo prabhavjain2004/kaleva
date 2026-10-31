@@ -1,23 +1,22 @@
 import { and, eq, gt, isNotNull } from "drizzle-orm";
 import { z } from "zod";
-import { decrypt, encrypt, hashToken, randomToken } from "@/lib/crypto";
+import { encrypt, hashToken, randomToken } from "@/lib/crypto";
 import { withPlatformRole } from "@/lib/db/scope";
 import { serverEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { enforceRateLimit, RULES } from "@/lib/ratelimit";
 import { createHash } from "node:crypto";
-import { generateTotpSecret, otpauthUri, verifyTotp } from "@/lib/totp";
+import { generateTotpSecret } from "@/lib/totp";
 import { audit } from "@/modules/audit";
 import { DUMMY_HASH, hashPassword, verifyPassword } from "./passwords";
 import { platformAdmins, platformSessions } from "./schema";
 
 /**
- * The platform realm (Tech_1.6.1, HLD_1.1.1). Super Admins sign in separately from restaurants, in two
- * steps: password, then a one-time code from an authenticator app. Its cookie, tables and checks share
- * nothing with the staff realm, so a staff credential is never accepted here and the reverse.
+ * The platform realm (Tech_1.6.1, HLD_1.1.1). Super Admins sign in separately from restaurants, with an
+ * email and password only (no authenticator step). Its cookie, tables and checks share nothing with the
+ * staff realm, so a staff credential is never accepted here and the reverse.
  */
 export const PLATFORM_COOKIE = "kaleva_platform";
-const PENDING_TTL_MS = 10 * 60 * 1000;
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 
 export type PlatformAdmin = { id: string; email: string; name: string };
@@ -38,14 +37,13 @@ export async function createPlatformAdmin(input: {
   email: string;
   name: string;
   password: string;
-  totpSecret?: string;
-}): Promise<{ id: string; totpSecret: string; otpauthUri: string }> {
+}): Promise<{ id: string }> {
   const email = input.email.trim().toLowerCase();
   if (input.password.length < 12)
     throw AppError.validation("Use at least 12 characters for a Super Admin password.");
-  const totpSecret = input.totpSecret ?? generateTotpSecret();
   const passwordHash = await hashPassword(input.password);
-  const enc = encrypt(totpSecret, serverEnv().DATA_ENCRYPTION_KEY, "platform-totp");
+  // The column is still NOT NULL and sign-in no longer reads it, so store a secret nobody is ever shown.
+  const enc = encrypt(generateTotpSecret(), serverEnv().DATA_ENCRYPTION_KEY, "platform-totp");
   const id = await withPlatformRole({}, async (tx) => {
     const [row] = await tx
       .insert(platformAdmins)
@@ -55,17 +53,17 @@ export async function createPlatformAdmin(input: {
     if (!row) throw AppError.conflict("A Super Admin with that email already exists.");
     return row.id;
   });
-  return { id, totpSecret, otpauthUri: otpauthUri(totpSecret, email) };
+  return { id };
 }
 
 /**
- * Step one: check the password. Always takes the same time and gives the same answer for an
- * unknown email and a wrong password. Returns a short-lived token that is only good for step two.
+ * Checks the email and password and opens a session. Always takes the same time and gives the same
+ * answer for an unknown email and a wrong password.
  */
-export async function platformSignInStep1(
+export async function platformSignIn(
   raw: unknown,
   meta: Meta,
-): Promise<{ pendingToken: string }> {
+): Promise<{ token: string; admin: PlatformAdmin }> {
   const parsed = credentialsSchema.safeParse(raw);
   const generic = new AppError("unauthenticated", "The email or password is not right.");
   if (!parsed.success) throw generic;
@@ -97,74 +95,16 @@ export async function platformSignInStep1(
     throw generic;
   }
   const token = randomToken(32);
-  await withPlatformRole({}, (tx) =>
-    tx.insert(platformSessions).values({
+  await withPlatformRole({}, async (tx) => {
+    await tx.insert(platformSessions).values({
       adminId: admin.id,
       tokenHash: hashToken(token),
-      expiresAt: new Date(Date.now() + PENDING_TTL_MS),
+      // mfaVerifiedAt is what getPlatformSession checks; with no second step it is set at sign-in.
+      mfaVerifiedAt: new Date(),
+      expiresAt: new Date(Date.now() + SESSION_TTL_MS),
       ip: meta.ip,
       userAgent: meta.userAgent,
-    }),
-  );
-  return { pendingToken: token };
-}
-
-/** Step two: the one-time code. A code works once: its time step must be newer than the last one used. */
-export async function platformSignInStep2(
-  pendingToken: string,
-  code: string,
-  meta: Meta,
-): Promise<{ token: string; admin: PlatformAdmin }> {
-  const generic = new AppError(
-    "unauthenticated",
-    "That code is not right. Check the time on your phone and try again.",
-  );
-  await enforceRateLimit(RULES.platformSignIn, meta.ip ?? "unknown");
-  const tokenHash = hashToken(pendingToken);
-  return withPlatformRole({}, async (tx) => {
-    const [session] = await tx
-      .select()
-      .from(platformSessions)
-      .where(
-        and(eq(platformSessions.tokenHash, tokenHash), gt(platformSessions.expiresAt, new Date())),
-      )
-      .limit(1);
-    if (!session || session.mfaVerifiedAt) throw generic;
-    const [admin] = await tx
-      .select()
-      .from(platformAdmins)
-      .where(eq(platformAdmins.id, session.adminId))
-      .limit(1);
-    if (!admin || admin.status !== "active") throw generic;
-    const secret = decrypt(admin.totpSecretEnc, serverEnv().DATA_ENCRYPTION_KEY, "platform-totp");
-    const result = verifyTotp(secret, code);
-    if (!result.ok || result.step <= admin.totpLastStep) {
-      await audit(tx, {
-        organizationId: null,
-        actor: { type: "platform", id: admin.id },
-        action: "platform.sign_in_failed",
-        entity: { type: "platform_admin", id: admin.id },
-        after: { stage: "code" },
-        ip: meta.ip,
-        userAgent: meta.userAgent,
-      });
-      throw generic;
-    }
-    const fresh = randomToken(32);
-    await tx
-      .update(platformAdmins)
-      .set({ totpLastStep: result.step, updatedAt: new Date() })
-      .where(eq(platformAdmins.id, admin.id));
-    // Replace the pending token with a full session token so the one used in step one cannot be reused.
-    await tx
-      .update(platformSessions)
-      .set({
-        tokenHash: hashToken(fresh),
-        mfaVerifiedAt: new Date(),
-        expiresAt: new Date(Date.now() + SESSION_TTL_MS),
-        updatedAt: new Date(),
-      })
-      .where(eq(platformSessions.id, session.id));
+    });
     await audit(tx, {
       organizationId: null,
       actor: { type: "platform", id: admin.id },
@@ -173,11 +113,11 @@ export async function platformSignInStep2(
       ip: meta.ip,
       userAgent: meta.userAgent,
     });
-    return { token: fresh, admin: { id: admin.id, email: admin.email, name: admin.name } };
   });
+  return { token, admin: { id: admin.id, email: admin.email, name: admin.name } };
 }
 
-/** The Super Admin for a cookie token, or null. Only a session that completed both steps counts. */
+/** The Super Admin for a cookie token, or null. */
 export async function getPlatformSession(token: string | undefined): Promise<PlatformAdmin | null> {
   if (!token || token.length < 20) return null;
   return withPlatformRole({}, async (tx) => {

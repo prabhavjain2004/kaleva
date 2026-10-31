@@ -53,9 +53,8 @@ if (!useMain) {
   env.DATABASE_URL = urls.appDirect;
 }
 const platformEmail = `platform-${randomBytes(4).toString("hex")}@example.test`;
-const admin = await createPlatformAdmin({ email: platformEmail, name: "E2E Super Admin", password: platformPassword });
+await createPlatformAdmin({ email: platformEmail, name: "E2E Super Admin", password: platformPassword });
 env.E2E_PLATFORM_EMAIL = platformEmail;
-env.E2E_PLATFORM_TOTP_SECRET = admin.totpSecret;
 if (!useMain) overrideDbHandle(undefined);
 
 const code = await new Promise<number>((resolve) => {

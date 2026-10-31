@@ -4,7 +4,7 @@ import { ShieldCheck } from "lucide-react";
 import { PlatformLoginForm } from "@/components/platform/platform-login-form";
 import { PlatformFrame } from "@/components/platform/platform-frame";
 import { currentPlatformAdmin } from "@/modules/platform";
-import { platformCodeAction, platformPasswordAction } from "../actions";
+import { platformPasswordAction } from "../actions";
 
 export const metadata: Metadata = {
   title: "Platform sign-in",
@@ -26,13 +26,8 @@ export default async function PlatformLoginPage() {
           <span className="text-lg font-semibold">Kaleva Platform</span>
         </div>
         <h1 className="text-3xl font-semibold">Platform sign-in</h1>
-        <p className="text-text-muted">
-          For the Kaleva team only. You will need your authenticator app.
-        </p>
-        <PlatformLoginForm
-          passwordAction={platformPasswordAction}
-          codeAction={platformCodeAction}
-        />
+        <p className="text-text-muted">For the Kaleva team only.</p>
+        <PlatformLoginForm passwordAction={platformPasswordAction} />
       </main>
     </PlatformFrame>
   );

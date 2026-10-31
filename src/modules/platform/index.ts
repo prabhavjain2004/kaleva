@@ -2,8 +2,7 @@ export {
   PLATFORM_COOKIE,
   createPlatformAdmin,
   getPlatformSession,
-  platformSignInStep1,
-  platformSignInStep2,
+  platformSignIn,
   platformSignOut,
   type PlatformAdmin,
 } from "./auth";
