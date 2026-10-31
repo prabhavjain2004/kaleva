@@ -25,6 +25,7 @@ export {
 } from "./place-order";
 export { getOrCreateOpenSession } from "./sessions";
 export { alertStaleSessions } from "./stale";
+export { declineExpiredOrders, ORDER_TIMEOUT_MESSAGE, ORDER_TIMEOUT_FACTOR } from "./timeout";
 export {
   TABLE_COOKIE,
   TABLE_CONTEXT_TTL_MS,
