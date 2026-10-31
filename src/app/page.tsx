@@ -238,9 +238,20 @@ export default function Home() {
       </main>
 
       <footer className="mt-4 border-t border-border bg-surface">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-6 text-base text-text-muted">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-6 text-base text-text-muted md:grid md:grid-cols-[1fr_auto_1fr]">
           <Logo />
-          <nav aria-label="Footer" className="flex flex-wrap gap-x-5">
+          <p className="order-last w-full text-center md:order-none md:w-auto">
+            Powered by{" "}
+            <a
+              href="https://nexgenfc.tech"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center underline underline-offset-4"
+            >
+              NexGen FC
+            </a>
+          </p>
+          <nav aria-label="Footer" className="flex flex-wrap gap-x-5 md:justify-self-end">
             <Link
               href="/privacy"
               className="inline-flex min-h-11 items-center underline underline-offset-4"
@@ -261,17 +272,6 @@ export default function Home() {
             </Link>
           </nav>
         </div>
-        <p className="mx-auto max-w-6xl px-4 pb-6 text-base text-text-muted">
-          Powered by{" "}
-          <a
-            href="https://nexgenfc.tech"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-11 items-center underline underline-offset-4"
-          >
-            NexGen FC
-          </a>
-        </p>
       </footer>
       <JsonLd
         data={{

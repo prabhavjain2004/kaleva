@@ -223,6 +223,7 @@ import {
   getCounterBoard,
   getSessionTracking,
   getTableBoard,
+  listBranchOrders,
   listOrderableTables,
   listPendingOrders,
   listServiceRequests,
@@ -1155,6 +1156,11 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "orders.listPendingOrders": {
     negative: async (f) => {
       await refused(listPendingOrders(f.bCtx, f.A.branchId));
+    },
+  },
+  "orders.listBranchOrders": {
+    negative: async (f) => {
+      await refused(listBranchOrders(f.bCtx, f.A.branchId));
     },
   },
   "orders.confirmOrder": {
