@@ -5,7 +5,7 @@ import { PublicHero } from "@/components/shared/public-hero";
 
 export const metadata: Metadata = {
   title: "Terms of use",
-  description: "The terms for using Kaleva.",
+  description: "The terms for using Kaleva, provided by NexGen FC.",
 };
 
 /** The terms of use. Short and plain; they need a legal review before real restaurants use the product. */
@@ -22,6 +22,27 @@ export default function TermsPage() {
         </div>
       </PublicHero>
       <main id="content" className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-8">
+        <section
+          aria-labelledby="provider"
+          className="flex flex-col gap-2 rounded-2xl border border-border bg-surface p-5 shadow-sm"
+        >
+          <h2 id="provider" className="text-2xl font-semibold">
+            Who provides Kaleva
+          </h2>
+          <p>
+            Kaleva is provided by{" "}
+            <a
+              href="https://nexgenfc.tech"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4"
+            >
+              NexGen FC
+            </a>
+            , the registered entity behind it. In these terms, &ldquo;we&rdquo; and &ldquo;us&rdquo;
+            mean NexGen FC.
+          </p>
+        </section>
         <section
           aria-labelledby="who"
           className="flex flex-col gap-2 rounded-2xl border border-border bg-surface p-5 shadow-sm"

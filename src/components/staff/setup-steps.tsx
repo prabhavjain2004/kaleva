@@ -7,24 +7,22 @@ import { Label } from "@/components/ui/label";
 import { ChoiceCards } from "@/components/shared/choice-cards";
 import { TextField } from "@/components/shared/action-form";
 import { CounterPicker } from "@/components/staff/counter-picker";
-import { MENU_SAMENESS, OUTLET_BANDS, PREP_STYLES, SERVICE_STYLES, VENUE_TYPES } from "@/modules/onboarding/client";
+import { OUTLET_BANDS, PREP_STYLES, SERVICE_STYLES, VENUE_TYPES, defaultServiceStyle } from "@/modules/onboarding/client";
 
 /**
- * Questions 1 to 4 of the wizard: the kind of place, how many outlets, (for several) whether the menu is the same, and how
- * guests get their order. The last one decides whether the setup makes tables, a Counter QR code, or both.
+ * Questions 1 to 3 of the wizard: the kind of place, how many outlets, and how guests get their order. The last one decides
+ * whether the setup makes tables, a Counter QR code, or both, and starts from what places of the chosen kind usually do.
  */
 export function AboutAnswers({
   venueType,
   outletBand,
-  menuSameness,
   serviceStyle,
 }: {
   venueType: string | null;
   outletBand: string | null;
-  menuSameness: string | null;
   serviceStyle: string | null;
 }) {
-  const [band, setBand] = useState(outletBand ?? "one");
+  const [venue, setVenue] = useState(venueType ?? "restaurant");
   return (
     <>
       <ChoiceCards
@@ -32,30 +30,24 @@ export function AboutAnswers({
         legend="What kind of place is it?"
         columns={2}
         defaultValue={venueType ?? "restaurant"}
+        onValueChange={setVenue}
         options={VENUE_TYPES.map((v) => ({ value: v.value, label: v.label }))}
       />
       <ChoiceCards
         name="outletBand"
         legend="How many outlets do you run?"
         defaultValue={outletBand ?? "one"}
-        onValueChange={setBand}
         options={OUTLET_BANDS.map((v) => ({ value: v.value, label: v.label }))}
       />
       <p className="-mt-2 text-sm text-text-muted">
         This sets up your dashboard the right way. You can add more later.
       </p>
-      {band !== "one" ? (
-        <ChoiceCards
-          name="menuSameness"
-          legend="Is the menu the same at every outlet?"
-          defaultValue={menuSameness ?? "same"}
-          options={MENU_SAMENESS.map((v) => ({ value: v.value, label: v.label }))}
-        />
-      ) : null}
+      {/* Until an answer is saved, the choice follows the kind of place; the key restarts it when that changes. */}
       <ChoiceCards
+        key={serviceStyle ? "saved" : venue}
         name="serviceStyle"
         legend="How do your guests get their order?"
-        defaultValue={serviceStyle ?? "table"}
+        defaultValue={serviceStyle ?? defaultServiceStyle(venue)}
         options={SERVICE_STYLES.map((v) => ({ value: v.value, label: v.label, description: v.description }))}
       />
     </>

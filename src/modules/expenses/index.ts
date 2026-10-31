@@ -1,5 +1,13 @@
 export * from "./schema";
 export {
+  UNUSED_RECEIPT_DAYS,
+  cleanupUnusedReceipts,
+  getExpenseReceipt,
+  uploadReceipt,
+  type ExpenseReceiptFile,
+  type ReceiptUpload,
+} from "./receipts";
+export {
   createExpense,
   createExpenseCategory,
   decideExpense,

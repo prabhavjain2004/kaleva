@@ -112,14 +112,24 @@ describe("templates", () => {
       expect(withRequirements(t.permissions).sort()).toEqual([...t.permissions].sort());
     }
   });
-  it("includes the five starter templates", () => {
+  it("includes the starter templates", () => {
     expect(PERMISSION_TEMPLATES.map((t) => t.name)).toEqual([
       "Branch Manager",
       "Cashier",
       "Waiter",
       "Kitchen / Station",
+      "Area Manager",
+      "Owner (view only)",
       "Inventory Manager",
     ]);
+  });
+  it("keeps the owner preset to looking: it can see reports and cannot confirm orders or use the kitchen", () => {
+    const owner = PERMISSION_TEMPLATES.find((t) => t.key === "owner_view")!;
+    const ctx = staff([assignment({ permissions: owner.permissions as PermissionId[] })]);
+    expect(can(ctx, "reports.view", { branchId: "b1" })).toBe(true);
+    for (const p of ["orders.confirm", "orders.create", "tickets.update", "tickets.view", "payments.record", "billing.manage"] as const) {
+      expect(can(ctx, p, { branchId: "b1" }), p).toBe(false);
+    }
   });
 });
 
@@ -213,6 +223,7 @@ describe("can()", () => {
 });
 
 const EVERYTHING = new Set([
+  "/app/business",
   "/app/dashboard",
   "/app/orders",
   "/app/kitchen",
@@ -235,6 +246,22 @@ describe("home route and navigation", () => {
     ).toBe("/app/billing");
     expect(home(staff([assignment({ permissions: ["orders.view", "orders.confirm"] })]))).toBe("/app/orders");
     expect(home(admin())).toBe("/app/dashboard");
+  });
+  it("starts people who look over several outlets from the whole business, but only when there are several", () => {
+    const several = { multiOutlet: true };
+    const owner = PERMISSION_TEMPLATES.find((t) => t.key === "owner_view")!;
+    const ownerAll = staff([assignment({ permissions: owner.permissions as PermissionId[], allBranches: true, branchIds: [] })]);
+    const ownerOne = staff([assignment({ permissions: owner.permissions as PermissionId[] })]);
+    const ownerTwo = staff([assignment({ permissions: owner.permissions as PermissionId[], branchIds: ["b1", "b2"] })]);
+    expect(homeRouteFor(admin(), EVERYTHING, several)).toBe("/app/business");
+    expect(homeRouteFor(admin(), EVERYTHING)).toBe("/app/dashboard");
+    expect(homeRouteFor(ownerAll, EVERYTHING, several)).toBe("/app/business");
+    expect(homeRouteFor(ownerTwo, EVERYTHING, several)).toBe("/app/business");
+    expect(homeRouteFor(ownerAll, EVERYTHING)).toBe("/app/dashboard");
+    expect(homeRouteFor(ownerOne, EVERYTHING, several)).toBe("/app/dashboard");
+    // Someone who runs a floor still lands on their floor.
+    const manager = staff([assignment({ permissions: ["orders.confirm", "reports.view"], allBranches: true, branchIds: [] })]);
+    expect(homeRouteFor(manager, EVERYTHING, several)).toBe("/app/orders");
   });
   it("falls back to the overview while a screen has not shipped", () => {
     const kitchen = staff([assignment({ permissions: ["tickets.view", "tickets.update"] })]);

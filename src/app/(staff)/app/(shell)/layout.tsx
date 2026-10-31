@@ -5,7 +5,7 @@ import { Logo } from "@/components/shared/logo";
 import { BottomNav, SidebarNav } from "@/components/staff/nav-links";
 import { OutletSwitcher } from "@/components/staff/outlet-switcher";
 import { UserMenu } from "@/components/staff/user-menu";
-import { navigationFor, reachableBranchIds, resolveStaffRequest } from "@/modules/access";
+import { navigationFor, reachableBranchIds, resolveStaffRequest, seesSeveralOutlets } from "@/modules/access";
 import { listBranchesInScope, readOrganization } from "@/modules/tenancy";
 import { signOutNow } from "../../../(auth)/actions";
 
@@ -20,10 +20,13 @@ export default async function ShellLayout({ children }: { children: React.ReactN
   const { ctx, session } = req;
   const scope = { orgId: ctx.orgId, userId: ctx.userId, branchIds: reachableBranchIds(ctx) };
   const [org, outlets] = await Promise.all([readOrganization(scope), listBranchesInScope(scope)]);
+  const multiOutlet = org?.outletMode === "multi" && outlets.length > 1;
+  const canSeeAll = seesSeveralOutlets(ctx, multiOutlet);
   // The Counter screen is for restaurants where guests collect at a counter. A table-only restaurant never sees it.
-  const nav = navigationFor(ctx).filter(
-    (item) => item.key !== "counter" || org?.serviceStyle === "counter" || org?.serviceStyle === "both",
-  );
+  // The all-outlets screen is for people who look over more than one outlet.
+  const nav = navigationFor(ctx)
+    .filter((item) => item.key !== "counter" || org?.serviceStyle === "counter" || org?.serviceStyle === "both")
+    .filter((item) => item.key !== "business" || canSeeAll);
   const jar = await cookies();
   const wanted = jar.get("kaleva-outlet")?.value;
   const activeOutlet = outlets.find((o) => o.id === wanted) ?? outlets[0];
@@ -40,7 +43,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
           <p className="truncate text-sm font-medium" title={orgName}>
             {orgName}
           </p>
-          {showOutlets && activeOutlet ? <OutletSwitcher outlets={outlets} activeId={activeOutlet.id} /> : null}
+          {showOutlets && activeOutlet ? <OutletSwitcher outlets={outlets} activeId={activeOutlet.id} showAll={canSeeAll} /> : null}
         </div>
         <div className="flex-1">
           <SidebarNav items={nav} />

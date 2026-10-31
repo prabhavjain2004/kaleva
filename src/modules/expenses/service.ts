@@ -5,6 +5,7 @@ import { can, forTenant, type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
 import { readBackOfficeSettings } from "@/modules/inventory";
 import { assertBranchVisible } from "@/modules/tenancy";
+import { claimReceipt } from "./receipts";
 import { expenseCategories, expenseEntries, type ExpenseApproval } from "./schema";
 
 /**
@@ -12,8 +13,8 @@ import { expenseCategories, expenseEntries, type ExpenseApproval } from "./schem
  * An expense above the restaurant's limit waits for someone other than its author to approve it.
  * Expenses are never sales: no sales report reads these tables.
  *
- * Receipt pictures are not built yet. The picture store is public, and a receipt is private, so
- * attaching receipts waits for a private file store (braindump A63).
+ * A receipt picture can be attached when the expense is saved. It lives in the private file store and is read back
+ * only through `getExpenseReceipt` (see receipts.ts).
  */
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -83,6 +84,8 @@ export type ExpenseInput = {
   dueDate?: string;
   paymentStatus: "paid" | "pending";
   note?: string;
+  /** The id from `uploadReceipt`. Optional. */
+  receiptId?: string;
 };
 
 export type ExpenseView = {
@@ -98,6 +101,7 @@ export type ExpenseView = {
   note: string | null;
   createdById: string;
   overdue: boolean;
+  hasReceipt: boolean;
 };
 
 function validate(input: ExpenseInput): void {
@@ -132,6 +136,7 @@ export const createExpense = defineService(
       const needsApproval =
         settings.expenseApprovalAbovePaise !== null && input.amountPaise > settings.expenseApprovalAbovePaise;
       const approvalStatus: ExpenseApproval = needsApproval ? "pending" : "not_required";
+      const receiptId = await claimReceipt(tx, ctx, input.receiptId);
       const now = new Date();
       const [row] = await tx
         .insert(expenseEntries)
@@ -145,6 +150,7 @@ export const createExpense = defineService(
           paymentStatus: input.paymentStatus,
           paidAt: input.paymentStatus === "paid" ? now : null,
           note: input.note?.trim() || null,
+          receiptAssetId: receiptId,
           approvalStatus,
           createdById: ctx.userId,
         })
@@ -156,7 +162,7 @@ export const createExpense = defineService(
         actor: { type: "staff", id: ctx.userId },
         action: "expense.created",
         entity: { type: "expense", id: row.id },
-        after: { amountPaise: input.amountPaise, categoryId: input.categoryId, approvalStatus },
+        after: { amountPaise: input.amountPaise, categoryId: input.categoryId, approvalStatus, receipt: receiptId !== null },
         requestId: ctx.requestId ?? null,
       });
       return { id: row.id, approvalStatus };
@@ -200,6 +206,7 @@ export const listExpenses = defineService(
         note: e.note,
         createdById: e.createdById,
         overdue: e.paymentStatus === "pending" && !!e.dueDate && e.dueDate < today,
+        hasReceipt: e.receiptAssetId !== null,
       }));
     });
   },

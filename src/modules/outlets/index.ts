@@ -3,6 +3,7 @@ export {
   addOutletSchema,
   canChangeHours,
   getOpenNowState,
+  getOutletOpenStates,
   getOutletSettings,
   getOrderConfirmationMode,
   listOutlets,

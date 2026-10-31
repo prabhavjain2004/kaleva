@@ -5,7 +5,8 @@ import { PublicHero } from "@/components/shared/public-hero";
 
 export const metadata: Metadata = {
   title: "Privacy notice",
-  description: "What Kaleva and the restaurants that use it do with your details.",
+  description:
+    "What NexGen FC, which provides Kaleva, and the restaurants that use it do with your details.",
 };
 
 /**
@@ -25,6 +26,28 @@ export default function PrivacyPage() {
         </div>
       </PublicHero>
       <main id="content" className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-8">
+        <section
+          aria-labelledby="provider"
+          className="flex flex-col gap-2 rounded-2xl border border-border bg-surface p-5 shadow-sm"
+        >
+          <h2 id="provider" className="text-2xl font-semibold">
+            Who we are
+          </h2>
+          <p>
+            Kaleva is provided by{" "}
+            <a
+              href="https://nexgenfc.tech"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4"
+            >
+              NexGen FC
+            </a>
+            , the registered entity behind it. In this notice, &ldquo;we&rdquo; and &ldquo;us&rdquo;
+            mean NexGen FC.
+          </p>
+        </section>
+
         <section
           aria-labelledby="guests"
           className="flex flex-col gap-2 rounded-2xl border border-border bg-surface p-5 shadow-sm"

@@ -3,10 +3,11 @@ import type { Tx } from "@/lib/db";
 import { forSystem, withScope } from "@/lib/db/scope";
 import { defineService } from "@/lib/http/pipeline";
 import { logger } from "@/lib/observability/logger";
-import { getFileStore } from "@/lib/storage";
+import { getFileStore, getPrivateFileStore } from "@/lib/storage";
 import { audit } from "@/modules/audit";
 import { orgCustomers } from "@/modules/crm/schema";
-import { mediaAssets } from "@/modules/media/schema";
+import { exportJobs } from "@/modules/exports/schema";
+import { mediaAssets, privateFiles } from "@/modules/media/schema";
 import { sessionParticipants } from "@/modules/orders/schema";
 import { organizations } from "@/modules/tenancy/schema";
 import { subscriptions, tenantDeletions } from "./schema";
@@ -106,6 +107,7 @@ export const DELETION_PURGE = [
   "menu_schedules",
   "featured_items",
   "media_assets",
+  "private_files",
   "notifications",
   "service_requests",
   "recipes",
@@ -175,6 +177,7 @@ export const executeDueDeletions = defineService(
     for (const request of due) {
       const orgId = request.organizationId;
       const files: { key: string; url: string }[] = [];
+      const privateKeys: string[] = [];
       try {
         await withScope({ orgId, branchIds: "*", system: true }, async (tx) => {
           // Re-check inside the transaction: it may have been cancelled a moment ago.
@@ -187,6 +190,13 @@ export const executeDueDeletions = defineService(
 
           files.push(
             ...(await tx.select({ key: mediaAssets.key, url: mediaAssets.url }).from(mediaAssets)),
+          );
+
+          privateKeys.push(
+            ...(await tx.select({ key: privateFiles.key }).from(privateFiles)).map((f) => f.key),
+            ...(await tx.select({ key: exportJobs.storageKey }).from(exportJobs))
+              .map((f) => f.key)
+              .filter((k): k is string => !!k),
           );
 
           // 1. Scrub people's details from the rows that stay.
@@ -259,6 +269,10 @@ export const executeDueDeletions = defineService(
         const store = getFileStore();
         for (const f of files) {
           await store.remove(f.key, f.url).catch(() => undefined);
+        }
+        const privateStore = getPrivateFileStore();
+        for (const key of privateKeys) {
+          await privateStore?.remove(key).catch(() => undefined);
         }
         result.executed += 1;
       } catch (error) {
