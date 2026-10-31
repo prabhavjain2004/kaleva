@@ -1,6 +1,7 @@
 import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { Tr } from "@/components/public/locale-context";
 import { MapPin, QrCode } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { PublicBrand, PublicMenu, PublicOutlet } from "@/modules/publicsite/client";
@@ -72,7 +73,7 @@ export function RestaurantPage({
               {outlet && page.showContact ? (
                 <>
                   <Badge tone={outlet.open ? "success" : "neutral"}>
-                    {outlet.open ? "Open now" : "Closed"}
+                    {outlet.open ? <Tr k="page.openNow" /> : <Tr k="page.closed" />}
                   </Badge>
                   {outlet.openDetail ? <span>{outlet.openDetail}</span> : null}
                   {outlet.city ? <span>{outlet.city}</span> : null}
@@ -91,7 +92,7 @@ export function RestaurantPage({
             className="text-xl font-semibold"
             style={{ fontFamily: "var(--font-restaurant-heading)" }}
           >
-            Choose an outlet
+            <Tr k="page.chooseOutlet" />
           </h2>
           <ul className="flex flex-col gap-3">
             {outlets.map((o) => (
@@ -109,7 +110,7 @@ export function RestaurantPage({
                   ) : null}
                   <p className="flex flex-wrap items-center gap-2 text-base">
                     <Badge tone={o.open ? "success" : "neutral"}>
-                      {o.open ? "Open now" : "Closed"}
+                      {o.open ? <Tr k="page.openNow" /> : <Tr k="page.closed" />}
                     </Badge>
                     {o.openDetail ? <span className="text-text-muted">{o.openDetail}</span> : null}
                   </p>
@@ -119,7 +120,7 @@ export function RestaurantPage({
                     href={`/${brand.handle}/${o.handle}`}
                     className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-restaurant-accent px-5 text-base font-semibold text-restaurant-on-accent shadow-float transition-transform duration-(--duration-fast) active:scale-95"
                   >
-                    View menu
+                    <Tr k="page.viewMenu" />
                   </Link>
                 ) : null}
               </li>
@@ -140,7 +141,7 @@ export function RestaurantPage({
             className="text-xl font-semibold"
             style={{ fontFamily: "var(--font-restaurant-heading)" }}
           >
-            Visit
+            <Tr k="page.visit" />
           </h2>
           {outlet.address ? (
             <p className="flex items-start gap-2 text-base">
@@ -179,7 +180,7 @@ export function RestaurantPage({
 
       <footer className="px-4 pt-4 pb-28 text-center text-sm text-text-muted">
         <Link href="/" className="underline underline-offset-4">
-          Powered by Kaleva
+          <Tr k="page.poweredBy" />
         </Link>
       </footer>
 
@@ -192,7 +193,7 @@ export function RestaurantPage({
             <span className="flex size-10 items-center justify-center rounded-full bg-restaurant-on-accent text-restaurant-accent">
               <QrCode className="size-5" aria-hidden="true" />
             </span>
-            Scan table QR to order
+            <Tr k="page.scanToOrder" />
           </Link>
         </div>
       </div>

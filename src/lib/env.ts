@@ -34,6 +34,8 @@ const serverSchema = z
     // Secrets generated locally into .env.local (phase 1 onwards)
     AUTH_SECRET: optionalString,
     DATA_ENCRYPTION_KEY: optionalString,
+    /** Signs the pay links guests open to pay online. Its own secret, so it is not the data-encryption key (issue #61). */
+    PAYLINK_SIGNING_SECRET: optionalString,
     QR_PEPPER: optionalString,
 
     /** "Continue with Google" for staff. Both set turns it on; both absent hides the button. */

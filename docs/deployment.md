@@ -27,7 +27,7 @@ lint · typecheck · unit · integration · isolation suite · migration check �
 
 1. Create one Vercel project linked to the GitHub repository. Production branch `main`. `dev` deploys as a branch deployment; give it a stable alias such as `dev.<domain>`.
 2. Scope variables per environment: **Production** (used by `main`) and **Preview** (used by `dev`). Never share secrets between them.
-3. Set the variables listed in `.env.example`. At minimum: `NEON_DB` is not needed at runtime. Set `DATABASE_URL` (the `kaleva_app` pooled URL) and `DATABASE_URL_UNPOOLED` (the `kaleva_owner` direct URL) for each environment, plus `APP_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_ENVIRONMENT`, `AUTH_SECRET`, `DATA_ENCRYPTION_KEY`, `QR_PEPPER`, `CRON_SECRET`.
+3. Set the variables listed in `.env.example`. At minimum: `NEON_DB` is not needed at runtime. Set `DATABASE_URL` (the `kaleva_app` pooled URL) and `DATABASE_URL_UNPOOLED` (the `kaleva_owner` direct URL) for each environment, plus `APP_URL`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_ENVIRONMENT`, `AUTH_SECRET`, `DATA_ENCRYPTION_KEY`, `PAYLINK_SIGNING_SECRET`, `QR_PEPPER`, `CRON_SECRET`.
 4. Run migrations before the new version takes traffic: add `pnpm db:migrate` as the first step of the build command (`pnpm db:migrate && pnpm build`) or as a GitHub deployment step. Migrations are backward compatible (`HLD_0.2.4`).
 5. Vercel Pro is required before real restaurants use the product (the Hobby plan is non-commercial).
 6. `/dev/ui` is closed when `VERCEL_ENV=production` and open on previews. Do not set `ENABLE_DEV_UI` in Production.

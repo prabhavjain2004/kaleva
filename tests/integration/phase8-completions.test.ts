@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { forSystem, withScope } from "@/lib/db/scope";
 import { clearOutboxConsumers } from "@/lib/outbox";
+import { outboxEvents } from "@/lib/outbox/schema";
 import { dispatchPendingOutboxEvents } from "@/lib/outbox/dispatcher";
 import { createCategory, createItem, setCategoryStatus, setItemStatus } from "@/modules/menu";
 import { addTaxRate } from "@/modules/taxes";
@@ -11,6 +12,7 @@ import { setHandle } from "@/modules/publicpage";
 import { confirmOrder, getTableBoard, placeOrder, type TableContext } from "@/modules/orders";
 import {
   createPayLink,
+  getOnlinePaymentSetup,
   getOrCreateBillForSession,
   getPayPage,
   handlePaymentWebhook,
@@ -25,9 +27,9 @@ import {
   bills,
   getFinancialYear,
 } from "@/modules/billing";
-import { currentBusinessDate, readOrganization } from "@/modules/tenancy";
+import { createBranchRow, currentBusinessDate, readOrganization } from "@/modules/tenancy";
 import { createPlatformAdmin } from "@/modules/platform";
-import { organizations, organizationMemberships } from "@/modules/tenancy/schema";
+import { branches, organizations, organizationMemberships } from "@/modules/tenancy/schema";
 import { menuItems } from "@/modules/menu/schema";
 import { handles } from "@/modules/publicpage/schema";
 import { sessionParticipants } from "@/modules/orders/schema";
@@ -550,7 +552,7 @@ describe("Online customer payments (Tech_8.4)", () => {
     expect(await harness.db().owner.db.select().from(payments).where(eq(payments.billId, bill.id))).toHaveLength(1);
   });
 
-  it("flags an amount that does not match instead of recording it", async () => {
+  it("flags an amount that does not match as a payment to refund, instead of recording it", async () => {
     const { bill } = await openBill(w, "Pay-3");
     const token = (await createPayLink(w.T.ownerCtx, bill.id)).url.split("/pay/")[1]!;
     const attempt = await startOnlinePayment(token);
@@ -561,9 +563,9 @@ describe("Online customer payments (Tech_8.4)", () => {
       providerPaymentId: "gw_pay_mismatch",
       amountPaise: attempt.amountPaise - 100,
     });
-    expect(await handlePaymentWebhook(raw, createHmac("sha256", PAYMENT_SECRET).update(raw).digest("hex"))).toMatchObject({ outcome: "failed" });
+    expect(await handlePaymentWebhook(raw, createHmac("sha256", PAYMENT_SECRET).update(raw).digest("hex"))).toMatchObject({ outcome: "refund_needed" });
     const [row] = await harness.db().owner.db.select().from(onlinePaymentAttempts).where(eq(onlinePaymentAttempts.id, attempt.attemptId));
-    expect(row?.status).toBe("failed");
+    expect(row?.status).toBe("refund_needed");
     expect(row?.failureReason).toMatch(/did not match/);
     expect(await harness.db().owner.db.select().from(payments).where(eq(payments.billId, bill.id))).toHaveLength(0);
   });
@@ -580,6 +582,79 @@ describe("Online customer payments (Tech_8.4)", () => {
     await expect(
       issueRefund(w.T.ownerCtx, bill.id, { paymentId: pay!.id, amountPaise: pay!.amountPaise + 1, reason: "Too much" }),
     ).rejects.toMatchObject({ code: "rule_violation" });
+  });
+
+  it("records an online payment as the system, not as a person (#60)", async () => {
+    const { bill } = await openBill(w, "Pay-5");
+    const token = (await createPayLink(w.T.ownerCtx, bill.id)).url.split("/pay/")[1]!;
+    await startOnlinePayment(token);
+    await simulateGatewayPayment(token, "success");
+    const [pay] = await harness.db().owner.db.select().from(payments).where(eq(payments.billId, bill.id));
+    expect(pay?.method).toBe("online");
+    expect(pay?.recordedById).toBeNull();
+  });
+
+  it("will not make a pay link or start a payment while an order waits for confirmation (#54)", async () => {
+    const { bill, table } = await openBill(w, "Pay-6");
+    const token = (await createPayLink(w.T.ownerCtx, bill.id)).url.split("/pay/")[1]!;
+
+    await order(w, table); // a second order, left unconfirmed
+    await expect(createPayLink(w.T.ownerCtx, bill.id)).rejects.toMatchObject({ code: "rule_violation" });
+    await expect(startOnlinePayment(token)).rejects.toMatchObject({ code: "rule_violation" });
+    expect(await getPayPage(token)).toMatchObject({ status: "unavailable" });
+    const attempts = await harness.db().owner.db.select().from(onlinePaymentAttempts).where(eq(onlinePaymentAttempts.billId, bill.id));
+    expect(attempts).toHaveLength(0);
+  });
+
+  it("makes a link for an out-of-date bill useless, and a new link is for the new total (#54, #61)", async () => {
+    const { bill, table } = await openBill(w, "Pay-7");
+    const oldToken = (await createPayLink(w.T.ownerCtx, bill.id)).url.split("/pay/")[1]!;
+
+    const second = await order(w, table);
+    await confirmOrder(w.T.ownerCtx, second.order.id); // the bill now has to include it
+    await expect(startOnlinePayment(oldToken)).rejects.toMatchObject({ code: "rule_violation" });
+
+    const newToken = (await createPayLink(w.T.ownerCtx, bill.id)).url.split("/pay/")[1]!;
+    const attempt = await startOnlinePayment(newToken);
+    expect(attempt.amountPaise).toBeGreaterThan(bill.duePaise); // both orders are on it now
+  });
+
+  it("turns a payment it cannot record into a refund task with an alert (#54)", async () => {
+    const { bill, table } = await openBill(w, "Pay-8");
+    const token = (await createPayLink(w.T.ownerCtx, bill.id)).url.split("/pay/")[1]!;
+    const attempt = await startOnlinePayment(token);
+
+    // The guest is paying while someone at the table orders again; that order is waiting for the restaurant.
+    await order(w, table);
+
+    const raw = JSON.stringify({
+      id: "evt_pay_pending",
+      type: "payment.captured",
+      providerOrderId: attempt.providerOrderId,
+      providerPaymentId: "gw_pay_pending",
+      amountPaise: attempt.amountPaise,
+    });
+    const sig = createHmac("sha256", PAYMENT_SECRET).update(raw).digest("hex");
+    expect(await handlePaymentWebhook(raw, sig)).toMatchObject({ outcome: "refund_needed" });
+
+    const [row] = await harness.db().owner.db.select().from(onlinePaymentAttempts).where(eq(onlinePaymentAttempts.id, attempt.attemptId));
+    expect(row?.status).toBe("refund_needed");
+    expect(row?.providerPaymentId).toBe("gw_pay_pending");
+    expect(row?.failureReason).toMatch(/waiting for confirmation/);
+    expect(await harness.db().owner.db.select().from(payments).where(eq(payments.billId, bill.id))).toHaveLength(0);
+
+    // The owners are told: an event for the email, and a line in the audit trail.
+    const events = await harness.db().owner.db.select().from(outboxEvents).where(eq(outboxEvents.aggregateId, attempt.attemptId));
+    expect(events.filter((e) => e.type === "online_payment.refund_needed")).toHaveLength(1);
+    expect(events[0]?.payload).toMatchObject({ billId: bill.id, amountPaise: attempt.amountPaise });
+
+    // The cashier sees it on the bill, and a repeat from the gateway does not raise a second alert.
+    const setup = await getOnlinePaymentSetup(w.T.ownerCtx, bill.id);
+    expect(setup.attempts.some((a) => a.status === "refund_needed")).toBe(true);
+    const again = JSON.stringify({ ...JSON.parse(raw), id: "evt_pay_pending_2" });
+    await handlePaymentWebhook(again, createHmac("sha256", PAYMENT_SECRET).update(again).digest("hex"));
+    const after = await harness.db().owner.db.select().from(outboxEvents).where(eq(outboxEvents.aggregateId, attempt.attemptId));
+    expect(after.filter((e) => e.type === "online_payment.refund_needed")).toHaveLength(1);
   });
 });
 
@@ -607,17 +682,48 @@ describe("Business dates and invoice numbers (Tech_7.1.3, Tech_6.6.2)", () => {
     // Two payments arriving together for the first invoice of the year: both must succeed.
     const [x, y] = await Promise.all([run(w.T.branchId), run(w.T.branchId)]);
     expect([x.sequence, y.sequence].sort()).toEqual([1, 2]);
-    expect(x.invoiceNumber).toMatch(/^INV\/B1\/2027-28\/0000[12]$/);
+    expect(x.invoiceNumber).toMatch(/^B1\/27-28\/0000[12]$/);
     expect(x.invoiceDate).toBe("2027-04-01");
 
     // The other outlet gets its own code, so the two never print the same number.
     const other = await run(w.T.secondBranchId);
-    expect(other.invoiceNumber).toBe("INV/B2/2027-28/00001");
+    expect(other.invoiceNumber).toBe("B2/27-28/00001");
 
     // 02:00 on 1 April is still the previous business day, so still the previous financial year.
     const late = await run(w.T.branchId, new Date("2027-04-01T02:00:00+05:30"));
     expect(late.financialYear).toBe("2026-27");
-    expect(late.invoiceNumber).toBe("INV/B1/2026-27/00001");
+    expect(late.invoiceNumber).toBe("B1/26-27/00001");
+  });
+
+  it("keeps each outlet's invoice code when outlets are archived or reordered, so later numbers stay unique (issue #62)", async () => {
+    const w = await world("p8c-inv-stable");
+    const at = new Date("2027-04-01T05:00:00+05:30");
+    const scope = { orgId: w.T.orgId, userId: w.T.owner.id, branchIds: "*" } as const;
+    const run = (branchId: string) => withScope(scope, (tx) => nextInvoiceNumber(tx, branchId, w.T.orgId, at));
+    const codeOf = (branchId: string) =>
+      withScope(scope, async (tx) => (await tx.select({ c: branches.invoiceCode }).from(branches).where(eq(branches.id, branchId)))[0]?.c);
+
+    expect(await codeOf(w.T.branchId)).toBe("B1");
+    expect(await codeOf(w.T.secondBranchId)).toBe("B2");
+    expect((await run(w.T.secondBranchId)).invoiceNumber).toBe("B2/27-28/00001");
+
+    // The first outlet is archived and the order of creation is shuffled. Neither changes a code.
+    await withScope(scope, (tx) =>
+      tx.update(branches).set({ status: "archived", createdAt: new Date("2099-01-01T00:00:00Z") }).where(eq(branches.id, w.T.branchId)),
+    );
+    expect(await codeOf(w.T.secondBranchId)).toBe("B2");
+    expect((await run(w.T.secondBranchId)).invoiceNumber).toBe("B2/27-28/00002");
+
+    // A new outlet takes the next code and does not reuse the archived outlet's.
+    const third = await withScope(scope, (tx) => createBranchRow(tx, { organizationId: w.T.orgId, name: "Third outlet" }));
+    expect(await codeOf(third.id)).toBe("B3");
+    const numbers = [
+      (await run(w.T.branchId)).invoiceNumber,
+      (await run(w.T.secondBranchId)).invoiceNumber,
+      (await run(third.id)).invoiceNumber,
+    ];
+    expect(new Set(numbers).size).toBe(3);
+    expect(numbers.every((n) => n.length <= 16)).toBe(true);
   });
 });
 

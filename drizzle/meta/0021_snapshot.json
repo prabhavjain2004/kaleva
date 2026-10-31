@@ -1,5 +1,5 @@
 {
-  "id": "f95165d4-b18c-496f-8e1a-5e8652a61fb3",
+  "id": "0ff5a805-15f7-4911-9420-8e684c63a1b5",
   "prevId": "930d0d59-9b73-4349-a197-5509801784b4",
   "version": "7",
   "dialect": "postgresql",
@@ -2583,7 +2583,7 @@
       "checkConstraints": {
         "online_attempts_status_chk": {
           "name": "online_attempts_status_chk",
-          "value": "\"online_payment_attempts\".\"status\" in ('created', 'paid', 'failed', 'expired')"
+          "value": "\"online_payment_attempts\".\"status\" in ('created', 'paid', 'failed', 'expired', 'refund_needed')"
         },
         "online_attempts_amount_chk": {
           "name": "online_attempts_amount_chk",
@@ -2667,7 +2667,7 @@
           "name": "recorded_by_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "business_date": {
           "name": "business_date",
@@ -5066,12 +5066,6 @@
         "size_bytes": {
           "name": "size_bytes",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "storage_key": {
-          "name": "storage_key",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -7822,161 +7816,6 @@
         "media_assets_dims_chk": {
           "name": "media_assets_dims_chk",
           "value": "\"media_assets\".\"width\" > 0 and \"media_assets\".\"height\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.private_files": {
-      "name": "private_files",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "content_type": {
-          "name": "content_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "bytes": {
-          "name": "bytes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "purpose": {
-          "name": "purpose",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "private_files_key_uq": {
-          "name": "private_files_key_uq",
-          "columns": [
-            {
-              "expression": "key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "private_files_created_idx": {
-          "name": "private_files_created_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "private_files_organization_id_organizations_id_fk": {
-          "name": "private_files_organization_id_organizations_id_fk",
-          "tableFrom": "private_files",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "organization_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "private_files_id_org_uq": {
-          "name": "private_files_id_org_uq",
-          "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "organization_id"
-          ]
-        }
-      },
-      "policies": {
-        "private_files_tenant": {
-          "name": "private_files_tenant",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "kaleva_app"
-          ],
-          "using": "organization_id = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "organization_id = nullif(current_setting('app.org_id', true), '')::uuid"
-        },
-        "private_files_system": {
-          "name": "private_files_system",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "kaleva_app"
-          ],
-          "using": "current_setting('app.system', true) = 'on'",
-          "withCheck": "current_setting('app.system', true) = 'on'"
-        },
-        "private_files_platform_read": {
-          "name": "private_files_platform_read",
-          "as": "PERMISSIVE",
-          "for": "SELECT",
-          "to": [
-            "kaleva_platform"
-          ],
-          "using": "organization_id = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "private_files_purpose_chk": {
-          "name": "private_files_purpose_chk",
-          "value": "\"private_files\".\"purpose\" in ('receipt')"
-        },
-        "private_files_size_chk": {
-          "name": "private_files_size_chk",
-          "value": "\"private_files\".\"bytes\" between 1 and 5242880"
         }
       },
       "isRLSEnabled": false

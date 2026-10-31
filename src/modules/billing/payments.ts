@@ -7,6 +7,7 @@ import { can, forTenant, type TenantContext } from "@/modules/access";
 import { assertBranchVisible, currentBusinessDate } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
 import { orders, tableSessions } from "@/modules/orders/schema";
+import { resolveOpenBusinessDate } from "./day-lock";
 import { nextInvoiceNumber } from "./invoice";
 import { billLines, bills, payments, type PaymentMethod } from "./schema";
 import {
@@ -146,6 +147,11 @@ export async function recordPaymentTx(
       .limit(1);
 
     if (existingPayment) {
+      // The key is the guest's or cashier's proof that this is a retry of one payment. On another bill it is not a retry, and
+      // answering "done" would tell the cashier a payment was recorded when nothing was (issue #60).
+      if (existingPayment.billId !== bill.id) {
+        throw AppError.conflict("This payment reference was already used on another bill. Try the payment again.");
+      }
       return {
         paymentId: existingPayment.id,
         billId: bill.id,
@@ -182,6 +188,12 @@ export async function recordPaymentTx(
       throw AppError.rule("This bill is already fully paid.");
     }
 
+    // A closed table cannot take a payment: it would close the table a second time and overwrite why it was really closed
+    // (issue #60). Staff reopen the table first if it was closed by mistake.
+    if (session?.status === "closed") {
+      throw AppError.rule("This table is already closed, so a payment cannot be recorded on it.");
+    }
+
     // Check overpayment (Tech_6.4.2)
     if (input.amountPaise > bill.duePaise) {
       throw AppError.rule(
@@ -190,7 +202,14 @@ export async function recordPaymentTx(
     }
 
     const now = new Date();
-    const businessDate = input.businessDate ?? (await currentBusinessDate(tx, bill.branchId, now));
+    // A closed business day takes no more money (issue #48). A verified online payment cannot be refused, so it moves to the next open day.
+    const { businessDate, movedFrom } = await resolveOpenBusinessDate(
+      tx,
+      { type: actor.type },
+      bill.branchId,
+      input.businessDate ?? (await currentBusinessDate(tx, bill.branchId, now)),
+      "payment",
+    );
 
     // Cash change calculation
     let changePaise = 0;
@@ -215,8 +234,9 @@ export async function recordPaymentTx(
         reference: input.reference?.trim() || null,
         status: "completed",
         idempotencyKey: input.idempotencyKey.trim(),
-        recordedById: actorId ?? bill.organizationId,
+        recordedById: actorId,
         businessDate,
+        isTest: bill.isTest,
         createdAt: now,
         updatedAt: now,
       })
@@ -258,8 +278,9 @@ export async function recordPaymentTx(
         );
       }
 
-      // Assign gapless invoice number if not already assigned
-      if (!invoiceNumber) {
+      // Assign gapless invoice number if not already assigned. A practice bill takes none: a real number would leave a fake invoice
+      // in the series the accountant files (issue #49).
+      if (!invoiceNumber && !bill.isTest) {
         const inv = await nextInvoiceNumber(tx, bill.branchId, bill.organizationId, now);
         invoiceNumber = inv.invoiceNumber;
         invoiceDate = inv.invoiceDate;
@@ -373,6 +394,8 @@ export async function recordPaymentTx(
         changePaise,
         duePaise: newDuePaise,
         invoiceNumber,
+        businessDate,
+        ...(movedFrom ? { movedFromBusinessDate: movedFrom } : {}),
       },
     });
 

@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
+import { excludeTestRows } from "@/lib/db/test-flag";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { can, forTenant, type TenantContext } from "@/modules/access";
@@ -44,6 +45,7 @@ export const getDailyReconciliation = defineService(
           and(
             eq(payments.branchId, branchId),
             eq(payments.businessDate, businessDate),
+            excludeTestRows(payments.isTest),
           ),
         );
 
@@ -55,6 +57,7 @@ export const getDailyReconciliation = defineService(
           and(
             eq(refunds.branchId, branchId),
             eq(refunds.businessDate, businessDate),
+            excludeTestRows(refunds.isTest),
           ),
         );
 
@@ -66,6 +69,7 @@ export const getDailyReconciliation = defineService(
           and(
             eq(bills.branchId, branchId),
             eq(bills.invoiceDate, businessDate),
+            excludeTestRows(bills.isTest),
           ),
         );
 

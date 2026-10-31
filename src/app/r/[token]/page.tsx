@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { Receipt } from "lucide-react";
+import { LOCALE_COOKIE, parseLocale } from "@/lib/i18n";
 import { clientIp } from "@/lib/http/request";
 import { enforceRateLimit, RULES } from "@/lib/ratelimit";
 import { readReceiptToken, getReceiptViewData } from "@/modules/billing";
 import { StatusPage } from "@/components/shared/public-hero";
 import { CustomerReceiptView } from "@/components/public/customer-receipt";
+import { LocaleProvider } from "@/components/public/locale-context";
 import { FeedbackForm } from "@/components/public/feedback-form";
 import { submitFeedbackAction } from "./actions";
 
@@ -52,10 +54,13 @@ export default async function CustomerReceiptPage({
   } catch {
     return <InvalidReceipt />;
   }
+  const locale = parseLocale((await cookies()).get(LOCALE_COOKIE)?.value);
   return (
-    <CustomerReceiptView
-      receipt={receipt}
-      feedback={<FeedbackForm token={token} action={submitFeedbackAction} />}
-    />
+    <LocaleProvider locale={locale}>
+      <CustomerReceiptView
+        receipt={receipt}
+        feedback={<FeedbackForm token={token} action={submitFeedbackAction} />}
+      />
+    </LocaleProvider>
   );
 }

@@ -8,15 +8,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MoneyText } from "@/components/shared/money-text";
 import { NoAccess, PageHeader } from "@/components/shared/page";
 import { BillScreen } from "@/components/staff/bill-screen";
+import { OpenBillPanel } from "@/components/staff/open-bill-panel";
 import { can, decide, requireTenantContext } from "@/modules/access";
 import { listCustomers } from "@/modules/crm";
 import { getTableBoard } from "@/modules/orders";
 import {
   getDailyReconciliation,
   getOnlinePaymentSetup,
-  getOrCreateBillForSession,
   issueReceiptToken,
+  previewSessionBill,
   type OnlineSetupView,
+  type SessionBillPreview,
 } from "@/modules/billing";
 import { resolveActiveOutlet } from "../../active-outlet";
 
@@ -55,6 +57,8 @@ export default async function BillingPage({
     sessionIdQuery || (activeSessions.length > 0 ? activeSessions[0]!.sessionId : null);
 
   let activeBillData = null;
+  let billPreview: SessionBillPreview | null = null;
+  let billStale = false;
   let receiptToken: string | null = null;
   let onlineSetup: OnlineSetupView = { available: false, attempts: [] };
   let guests: { id: string; name: string; maskedPhone: string }[] = [];
@@ -65,11 +69,19 @@ export default async function BillingPage({
       const selectedTable = boardItems.find((t) => t.sessionId === selectedSessionId);
       if (selectedTable) {
         selectedTableLabel =
-          selectedTable.kind === "table" ? `Table ${selectedTable.tableLabel}` : selectedTable.tableLabel;
+          selectedTable.kind === "table"
+            ? `Table ${selectedTable.tableLabel}`
+            : selectedTable.tableLabel;
       }
-      activeBillData = await getOrCreateBillForSession(ctx, selectedSessionId);
-      onlineSetup = await getOnlinePaymentSetup(ctx, activeBillData.id).catch(() => onlineSetup);
-      if (activeBillData.status === "paid") {
+      // Reading only: viewing a table must not create a bill. The bill is opened from the "Open bill" button (issue #12).
+      const screen = await previewSessionBill(ctx, selectedSessionId);
+      activeBillData = screen.bill;
+      billPreview = screen.preview;
+      billStale = screen.stale;
+      if (activeBillData) {
+        onlineSetup = await getOnlinePaymentSetup(ctx, activeBillData.id).catch(() => onlineSetup);
+      }
+      if (activeBillData?.status === "paid") {
         receiptToken = issueReceiptToken(activeBillData.id, active.id, ctx.orgId);
         if (can(ctx, "customers.manage")) {
           guests = (await listCustomers(ctx, { limit: 100 }).catch(() => [])).map((g) => ({
@@ -85,7 +97,8 @@ export default async function BillingPage({
   }
 
   const decision = decide(ctx, "discounts.apply");
-  const discountLimit = ctx.kind === "admin" ? 100 : (decision.limits["discounts.apply"]?.maxPercent ?? 10);
+  const discountLimit =
+    ctx.kind === "admin" ? 100 : (decision.limits["discounts.apply"]?.maxPercent ?? 10);
 
   return (
     <div className="flex flex-col gap-6">
@@ -113,7 +126,8 @@ export default async function BillingPage({
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-text-muted">Open bills:</span>
               <span className="text-xs text-text-muted">
-                {activeSessions.length} {activeSessions.length === 1 ? "bill" : "bills"} with open orders
+                {activeSessions.length} {activeSessions.length === 1 ? "bill" : "bills"} with open
+                orders
               </span>
             </div>
 
@@ -140,7 +154,9 @@ export default async function BillingPage({
                       }`}
                     >
                       <Table2 className="h-4 w-4" />
-                      <span>{table.kind === "table" ? `Table ${table.tableLabel}` : table.tableLabel}</span>
+                      <span>
+                        {table.kind === "table" ? `Table ${table.tableLabel}` : table.tableLabel}
+                      </span>
                       {table.guestName ? (
                         <span className="text-xs font-normal opacity-80">{table.guestName}</span>
                       ) : null}
@@ -160,30 +176,47 @@ export default async function BillingPage({
           </div>
 
           {/* Active Bill Screen */}
-          {activeBillData ? (
-            <BillScreen
-              bill={activeBillData}
+          {billPreview && selectedSessionId ? (
+            <OpenBillPanel
+              sessionId={selectedSessionId}
               tableLabel={selectedTableLabel}
-              pendingOrdersCount={
-                boardItems.find((t) => t.sessionId === selectedSessionId)?.openOrderCount ?? 0
-              }
-              userDiscountLimitPercent={discountLimit}
-              receiptToken={receiptToken}
-              guests={guests}
-              online={{
-                available: onlineSetup.available,
-                attempts: onlineSetup.attempts.map((a) => ({
-                  id: a.id,
-                  status: a.status,
-                  amountPaise: a.amountPaise,
-                  failureReason: a.failureReason,
-                })),
-              }}
+              preview={billPreview}
             />
+          ) : activeBillData ? (
+            <>
+              {billStale && selectedSessionId ? (
+                <OpenBillPanel
+                  sessionId={selectedSessionId}
+                  tableLabel={selectedTableLabel}
+                  stale
+                />
+              ) : null}
+              <BillScreen
+                bill={activeBillData}
+                tableLabel={selectedTableLabel}
+                pendingOrdersCount={
+                  boardItems.find((t) => t.sessionId === selectedSessionId)?.openOrderCount ?? 0
+                }
+                userDiscountLimitPercent={discountLimit}
+                receiptToken={receiptToken}
+                guests={guests}
+                online={{
+                  available: onlineSetup.available,
+                  attempts: onlineSetup.attempts.map((a) => ({
+                    id: a.id,
+                    status: a.status,
+                    amountPaise: a.amountPaise,
+                    failureReason: a.failureReason,
+                  })),
+                }}
+              />
+            </>
           ) : (
             <div className="rounded-(--card-radius) border border-border bg-surface p-12 text-center text-text-muted">
               <Receipt className="mx-auto mb-3 h-10 w-10 text-text-muted/50" />
-              <p className="text-base font-semibold">Select an active table above to open its bill.</p>
+              <p className="text-base font-semibold">
+                Select an active table above to open its bill.
+              </p>
             </div>
           )}
         </TabsContent>
@@ -230,7 +263,9 @@ export default async function BillingPage({
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base font-semibold">Tender Breakdown by Payment Method</CardTitle>
+              <CardTitle className="text-base font-semibold">
+                Tender Breakdown by Payment Method
+              </CardTitle>
               <CardDescription>
                 Aggregated collections for business day {reconciliation.businessDate}.
               </CardDescription>
@@ -240,7 +275,13 @@ export default async function BillingPage({
                 {Object.entries(reconciliation.byMethod).map(([method, data]) => (
                   <div key={method} className="flex items-center justify-between py-3">
                     <span className="capitalize font-medium">
-                      {method === "upi_manual" ? "UPI" : method === "card_manual" ? "Card" : method === "online" ? "Online" : method}
+                      {method === "upi_manual"
+                        ? "UPI"
+                        : method === "card_manual"
+                          ? "Card"
+                          : method === "online"
+                            ? "Online"
+                            : method}
                     </span>
                     <div className="flex items-center gap-6">
                       <span className="text-xs text-text-muted">

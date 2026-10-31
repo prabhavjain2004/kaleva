@@ -1,4 +1,5 @@
 export * from "./schema";
+export { registerCrmConsumer } from "./consumer";
 export {
   adjustLoyaltyPoints,
   applyCouponToBill,
@@ -13,6 +14,7 @@ export {
   listCustomers,
   listMarketingAudience,
   pointsForBill,
+  reverseLoyaltyForRefundTx,
   redeemLoyaltyPoints,
   releaseCouponForVoidedBill,
   revealCustomerPhone,

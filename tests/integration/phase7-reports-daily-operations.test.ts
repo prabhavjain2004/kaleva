@@ -27,6 +27,7 @@ import {
   getPaymentMethodsReport,
   reopenDay,
 } from "@/modules/reports";
+import { businessDate as businessDateAt } from "@/lib/time";
 import { makeTenant, type Tenant } from "../support/fixtures";
 import { withTestDatabase } from "../support/harness";
 
@@ -100,7 +101,8 @@ function direct(result: ReportExportResult): { filename: string; csv: string } {
 }
 
 describe("Phase 7 — Reports & Daily Operations", () => {
-  const today = new Date().toISOString().split("T")[0]!;
+  // The outlet's own business day (Asia/Kolkata, 04:00 cut-off by default), not the UTC date (issue #47).
+  const today = businessDateAt(new Date());
   let cashPaymentId: string;
 
   it("sets up orders, bill, discounts, and payments", async () => {
