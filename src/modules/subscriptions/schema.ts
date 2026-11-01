@@ -64,7 +64,7 @@ export const planPrices = pgTable(
     billingCycle: text("billing_cycle"),
     /** How many days one purchase at this price covers, for example 30, 90, 180 or 360. */
     durationDays: integer("duration_days").notNull().default(30),
-    /** The price for one outlet for `duration_days`, tax included. */
+    /** The price for one outlet for `duration_days`. No GST is added. */
     pricePaise: paise("price_paise").notNull(),
     currency: text("currency").notNull().default("INR"),
     active: boolean("active").notNull().default(true),
@@ -232,7 +232,7 @@ export const subscriptionInvoices = pgTable(
       onDelete: "set null",
     }),
     invoiceNumber: text("invoice_number").notNull(),
-    /** Total charged, tax included. */
+    /** Total charged. Kaleva adds no GST, so this is also the subtotal. */
     amountPaise: paise("amount_paise").notNull(),
     subtotalPaise: paise("subtotal_paise").notNull().default(0),
     taxPaise: paise("tax_paise").notNull().default(0),
@@ -581,7 +581,7 @@ export const subscriptionPayments = pgTable(
     idempotencyKey: text("idempotency_key").notNull(),
     listTotalPaise: paise("list_total_paise").notNull(),
     discountPaise: paise("discount_paise").notNull().default(0),
-    /** What the owner pays, tax included. */
+    /** What the owner pays. No GST is added. */
     totalPaise: paise("total_paise").notNull(),
     promoCodeId: uuid("promo_code_id").references(() => promoCodes.id, { onDelete: "set null" }),
     promoCode: text("promo_code"),

@@ -211,7 +211,7 @@ const priceSchema = z.object({
 });
 
 /**
- * Sets the price of one product for one duration, per outlet, tax included. A new price applies to payments started after it
+ * Sets the price of one product for one duration, per outlet, with no GST added. A new price applies to payments started after it
  * is saved. A payment already started keeps the price it was quoted, and an AutoPay mandate keeps the cap it was approved at.
  */
 export const savePrice = defineService(

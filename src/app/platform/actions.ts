@@ -300,7 +300,6 @@ export const saveBillingConfigAction = platformFormAction("platform.action.saveB
       graceHours: text(fd, "graceHours"),
       reminderDays: list("reminderDays"),
       finalWarningHours: text(fd, "finalWarningHours"),
-      gstRateBp: Math.round(Number(text(fd, "gstPercent") || "0") * 100),
       addonAlignWithCore: checked(fd, "addonAlignWithCore"),
     },
     text(fd, "reason"),

@@ -369,7 +369,6 @@ export async function applyPaymentSuccess(
   }
 
   const now = new Date();
-  const config = await readBillingConfig(tx);
   const lines = await tx
     .select()
     .from(subscriptionPaymentLines)
@@ -442,7 +441,6 @@ export async function applyPaymentSuccess(
       periodStart,
       periodEnd,
       providerPaymentId: pay.id,
-      taxRateBp: config.gstRateBp,
     });
     invoiceId = invoice.id;
   }

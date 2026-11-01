@@ -12,10 +12,10 @@ import { serviceInvoiceSequences, subscriptionInvoices } from "./schema";
  * provider reports a successful charge. Numbers are gapless per financial year, taken under a row
  * lock in the same transaction that stores the invoice, so a failed charge never burns a number.
  *
- * Tax: GST at 18% is extracted from the charged amount. The rate and the whole invoice layout are
- * unreviewed until the accountant has seen them (H.6, braindump A60).
+ * Tax: none. Kaleva is not GST-registered, so its own invoices carry no GST and the price is the amount charged (braindump A161).
+ * The tax columns stay at zero so a registration later only needs a rate here, after the accountant has seen the layout (H.6).
  */
-export const SERVICE_TAX_RATE_BP = 1800;
+export const SERVICE_TAX_RATE_BP = 0;
 
 export function serviceFinancialYear(date: string): string {
   const [y, m] = date.split("-").map(Number) as [number, number];
@@ -59,8 +59,6 @@ export async function issueServiceInvoice(
     periodStart: Date;
     periodEnd: Date;
     providerPaymentId: string;
-    /** The GST rate to extract, in basis points. Defaults to the built-in rate; the billing settings pass the configured one. */
-    taxRateBp?: number;
   },
 ): Promise<IssuedServiceInvoice> {
   const [existing] = await tx
@@ -78,7 +76,7 @@ export async function issueServiceInvoice(
   const now = new Date();
   const issueDate = businessDate(now, "Asia/Kolkata", "00:00");
   const invoiceNumber = await nextServiceInvoiceNumber(tx, serviceFinancialYear(issueDate));
-  const rateBp = input.taxRateBp ?? SERVICE_TAX_RATE_BP;
+  const rateBp = SERVICE_TAX_RATE_BP;
   const { tax, net } = extractInclusiveTax(input.totalPaise, rateBp);
 
   const [row] = await tx

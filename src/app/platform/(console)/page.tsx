@@ -126,7 +126,7 @@ export default async function PlatformOverviewPage() {
         <Stat
           label="Revenue per 30 days"
           value={formatPaise(o.mrrPaise)}
-          hint="Outlets that are paid up, at today's prices, tax included"
+          hint="Outlets that are paid up, at today's prices"
         />
         <Stat label="Orders this month" value={o.ordersThisMonth} hint="Across every restaurant" />
       </div>

@@ -178,7 +178,7 @@ export default async function PlatformRestaurantPage({
                   )}
                 </fieldset>
                 <TextField name="days" label="Days it covers" type="number" inputMode="numeric" min={1} defaultValue={30} />
-                <TextField name="amount" label="Amount received (rupees, tax included)" inputMode="decimal" />
+                <TextField name="amount" label="Amount received (rupees)" inputMode="decimal" />
                 <TextField name="reference" label="Bank or UPI reference" />
                 <TextAreaField name="reason" label="Note" hint={REASON_HINT} rows={2} />
               </ActionForm>

@@ -8,7 +8,7 @@ import { audit } from "@/modules/audit";
 import { platformSettings } from "@/modules/platform/schema";
 
 /**
- * Billing settings a Super Admin controls (PRD sections 4, 6, 7, 12). They live in `platform_settings`, one row per key,
+ * Billing settings a Super Admin controls (PRD sections 4, 6, 7, 12). There is no GST setting, because Kaleva is not GST-registered. They live in `platform_settings`, one row per key,
  * so changing one takes effect on the next request with no deploy. A key with no row uses the default below, which is
  * the starting value shown to the Super Admin, not a rule baked into the app.
  */
@@ -23,8 +23,6 @@ export type BillingConfig = {
   reminderDays: number[];
   /** The last warning goes out this many hours before the payment window closes. */
   finalWarningHours: number;
-  /** GST rate extracted from subscription charges, in basis points. */
-  gstRateBp: number;
   /** An add-on bought part-way through is charged only until the core subscription ends. */
   addonAlignWithCore: boolean;
 };
@@ -35,7 +33,6 @@ export const BILLING_DEFAULTS: BillingConfig = {
   graceHours: 24,
   reminderDays: [7, 3],
   finalWarningHours: 6,
-  gstRateBp: 1800,
   addonAlignWithCore: true,
 };
 
@@ -45,7 +42,6 @@ const KEYS = {
   graceHours: "billing.grace_hours",
   reminderDays: "billing.reminder_days",
   finalWarningHours: "billing.final_warning_hours",
-  gstRateBp: "billing.gst_rate_bp",
   addonAlignWithCore: "billing.addon_align_with_core",
 } as const;
 
@@ -59,7 +55,6 @@ export const billingConfigSchema = z.object({
   graceHours: z.coerce.number().int().min(0).max(720, "At most 720 hours (30 days)."),
   reminderDays: z.array(z.coerce.number().int().min(1).max(60)).max(6),
   finalWarningHours: z.coerce.number().int().min(0).max(720),
-  gstRateBp: z.coerce.number().int().min(0).max(5000, "At most 50%."),
   addonAlignWithCore: z.boolean(),
 });
 
@@ -72,7 +67,6 @@ export function serializeConfig(config: BillingConfig): Record<string, string> {
     [KEYS.graceHours]: String(config.graceHours),
     [KEYS.reminderDays]: config.reminderDays.join(","),
     [KEYS.finalWarningHours]: String(config.finalWarningHours),
-    [KEYS.gstRateBp]: String(config.gstRateBp),
     [KEYS.addonAlignWithCore]: config.addonAlignWithCore ? "true" : "false",
   };
 }
@@ -101,7 +95,6 @@ export function parseBillingConfig(rows: { key: string; value: string }[]): Bill
       ? [...new Set(parsedReminder)].sort((a, b) => b - a)
       : BILLING_DEFAULTS.reminderDays,
     finalWarningHours: intOr(m.get(KEYS.finalWarningHours), BILLING_DEFAULTS.finalWarningHours, 0, 720),
-    gstRateBp: intOr(m.get(KEYS.gstRateBp), BILLING_DEFAULTS.gstRateBp, 0, 5000),
     addonAlignWithCore: m.get(KEYS.addonAlignWithCore)
       ? m.get(KEYS.addonAlignWithCore) === "true"
       : BILLING_DEFAULTS.addonAlignWithCore,

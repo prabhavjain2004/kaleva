@@ -80,13 +80,6 @@ export default async function PlatformPlansPage() {
                 hint="Separated by commas, for example 7, 3."
                 defaultValue={config.reminderDays.join(", ")}
               />
-              <TextField
-                name="gstPercent"
-                label="GST included in the price (%)"
-                hint="Used to split the tax out of the amount on each invoice. Confirm with your accountant."
-                inputMode="decimal"
-                defaultValue={config.gstRateBp / 100}
-              />
             </div>
             <SwitchField
               name="addonAlignWithCore"
@@ -145,7 +138,7 @@ function ProductCard({ product }: { product: CatalogProduct }) {
           </div>
         </div>
         <CardDescription>
-          Key <span className="font-mono">{product.slug}</span>. Prices are per outlet for the number of days shown, tax included.
+          Key <span className="font-mono">{product.slug}</span>. Prices are per outlet for the number of days shown, with no GST added.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
@@ -195,7 +188,7 @@ function ProductCard({ product }: { product: CatalogProduct }) {
                   .sort((a, b) => a - b)
                   .map((d) => ({ value: String(d), label: durationLabel(d) }))}
               />
-              <TextField name="price" label="Price per outlet (rupees)" inputMode="decimal" hint="Tax included." />
+              <TextField name="price" label="Price per outlet (rupees)" inputMode="decimal" hint="No GST is added." />
             </div>
             <SwitchField name="active" label="On sale" description="Off removes this length from checkout." defaultChecked />
             <TextAreaField name="reason" label="Why are you changing this price?" hint={REASON_HINT} rows={2} />

@@ -2,7 +2,7 @@ import { DAY_MS } from "./access";
 
 /**
  * Pricing for a subscription payment (PRD sections 2, 3, 4, 9). Pure functions, so every rule is tested without a database.
- * Money is integer paise and prices are tax included.
+ * Money is integer paise. Prices are what the owner pays: Kaleva adds no GST.
  *
  * Time: a paid period is a number of days counted in exact 24-hour days from the later of now, the current paid-through
  * time and the end of a running trial. Paying early never shortens anything, and a trial's remaining days are kept.

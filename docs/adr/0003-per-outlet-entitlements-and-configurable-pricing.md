@@ -18,7 +18,7 @@ Kaleva moved from three tiered plans with limits on staff, orders and outlets to
 
 1. **`branch_entitlements`** holds one row per outlet and product with `trial_ends_at` and `paid_through`. `resolveAccess` turns those and the `grace_hours` setting into trial, active, grace or expired at the moment of the request. Add-ons need the core product to be trial or active, never grace.
 2. **One gate on the server.** New orders and sessions call `assertPosAllowed`; add-ons call `requireEntitlement`. Restricted mode refuses new orders but never strands an open table, never hides history, exports or billing, and never deletes anything.
-3. **The catalogue is data.** The `plans` table became the product catalogue (`kind`, `sellable`, `sort_order`), `plan_prices` is a price per product per number of days, and trial length, trial add-ons, the payment window, reminder days, the final warning and the GST rate live in `platform_settings`. Migration 0028 only seeds starting values. Promo codes are a table a Super Admin manages. Every change needs a written reason and is audited. The runtime role can read all of it and write none of it.
+3. **The catalogue is data.** The `plans` table became the product catalogue (`kind`, `sellable`, `sort_order`), `plan_prices` is a price per product per number of days, and trial length, trial add-ons, the payment window, reminder days and the final warning live in `platform_settings`. Migration 0028 only seeds starting values. Promo codes are a table a Super Admin manages. Every change needs a written reason and is audited. The runtime role can read all of it and write none of it.
 4. **Money moves only on a verified webhook.** A payment stores the price it was quoted at and is applied exactly once, under a row lock, guarded by `applied_at`, and only if the amount matches. The provider sits behind an interface. The generic provider completes payments only in the sandbox. A Super Admin can record an offline payment through the same path.
 5. **The one-row `subscriptions` summary stays**, rewritten whenever entitlements change and by the daily sweep. It feeds Super Admin lists only. Access never reads it.
 6. **Guest data is gated in the services** by permission (history, spend, feedback, marketing, export), consent is per channel and kept as history, and exports and profile views are audited.
@@ -27,7 +27,7 @@ Kaleva moved from three tiered plans with limits on staff, orders and outlets to
 ## Consequences
 
 - Staff, order, outlet, table, QR and menu limits are gone. `max_*` and `features` on `plans` are legacy columns, dropped later in a reviewed migration. `usage_records` stays as statistics.
-- Prices are tax included. The GST rate is a setting and is unreviewed until the accountant has seen it (H.6).
+- Kaleva is not GST-registered, so prices carry no GST and invoices show no tax (A161). A registration later needs a rate and a reviewed invoice layout (H.6).
 - A price change applies to payments started after it. A started payment keeps its quote. An AutoPay mandate keeps the cap it was approved at, so a large price rise needs the owner to approve AutoPay again.
 - Reminders and AutoPay collections need `/api/jobs/daily` to be called (A95). Gating does not.
 - Which payment provider supports one-time UPI and UPI AutoPay is still open (Q8). Until one is connected, online checkout is sandbox only and offline payments are recorded by a Super Admin.

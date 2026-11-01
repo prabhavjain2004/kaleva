@@ -148,7 +148,7 @@ export function CheckoutBuilder(props: CheckoutProps) {
             </div>
           </dl>
           {data.promo && !data.promo.ok ? <p className="mt-2 text-danger">{data.promo.message}</p> : null}
-          <p className="mt-2 text-text-muted">Prices include GST. A promo code applies to this payment only.</p>
+          <p className="mt-2 text-text-muted">A promo code applies to this payment only.</p>
         </div>
       ) : null}
 
