@@ -36,7 +36,7 @@ export default async function PurchasesPage() {
   const ctx = await requireTenantContext();
   const { active } = await resolveActiveOutlet(ctx);
   if (!active || !can(ctx, "purchases.manage", { branchId: active.id })) return <NoAccess area="Purchases" />;
-  if (await planLacks(ctx, "inventory")) return <UpgradeNotice what="Purchases" />;
+  if (await planLacks(ctx, "inventory")) return <UpgradeNotice what="Purchases" addon="inventory" />;
 
   const [orders, suppliers, invoices, ingredients] = await Promise.all([
     listPurchaseOrders(ctx, active.id),

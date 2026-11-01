@@ -28,6 +28,7 @@ export function AccessLevelEditor({
   remove,
   initial,
   memberCount,
+  inventoryEnabled = false,
 }: {
   save: Action;
   remove?: Action;
@@ -39,6 +40,8 @@ export function AccessLevelEditor({
     limits: PermissionLimits;
   };
   memberCount: number;
+  /** Stock permissions are listed only for a restaurant that has the Inventory add-on. */
+  inventoryEnabled?: boolean;
 }) {
   const [state, formAction] = useActionState(save, IDLE);
   const [name, setName] = useState(initial.name);
@@ -104,6 +107,7 @@ export function AccessLevelEditor({
           onChange={setPermissions}
           limits={limits}
           onLimitsChange={setLimits}
+          inventoryEnabled={inventoryEnabled}
         />
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
           <Button asChild variant="ghost">

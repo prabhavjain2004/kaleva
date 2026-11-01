@@ -11,6 +11,7 @@ import { isAppError } from "@/lib/errors";
 import { formatInZone } from "@/lib/time";
 import { can, requireTenantContext } from "@/modules/access";
 import { getCustomer } from "@/modules/crm";
+import { planLacks, UpgradeNotice } from "../../../module-gate";
 import { adjustPointsAction, revealPhoneAction, setConsentAction, updateCustomerAction } from "../actions";
 
 export const metadata: Metadata = { title: "Guest" };
@@ -36,6 +37,7 @@ export default async function GuestPage({ params }: { params: Promise<{ id: stri
   const { id } = await params;
   const ctx = await requireTenantContext();
   if (!can(ctx, "customers.view")) return <NoAccess area="Guests" />;
+  if (await planLacks(ctx, "crm")) return <UpgradeNotice what="Guests" addon="crm" />;
   const guest = await getCustomer(ctx, id).catch((e: unknown) => {
     if (isAppError(e) && e.code === "not_found") return null;
     throw e;

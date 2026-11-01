@@ -19,7 +19,7 @@ import { createTable, getTableQr } from "@/modules/tables";
 import { addTaxRate, saveServiceCharge, saveTaxDetails } from "@/modules/taxes";
 import { createMembership } from "@/modules/tenancy";
 import { withScope } from "@/lib/db/scope";
-import { makeTenant, makeUser, PASSWORD, type Tenant } from "../support/fixtures";
+import { enableCrm, makeTenant, makeUser, PASSWORD, type Tenant } from "../support/fixtures";
 import { withTestDatabase } from "../support/harness";
 
 /**
@@ -33,6 +33,7 @@ type Restaurant = { T: Tenant; item: ItemView; table: (label: string) => Promise
 async function restaurant(label: string): Promise<Restaurant> {
   harness.db();
   const T = await makeTenant(label);
+  await enableCrm(T.orgId);
   await addTaxRate(T.ownerCtx, { name: "GST 5%", ratePercent: 5 });
   await saveTaxDetails(T.ownerCtx, { gstRegistered: true, legalName: "Kaleva Hospitality Pvt Ltd", gstin: "27AAPFU0939F1ZV" });
   await saveServiceCharge(T.ownerCtx, T.branchId, { enabled: true, ratePercent: 5, taxable: false });

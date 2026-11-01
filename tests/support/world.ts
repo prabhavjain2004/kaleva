@@ -3,7 +3,7 @@ import { confirmOrder, getTableBoard, placeOrder, type TableContext } from "@/mo
 import { getOrCreateBillForSession, recordPayment } from "@/modules/billing";
 import { addTaxRate } from "@/modules/taxes";
 import { createTable, getTableQr } from "@/modules/tables";
-import { makeTenant, type Tenant } from "./fixtures";
+import { enableCrm, makeTenant, type Tenant } from "./fixtures";
 
 /**
  * A restaurant with a published menu (one dish at ₹250 plus 5% GST) and helpers to put a table through
@@ -19,6 +19,7 @@ export type World = {
 
 export async function makeWorld(label: string, plan: "starter" | "growth" | "enterprise" = "enterprise"): Promise<World> {
   const T = await makeTenant(label, { plan });
+  await enableCrm(T.orgId);
   await addTaxRate(T.ownerCtx, { name: "GST 5%", ratePercent: 5 });
   const cat = await createCategory(T.ownerCtx, { name: `${label} starters` });
   await setCategoryStatus(T.ownerCtx, cat.id, "published");

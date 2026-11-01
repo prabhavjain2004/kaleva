@@ -238,6 +238,10 @@ const EVERYTHING = new Set([
   "/app/team",
   "/app/access",
   "/app/activity",
+  "/app/inventory",
+  "/app/purchases",
+  "/app/expenses",
+  "/app/guests",
 ]);
 
 describe("home route and navigation", () => {
@@ -310,6 +314,23 @@ describe("home route and navigation", () => {
     expect(keys(admin())).toContain("access");
     expect(keys(staff([assignment({ permissions: PERMISSION_IDS })]))).not.toContain("access");
     expect(navigationFor(admin(), new Set(["/app/team"])).map((n) => n.key)).toEqual(["team"]);
+  });
+  it("shows Stock and Purchases only with the Inventory add-on, and Guests only with CRM, even to an Admin", () => {
+    const everyone = staff([assignment({ permissions: PERMISSION_IDS })]);
+    const back = (ctx: TenantContext, addons: string[]) =>
+      navigationFor(ctx, EVERYTHING, new Set(addons))
+        .filter((n) => n.group === "Back office")
+        .map((n) => n.key);
+    for (const ctx of [admin(), everyone]) {
+      expect(back(ctx, [])).toEqual(["expenses"]);
+      expect(back(ctx, ["inventory"])).toEqual(["inventory", "purchases", "expenses"]);
+      expect(back(ctx, ["crm"])).toEqual(["expenses", "guests"]);
+      expect(back(ctx, ["inventory", "crm"])).toEqual(["inventory", "purchases", "expenses", "guests"]);
+    }
+    // Having the add-on is not enough: the person still needs the permission.
+    expect(back(staff([assignment({ permissions: ["tickets.view"] })]), ["inventory", "crm"])).toEqual([]);
+    // With no add-on set given, none are running.
+    expect(navigationFor(admin(), EVERYTHING).some((n) => n.key === "inventory" || n.key === "guests")).toBe(false);
   });
 });
 

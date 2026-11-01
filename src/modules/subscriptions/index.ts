@@ -14,6 +14,7 @@ export { buildTenantDataArchive, registerTenantDataExportBuilder } from "./archi
 export {
   requireEntitlement,
   getSubscriptionBanner,
+  listEnabledAddons,
   getFeatureFlags,
   evaluateFeatureFlag,
   setFeatureFlagOverride,

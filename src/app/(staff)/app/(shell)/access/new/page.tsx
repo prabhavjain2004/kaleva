@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { AccessLevelEditor } from "@/components/staff/access-level-editor";
 import { NoAccess, PageHeader } from "@/components/shared/page";
 import { requireTenantContext } from "@/modules/access";
+import { planLacks } from "../../../module-gate";
 import { saveAccessLevelAction } from "../../../actions";
 
 export const metadata: Metadata = { title: "New access level" };
@@ -17,6 +18,7 @@ export default async function NewAccessLevelPage() {
         save={saveAccessLevelAction}
         initial={{ name: "", description: "", permissions: [], limits: {} }}
         memberCount={0}
+        inventoryEnabled={!(await planLacks(ctx, "inventory"))}
       />
     </div>
   );

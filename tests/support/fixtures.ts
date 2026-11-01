@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { and, eq } from "drizzle-orm";
 import { createVerifiedAccount } from "@/modules/identity";
 import { createOrganization } from "@/modules/onboarding";
 import {
@@ -11,7 +12,8 @@ import { forTenant } from "@/modules/access";
 import { createBranchRow } from "@/modules/tenancy";
 import { setUpNewOutlet } from "@/modules/outlets";
 import { createMembership } from "@/modules/tenancy";
-import { withScope } from "@/lib/db/scope";
+import { withPlatformRole, withScope } from "@/lib/db/scope";
+import { entitlementOverrides } from "@/modules/subscriptions";
 
 /** Test fixtures: tenants made through the real services, in the per-test schema. */
 export const PASSWORD = "correct horse battery staple";
@@ -87,6 +89,23 @@ export async function makeTenant(
       (await loadTenantContext({ userId: cashier.id, orgId: organizationId })) as TenantContext,
     sets: sets as Record<string, string>,
   };
+}
+
+/**
+ * Switches the CRM add-on on for a restaurant, the way a Super Admin override would. CRM is not for sale yet, and the guest
+ * book needs it, so tests that use guests call this first. Safe to call twice.
+ */
+export async function enableCrm(orgId: string): Promise<void> {
+  await withPlatformRole({ orgId }, (tx) =>
+    tx.insert(entitlementOverrides).values({ organizationId: orgId, featureKey: "crm", enabled: true }).onConflictDoNothing(),
+  );
+}
+
+/** Takes the CRM override away again, for a test that needs the restaurant to be without it. */
+export async function disableCrm(orgId: string): Promise<void> {
+  await withPlatformRole({ orgId }, (tx) =>
+    tx.delete(entitlementOverrides).where(and(eq(entitlementOverrides.organizationId, orgId), eq(entitlementOverrides.featureKey, "crm"))),
+  );
 }
 
 export { forTenant };

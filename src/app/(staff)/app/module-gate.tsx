@@ -18,12 +18,11 @@ export async function planLacks(ctx: TenantContext, feature: string): Promise<bo
   }
 }
 
-export function UpgradeNotice({ what }: { what: string }) {
-  return (
-    <EmptyState
-      icon={Lock}
-      title={`${what} is not part of your plan`}
-      body="Choose a bigger plan under Settings, Plan and subscription, and it appears here."
-    />
-  );
+const ADDON_BODY: Record<string, string> = {
+  inventory: "Inventory is an add-on. The owner can switch it on under Settings, Plan and subscription, and it appears here.",
+  crm: "CRM is an add-on that is not on sale yet. It appears here once it is switched on for your restaurant.",
+};
+
+export function UpgradeNotice({ what, addon = "inventory" }: { what: string; addon?: "inventory" | "crm" }) {
+  return <EmptyState icon={Lock} title={`${what} is not part of your plan`} body={ADDON_BODY[addon] ?? ADDON_BODY.inventory!} />;
 }

@@ -10,6 +10,7 @@ import { formatInZone } from "@/lib/time";
 import { can, requireTenantContext } from "@/modules/access";
 import { getFeedbackSummary, getLoyaltyRules, getRetentionSummary, listCoupons, listCustomers } from "@/modules/crm";
 import { resolveActiveOutlet } from "../../active-outlet";
+import { planLacks, UpgradeNotice } from "../../module-gate";
 import { createCouponAction, createCustomerAction, saveLoyaltyRulesAction, setCouponActiveAction } from "./actions";
 
 export const metadata: Metadata = { title: "Guests" };
@@ -20,6 +21,7 @@ export default async function GuestsPage({ searchParams }: { searchParams: Promi
   const ctx = await requireTenantContext();
   const { active } = await resolveActiveOutlet(ctx);
   if (!active || !can(ctx, "customers.view")) return <NoAccess area="Guests" />;
+  if (await planLacks(ctx, "crm")) return <UpgradeNotice what="Guests" addon="crm" />;
   const { q } = await searchParams;
   const [guests, retention, rules, coupons, feedback] = await Promise.all([
     listCustomers(ctx, { search: q }),

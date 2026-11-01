@@ -43,6 +43,14 @@ import {
 function needView(ctx: TenantContext): void {
   if (!can(ctx, "customers.view")) throw AppError.forbidden("You do not have permission to see guests.");
 }
+/**
+ * The guest book is the CRM add-on: without it the screens, the services behind them and the guest list all refuse.
+ * Enforced here, not only in the menu (braindump A162).
+ */
+async function requireCrm(ctx: TenantContext): Promise<void> {
+  await requireEntitlement(ctx, "crm");
+}
+
 function needManage(ctx: TenantContext): void {
   if (!can(ctx, "customers.manage")) throw AppError.forbidden("You do not have permission to change guest records.");
 }
@@ -132,6 +140,7 @@ export const createCustomer = defineService(
     ctx: TenantContext,
     input: { name: string; phone: string; notes?: string; consents?: Partial<Record<ConsentPurpose, boolean>> },
   ): Promise<{ id: string }> => {
+    await requireCrm(ctx);
     needManage(ctx);
     if (CONSENT_PURPOSES.some((p) => isMarketingPurpose(p) && input.consents?.[p]) && !can(ctx, "customers.marketing")) {
       throw AppError.forbidden("You do not have permission to record marketing choices.");
@@ -187,6 +196,7 @@ export const createCustomer = defineService(
 export const listCustomers = defineService(
   "crm.listCustomers",
   async (ctx: TenantContext, options: { search?: string; limit?: number } = {}): Promise<CustomerView[]> => {
+    await requireCrm(ctx);
     needView(ctx);
     return forTenant(ctx, async (tx) => {
       const term = options.search?.trim();
@@ -206,6 +216,7 @@ export const listCustomers = defineService(
 export const getCustomer = defineService(
   "crm.getCustomer",
   async (ctx: TenantContext, customerId: string) => {
+    await requireCrm(ctx);
     needView(ctx);
     return forTenant(ctx, async (tx) => {
       const [row] = await tx.select().from(orgCustomers).where(eq(orgCustomers.id, customerId)).limit(1);
@@ -241,6 +252,7 @@ export const getCustomer = defineService(
 export const revealCustomerPhone = defineService(
   "crm.revealCustomerPhone",
   async (ctx: TenantContext, customerId: string): Promise<string> => {
+    await requireCrm(ctx);
     if (!can(ctx, "customers.view_full_phone")) {
       throw AppError.forbidden("You do not have permission to see full phone numbers.");
     }
@@ -262,6 +274,7 @@ export const revealCustomerPhone = defineService(
 export const updateCustomer = defineService(
   "crm.updateCustomer",
   async (ctx: TenantContext, customerId: string, patch: { name?: string; notes?: string }): Promise<void> => {
+    await requireCrm(ctx);
     needManage(ctx);
     return forTenant(ctx, async (tx) => {
       const set: Partial<typeof orgCustomers.$inferInsert> = { updatedAt: new Date() };
@@ -290,6 +303,7 @@ export const updateCustomer = defineService(
 export const setCustomerConsent = defineService(
   "crm.setCustomerConsent",
   async (ctx: TenantContext, customerId: string, purpose: ConsentPurpose, granted: boolean): Promise<void> => {
+    await requireCrm(ctx);
     needManage(ctx);
     if (!(CONSENT_PURPOSES as readonly string[]).includes(purpose)) {
       throw AppError.validation("Choose what the guest agreed to.");
@@ -357,6 +371,7 @@ export const exportCustomers = defineService(
   "crm.exportCustomers",
   async (ctx: TenantContext): Promise<{ filename: string; csv: string; count: number }> => {
     if (!can(ctx, "customers.export")) throw AppError.forbidden("You do not have permission to export the guest list.");
+    await requireCrm(ctx);
     const caps = { ...guestCaps(ctx), phone: can(ctx, "customers.view_full_phone") };
     let includeMarketing = caps.marketing;
     if (includeMarketing) {
@@ -408,6 +423,7 @@ export type RetentionSummary = { guests: number; repeatGuests: number; activeLas
 export const getRetentionSummary = defineService(
   "crm.getRetentionSummary",
   async (ctx: TenantContext): Promise<RetentionSummary> => {
+    await requireCrm(ctx);
     needView(ctx);
     if (!can(ctx, "customers.view_spend")) {
       throw AppError.forbidden("You do not have permission to see what guests spend.");
@@ -462,6 +478,7 @@ export function pointsForBill(totalPaise: number, rules: Pick<LoyaltyRulesView, 
 export const getLoyaltyRules = defineService(
   "crm.getLoyaltyRules",
   async (ctx: TenantContext): Promise<LoyaltyRulesView> => {
+    await requireCrm(ctx);
     needView(ctx);
     return forTenant(ctx, (tx) => readRules(tx, ctx.orgId));
   },
@@ -470,6 +487,7 @@ export const getLoyaltyRules = defineService(
 export const saveLoyaltyRules = defineService(
   "crm.saveLoyaltyRules",
   async (ctx: TenantContext, input: LoyaltyRulesView): Promise<void> => {
+    await requireCrm(ctx);
     needAdmin(ctx);
     for (const v of [input.pointsPerBlock, input.blockPaise, input.pointValuePaise, input.minRedeemPoints]) {
       if (!Number.isInteger(v) || v <= 0) throw AppError.validation("Every number must be a whole number above zero.");
@@ -652,6 +670,7 @@ export async function reverseLoyaltyForRefundTx(
 export const adjustLoyaltyPoints = defineService(
   "crm.adjustLoyaltyPoints",
   async (ctx: TenantContext, customerId: string, delta: number, reason: string): Promise<{ balance: number }> => {
+    await requireCrm(ctx);
     needManage(ctx);
     if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 100000) {
       throw AppError.validation("Enter a whole number of points, more or less than zero.", { points: ["Enter a whole number of points."] });
@@ -777,6 +796,7 @@ export type CouponView = CouponInput & { id: string; usedCount: number; active: 
 export const createCoupon = defineService(
   "crm.createCoupon",
   async (ctx: TenantContext, input: CouponInput): Promise<{ id: string }> => {
+    await requireCrm(ctx);
     needAdmin(ctx);
     const code = input.code?.trim().toUpperCase() ?? "";
     if (!/^[A-Z0-9_-]{3,20}$/.test(code)) {
@@ -829,6 +849,7 @@ export const createCoupon = defineService(
 export const listCoupons = defineService(
   "crm.listCoupons",
   async (ctx: TenantContext): Promise<CouponView[]> => {
+    await requireCrm(ctx);
     needView(ctx);
     return forTenant(ctx, async (tx) => {
       const rows = await tx.select().from(coupons).orderBy(desc(coupons.createdAt));
@@ -852,6 +873,7 @@ export const listCoupons = defineService(
 export const setCouponActive = defineService(
   "crm.setCouponActive",
   async (ctx: TenantContext, couponId: string, active: boolean): Promise<void> => {
+    await requireCrm(ctx);
     needAdmin(ctx);
     await forTenant(ctx, async (tx) => {
       const updated = await tx.update(coupons).set({ active, updatedAt: new Date() }).where(eq(coupons.id, couponId)).returning({ id: coupons.id });
@@ -1038,6 +1060,7 @@ export type FeedbackSummary = { count: number; average: number; recent: { rating
 export const getFeedbackSummary = defineService(
   "crm.getFeedbackSummary",
   async (ctx: TenantContext, branchId: string, sinceDays = 30): Promise<FeedbackSummary> => {
+    await requireCrm(ctx);
     if (!can(ctx, "customers.view_feedback", { branchId })) {
       throw AppError.forbidden("You do not have permission to see guest feedback.");
     }

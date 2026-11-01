@@ -5,6 +5,7 @@ import { NoAccess, PageHeader } from "@/components/shared/page";
 import { getPermissionSet, requireTenantContext } from "@/modules/access";
 import { isAppError } from "@/lib/errors";
 import { isUuid } from "@/lib/id";
+import { planLacks } from "../../../module-gate";
 import { deleteAccessLevelAction, saveAccessLevelAction } from "../../../actions";
 
 export const metadata: Metadata = { title: "Access level" };
@@ -34,6 +35,7 @@ export default async function EditAccessLevelPage({ params }: { params: Promise<
           limits: set.limits,
         }}
         memberCount={set.memberCount}
+        inventoryEnabled={!(await planLacks(ctx, "inventory"))}
       />
     </div>
   );

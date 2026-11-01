@@ -1,8 +1,6 @@
 import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { withPlatformRole } from "@/lib/db/scope";
 import { clearOutboxConsumers } from "@/lib/outbox";
-import { entitlementOverrides } from "@/modules/subscriptions";
 import { dispatchPendingOutboxEvents } from "@/lib/outbox/dispatcher";
 import { getReceiptViewData, issueReceiptToken, bills } from "@/modules/billing";
 import {
@@ -125,10 +123,6 @@ describe("Guests, consent and phone privacy (Tech_9.4)", () => {
   });
 
   it("records consent as history and lists only people who agreed for marketing", async () => {
-    // Marketing needs the CRM module, which is not for sale yet. A Super Admin can switch it on for a restaurant.
-    await withPlatformRole({ orgId: w.T.orgId }, (tx) =>
-      tx.insert(entitlementOverrides).values({ organizationId: w.T.orgId, featureKey: "crm", enabled: true }),
-    );
     expect((await listMarketingAudience(ctx())).some((g) => g.id === guestId)).toBe(true);
     await setCustomerConsent(ctx(), guestId, "marketing_sms", false);
     expect((await listMarketingAudience(ctx())).some((g) => g.id === guestId)).toBe(false);

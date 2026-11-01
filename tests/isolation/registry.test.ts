@@ -40,7 +40,7 @@ import { createApiKey, createWebhookEndpoint } from "@/modules/integrations";
 import { printTestPage, savePrinter } from "@/modules/printing";
 import { MemoryFileStore, overrideFileStore } from "@/lib/storage";
 import { REGISTRY, type Fixture } from "./registry";
-import { makeTenant, uniqueEmail } from "../support/fixtures";
+import { enableCrm, makeTenant, uniqueEmail } from "../support/fixtures";
 import { withTestDatabase } from "../support/harness";
 
 /**
@@ -83,6 +83,9 @@ beforeAll(async () => {
   await loadAppOperations();
   const A = await makeTenant("isoa");
   const B = await makeTenant("isob");
+  // The guest book is the CRM add-on, so both restaurants have it. The negatives test who owns a guest, not what was bought.
+  await enableCrm(A.orgId);
+  await enableCrm(B.orgId);
   const invite = await inviteTeamMember(A.ownerCtx, {
     email: uniqueEmail("isolation-invitee"),
     kind: "staff",

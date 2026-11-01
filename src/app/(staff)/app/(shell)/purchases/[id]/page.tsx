@@ -22,7 +22,7 @@ export default async function PurchaseOrderPage({ params }: { params: Promise<{ 
   const { id } = await params;
   const ctx = await requireTenantContext();
   if (!can(ctx, "purchases.manage")) return <NoAccess area="Purchases" />;
-  if (await planLacks(ctx, "inventory")) return <UpgradeNotice what="Purchases" />;
+  if (await planLacks(ctx, "inventory")) return <UpgradeNotice what="Purchases" addon="inventory" />;
   const po = await getPurchaseOrder(ctx, id).catch((e: unknown) => {
     if (isAppError(e) && e.code === "not_found") return null;
     throw e;

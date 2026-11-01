@@ -283,6 +283,7 @@ import {
   getFeatureFlags,
   getMyInvoice,
   getSubscriptionBanner,
+  listEnabledAddons,
   listMyInvoices,
   quoteCheckout,
   requestTenantDeletion,
@@ -1617,6 +1618,12 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
       await clearStaffPin(f.A.ownerCtx, f.A.cashier.id);
     },
   },
+  "subscriptions.listEnabledAddons": {
+    negative: async (f) => {
+      // The answer is the caller's own restaurant: B's trial Inventory and the CRM switched on for B.
+      expect((await listEnabledAddons(f.bCtx)).sort()).toEqual(["crm", "inventory"]);
+    },
+  },
   "subscriptions.getSubscriptionBanner": {
     negative: async (f) => {
       const banner = await getSubscriptionBanner(f.bCtx);
@@ -2073,8 +2080,8 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "crm.setCustomerConsent": { negative: async (f) => refused(setCustomerConsent(f.bCtx, f.aCustomerId, "marketing_sms", true)) },
   "crm.listMarketingAudience": {
     negative: async (f) => {
-      // Marketing needs the CRM module, which nobody can buy yet, so even the owner of B is refused. A's guests are never reachable.
-      await refused(listMarketingAudience(f.bCtx), ["rule_violation"]);
+      // B has the CRM module here, and its audience holds B's own guests only. A's guest is never in it.
+      expect((await listMarketingAudience(f.bCtx)).map((g) => g.id)).not.toContain(f.aCustomerId);
     },
   },
   "crm.exportCustomers": {

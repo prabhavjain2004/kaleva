@@ -37,6 +37,22 @@ export const requireEntitlement = defineService(
   },
 );
 
+/**
+ * The add-ons the restaurant may use right now at an outlet the caller can reach (Inventory, CRM). The menu and the
+ * permission screens read this so nobody sees a module that has not been paid for. The services still refuse (requireEntitlement).
+ */
+export const listEnabledAddons = defineService(
+  "subscriptions.listEnabledAddons",
+  async (ctx: TenantContext): Promise<string[]> => {
+    return forTenant(ctx, async (tx) => {
+      const { outlets } = await loadOrganizationAccess(tx, ctx.orgId, reachableBranchIds(ctx));
+      const live = new Set<string>();
+      for (const outlet of outlets) for (const a of outlet.addons) if (a.usable) live.add(a.slug);
+      return [...live];
+    });
+  },
+);
+
 export type SubscriptionBannerView = {
   mode: AccessMode;
   /** The soonest relevant date: when the trial or paid time ends, or the payment deadline. */

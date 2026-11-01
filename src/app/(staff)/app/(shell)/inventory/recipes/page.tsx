@@ -20,7 +20,7 @@ export default async function RecipesPage({ searchParams }: { searchParams: Prom
   const ctx = await requireTenantContext();
   const { active } = await resolveActiveOutlet(ctx);
   if (!active || !can(ctx, "inventory.view", { branchId: active.id })) return <NoAccess area="Recipes" />;
-  if (await planLacks(ctx, "inventory")) return <UpgradeNotice what="Recipes" />;
+  if (await planLacks(ctx, "inventory")) return <UpgradeNotice what="Recipes" addon="inventory" />;
 
   const { item: selectedId } = await searchParams;
   const [menu, ingredients] = await Promise.all([getBuilderMenu(ctx), listIngredients(ctx, active.id)]);

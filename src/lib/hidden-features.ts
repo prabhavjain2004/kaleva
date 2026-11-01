@@ -5,12 +5,7 @@
  * link back (navigation in `modules/access/evaluate.ts`, Settings in `settings/layout.tsx`).
  */
 export const HIDDEN_PATH_PREFIXES: readonly string[] = [
-  // Back office
-  "/app/inventory",
-  "/app/purchases",
-  "/app/expenses",
-  "/app/guests",
-  // Settings: printers, integrations (plan and subscription is back on, braindump A150)
+  // Settings: printers, integrations (plan and subscription is back on, braindump A150; the back office is back on, A162)
   "/app/settings/printers",
   "/app/settings/integrations",
   // Printing through a printer

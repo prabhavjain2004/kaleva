@@ -1,6 +1,5 @@
 import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
-import { withPlatformRole } from "@/lib/db/scope";
 import {
   MAX_FAILED_PINS,
   assignPermissionSet,
@@ -27,10 +26,9 @@ import {
   setCustomerConsent,
 } from "@/modules/crm";
 import { auditLogs } from "@/modules/audit/schema";
-import { entitlementOverrides } from "@/modules/subscriptions";
 import { createMembership } from "@/modules/tenancy";
 import { withScope } from "@/lib/db/scope";
-import { makeTenant, makeUser, type Tenant } from "../support/fixtures";
+import { disableCrm, enableCrm, makeTenant, makeUser, type Tenant } from "../support/fixtures";
 import { withTestDatabase } from "../support/harness";
 
 /**
@@ -60,6 +58,8 @@ async function staffWith(templateKey: string, label: string) {
 beforeAll(async () => {
   harness.db();
   T = await makeTenant("privacy");
+  // The guest book is the CRM add-on, which is not for sale yet. Switch it on the way a Super Admin would.
+  await enableCrm(T.orgId);
   manager = (await staffWith("branch_manager", "mgr")).ctx;
   guestId = (await createCustomer(T.ownerCtx, { name: "Asha Rao", phone: "9876512345" })).id;
 }, 120_000);
@@ -206,10 +206,13 @@ describe("exporting the guest list", () => {
   });
 
   it("masks phone numbers unless the person may see them, and leaves marketing columns out without the CRM module", async () => {
+    // The guest book needs CRM, so the export without it is refused. With it, the marketing columns are there.
+    await disableCrm(T.orgId);
+    await expect(exportCustomers(T.ownerCtx)).rejects.toMatchObject({ code: "rule_violation" });
+    await enableCrm(T.orgId);
     const out = await exportCustomers(T.ownerCtx);
-    // The owner is an Admin, so the full number is there. No marketing columns: CRM is not switched on.
+    // The owner is an Admin, so the full number is there.
     expect(out.csv).toContain("9876512345");
-    expect(out.csv).not.toContain("Agreed to SMS offers");
   });
 
   it("makes a cell that looks like a formula harmless in a spreadsheet", async () => {
@@ -221,10 +224,6 @@ describe("exporting the guest list", () => {
 
 describe("marketing consent is separate from ordering", () => {
   it("lists nobody for promotions until a channel is agreed, per channel, and drops them again when they opt out", async () => {
-    // The CRM module is not for sale yet, so switch it on for this restaurant the way a Super Admin would.
-    await withPlatformRole({ orgId: T.orgId }, (tx) =>
-      tx.insert(entitlementOverrides).values({ organizationId: T.orgId, featureKey: "crm", enabled: true }),
-    );
     expect((await listMarketingAudience(T.ownerCtx, "marketing_sms")).map((c) => c.id)).not.toContain(guestId);
 
     await setCustomerConsent(T.ownerCtx, guestId, "marketing_sms", true);

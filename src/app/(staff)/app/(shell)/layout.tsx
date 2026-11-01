@@ -17,7 +17,7 @@ import {
   viewModeFor,
 } from "@/modules/access";
 import { currentAnnouncement } from "@/modules/platform";
-import { getSubscriptionBanner } from "@/modules/subscriptions";
+import { getSubscriptionBanner, listEnabledAddons } from "@/modules/subscriptions";
 import { listBranchesInScope, readOrganization } from "@/modules/tenancy";
 import { signOutNow } from "../../../(auth)/actions";
 import { VIEW_COOKIE } from "../view-mode";
@@ -32,12 +32,14 @@ export default async function ShellLayout({ children }: { children: React.ReactN
   if (!req.ctx) redirect("/app");
   const { ctx, session } = req;
   const scope = { orgId: ctx.orgId, userId: ctx.userId, branchIds: reachableBranchIds(ctx) };
-  const [org, outlets, announcement, billingBanner] = await Promise.all([
+  const [org, outlets, announcement, billingBanner, addons] = await Promise.all([
     readOrganization(scope),
     listBranchesInScope(scope),
     currentAnnouncement(ctx),
     // Only Admins can act on billing, so only they pay for the lookup (PRD section 7).
     ctx.kind === "admin" ? getSubscriptionBanner(ctx).catch(() => null) : Promise.resolve(null),
+    // Stock, Purchases and Guests show only for add-ons the restaurant has paid for or is trying.
+    listEnabledAddons(ctx).catch(() => [] as string[]),
   ]);
   const multiOutlet = org?.outletMode === "multi" && outlets.length > 1;
   const canSeeAll = seesSeveralOutlets(ctx, multiOutlet);
@@ -48,7 +50,7 @@ export default async function ShellLayout({ children }: { children: React.ReactN
   // business view; everyone else keeps the screens they had until they switch it on (Settings, or the switch below).
   const mode = viewModeFor(ctx, multiOutlet, jar.get(VIEW_COOKIE)?.value);
   const nav = navigationForMode(
-    navigationFor(ctx)
+    navigationFor(ctx, undefined, new Set(addons))
       .filter(
         (item) =>
           item.key !== "counter" || org?.serviceStyle === "counter" || org?.serviceStyle === "both",

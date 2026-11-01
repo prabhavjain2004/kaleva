@@ -31,6 +31,7 @@ Kaleva moved from three tiered plans with limits on staff, orders and outlets to
 - A price change applies to payments started after it. A started payment keeps its quote. An AutoPay mandate keeps the cap it was approved at, so a large price rise needs the owner to approve AutoPay again.
 - Reminders and AutoPay collections need `/api/jobs/daily` to be called (A95). Gating does not.
 - Which payment provider supports one-time UPI and UPI AutoPay is still open (Q8). Until one is connected, online checkout is sandbox only and offline payments are recorded by a Super Admin.
+- A module that has not been paid for is not there: the menu, the permission screens and the pages leave out Stock and Purchases without Inventory and Guests without CRM, and the services refuse too (A162).
 - CRM is a product row that cannot be bought. Marketing audiences and the marketing columns of an export need it, so nothing promotional can be sent until it launches. Messaging credits are not built.
 - Legal review is still needed for consent wording, privacy notices, retention and the restricted-mode export rules.
 

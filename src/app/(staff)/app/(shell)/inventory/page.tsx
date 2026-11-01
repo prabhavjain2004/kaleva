@@ -47,7 +47,7 @@ export default async function StockPage() {
   const ctx = await requireTenantContext();
   const { active, outlets } = await resolveActiveOutlet(ctx);
   if (!active || !can(ctx, "inventory.view", { branchId: active.id })) return <NoAccess area="Stock" />;
-  if (await planLacks(ctx, "inventory")) return <UpgradeNotice what="Stock" />;
+  if (await planLacks(ctx, "inventory")) return <UpgradeNotice what="Stock" addon="inventory" />;
 
   const canManage = can(ctx, "inventory.manage", { branchId: active.id });
   const [items, movements, valuation, settings] = await Promise.all([
