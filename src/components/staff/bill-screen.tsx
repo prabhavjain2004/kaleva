@@ -14,7 +14,6 @@ import {
   Printer,
   QrCode,
   RotateCcw,
-  Split,
   Tag,
   Trash2,
   UserCheck,
@@ -39,7 +38,6 @@ import {
   compBillLineAction,
   issueRefundAction,
   recordPaymentAction,
-  splitBillAction,
   createPayLinkAction,
   voidBillAction,
   voidBillLineAction,
@@ -89,7 +87,6 @@ export function BillScreen({
   // Dialog states
   const [paymentOpen, setPaymentOpen] = React.useState(false);
   const [discountOpen, setDiscountOpen] = React.useState(false);
-  const [splitOpen, setSplitOpen] = React.useState(false);
   const [receiptOpen, setReceiptOpen] = React.useState(false);
   const [refundOpen, setRefundOpen] = React.useState(false);
   const [voidLineId, setVoidLineId] = React.useState<string | null>(null);
@@ -119,7 +116,6 @@ export function BillScreen({
   const [approverPassword, setApproverPassword] = React.useState("");
   const [discountError, setDiscountError] = React.useState<string | null>(null);
 
-  const [splitParts, setSplitParts] = React.useState("2");
 
   const [refundAmountRupees, setRefundAmountRupees] = React.useState(
     ((bill.paidPaise - bill.refundedPaise) / 100).toFixed(2),
@@ -318,30 +314,6 @@ export function BillScreen({
       } else {
         setRefundOpen(false);
       }
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleSplitBill = async () => {
-    const partsCount = parseInt(splitParts, 10) || 2;
-    if (partsCount < 2) return;
-    setIsSubmitting(true);
-    try {
-      // Split total evenly across parts
-      const partAmount = Math.floor(bill.totalPaise / partsCount);
-      const remainder = bill.totalPaise - partAmount * partsCount;
-      const splitsArray = Array.from({ length: partsCount }, (_, i) => ({
-        splitType: "by_amount" as const,
-        label: `Part ${i + 1}`,
-        amountPaise: i === 0 ? partAmount + remainder : partAmount,
-      }));
-
-      const fd = new FormData();
-      fd.set("billId", bill.id);
-      fd.set("splits", JSON.stringify(splitsArray));
-      await splitBillAction(IDLE, fd);
-      setSplitOpen(false);
     } finally {
       setIsSubmitting(false);
     }
@@ -664,7 +636,7 @@ export function BillScreen({
                 )}
 
                 {bill.duePaise > 0 && !bill.frozenAt ? (
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-2">
                     <Button variant="outline" onClick={() => {
                       setDiscountError(null);
                       setDiscountOpen(true);
@@ -672,14 +644,9 @@ export function BillScreen({
                       <Tag className="mr-1.5 h-4 w-4" />
                       Discount
                     </Button>
-                    <Button variant="outline" onClick={() => setSplitOpen(true)}>
-                      <Split className="mr-1.5 h-4 w-4" />
-                      Split Bill
-                    </Button>
                     {online?.available ? (
                       <Button
                         variant="outline"
-                        className="col-span-2"
                         onClick={() => {
                           setPayLinkOpen(true);
                           void handleCreatePayLink();
@@ -986,45 +953,7 @@ export function BillScreen({
         </DialogContent>
       </Dialog>
 
-      {/* 6. Split Bill Modal */}
-      <Dialog open={splitOpen} onOpenChange={setSplitOpen}>
-        <DialogContent className="sm:max-w-[420px]">
-          <DialogHeader>
-            <DialogTitle>Split Bill</DialogTitle>
-            <DialogDescription>
-              Divide the total of <MoneyText paise={bill.totalPaise} /> across multiple payments.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="flex flex-col gap-4 py-3">
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-semibold text-text-muted">Number of Equal Parts</label>
-              <Input
-                type="number"
-                min="2"
-                max="10"
-                value={splitParts}
-                onChange={(e) => setSplitParts(e.target.value)}
-              />
-              <p className="text-xs text-text-muted">
-                Each person pays ~
-                <MoneyText paise={Math.round(bill.totalPaise / (parseInt(splitParts, 10) || 2))} />.
-              </p>
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setSplitOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleSplitBill} disabled={isSubmitting}>
-              {isSubmitting ? "Creating…" : "Create Splits"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* 7. Refund Modal */}
+      {/* 6. Refund Modal */}
       <Dialog open={refundOpen} onOpenChange={setRefundOpen}>
         <DialogContent className="sm:max-w-[420px]">
           <DialogHeader>

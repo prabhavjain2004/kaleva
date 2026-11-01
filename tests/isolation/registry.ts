@@ -1458,7 +1458,6 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "billing.voidBillLineAction": { coveredBy: "billing.voidBillLine" },
   "billing.voidBillAction": { coveredBy: "billing.voidBill" },
   "billing.recordPaymentAction": { coveredBy: "billing.recordPayment" },
-  "billing.splitBillAction": { coveredBy: "billing.createBillSplits" },
   "billing.issueRefundAction": { coveredBy: "billing.issueRefund" },
   "billing.recordReconciliationAction": { coveredBy: "billing.recordDailyReconciliation" },
 

@@ -1,15 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { z } from "zod";
-import { formJson, formNumber, formNumberOr, formText } from "@/lib/http/form";
+import { formNumber, formNumberOr, formText } from "@/lib/http/form";
 import { staffFormAction } from "@/modules/access";
 import { releaseCouponForVoidedBill } from "@/modules/crm";
 import {
   applyDiscount,
   compBillLine,
   createPayLink,
-  createBillSplits,
   getOrCreateBillForSession,
   issueRefund,
   recordDailyReconciliation,
@@ -18,14 +16,6 @@ import {
   voidBillLine,
   type PaymentMethod,
 } from "@/modules/billing";
-
-const splitInputSchema = z.array(
-  z.object({
-    splitType: z.enum(["by_amount", "by_item", "by_person"]),
-    label: z.string().trim().min(1),
-    amountPaise: z.number().int().min(1),
-  }),
-);
 
 /** The only way a bill is opened from the cashier screen: viewing a table writes nothing (issue #12). */
 export const openBillAction = staffFormAction(
@@ -151,19 +141,6 @@ export const recordPaymentAction = staffFormAction(
       message: `Payment of ₹${(amountPaise / 100).toFixed(2)} recorded.${changeMsg}${closedMsg}`,
       data: result,
     };
-  },
-);
-
-export const splitBillAction = staffFormAction(
-  "billing.splitBillAction",
-  async (ctx, fd) => {
-    const billId = formText(fd, "billId");
-    const splits = formJson(fd, "splits", splitInputSchema);
-
-    await createBillSplits(ctx, billId, splits);
-
-    revalidatePath("/app/billing");
-    return { status: "ok", message: "Bill splits created." };
   },
 );
 
