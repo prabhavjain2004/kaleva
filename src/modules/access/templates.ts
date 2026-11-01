@@ -87,7 +87,7 @@ export const PERMISSION_TEMPLATES: PermissionTemplate[] = [
   template({
     key: "waiter",
     name: "Waiter",
-    description: "Takes care of tables: confirms orders, answers calls and asks for the bill.",
+    description: "Takes care of tables: confirms orders, answers calls, and moves or closes a table.",
     permissions: [
       "orders.create",
       "orders.confirm",
@@ -96,8 +96,9 @@ export const PERMISSION_TEMPLATES: PermissionTemplate[] = [
       "service.requests.respond",
       "sessions.view",
       "sessions.unlock_ordering",
+      "sessions.transfer",
+      "sessions.close",
       "tables.view",
-      "menu.availability",
       "billing.view",
     ],
     limits: {},
