@@ -55,7 +55,7 @@ export default async function CounterPage() {
           </>
         }
       />
-      <CounterBoard initial={board} />
+      <CounterBoard branchId={active.id} initial={board} />
     </div>
   );
 }

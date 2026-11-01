@@ -1,5 +1,6 @@
 "use client";
 
+import { useLiveRefresh } from "./use-live-refresh";
 import Link from "next/link";
 import * as React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -48,7 +49,6 @@ import {
 
 const DECLINE_REASONS = ["Item unavailable", "Kitchen closed", "Table problem", "Other"] as const;
 const CLOCK_TICK_MS = 30_000;
-const REFRESH_MS = 6_000;
 
 const EMPTY_COPY: Record<BoardTab, { title: string; body: string }> = {
   active: {
@@ -143,12 +143,7 @@ export function OrdersBoard({
     return () => clearInterval(t);
   }, []);
 
-  useEffect(() => {
-    const t = setInterval(() => {
-      if (document.visibilityState === "visible") router.refresh();
-    }, REFRESH_MS);
-    return () => clearInterval(t);
-  }, [router]);
+  useLiveRefresh(branchId);
 
   const playAlertTone = useCallback((ctx = audioCtxRef.current) => {
     if (!ctx) return;

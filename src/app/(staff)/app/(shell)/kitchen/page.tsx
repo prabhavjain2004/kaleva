@@ -29,6 +29,7 @@ export default async function KitchenPage() {
 
   return (
     <KitchenBoard
+      branchId={active.id}
       initialTickets={tickets}
       stations={stations}
       canUpdate={canUpdate}

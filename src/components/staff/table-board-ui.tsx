@@ -1,7 +1,8 @@
 "use client";
 
+import { useLiveRefresh } from "./use-live-refresh";
 import * as React from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRightLeft, Bell, LockOpen, Plus, Receipt, Users, XCircle } from "lucide-react";
@@ -27,12 +28,14 @@ import {
 const CLOSE_REASONS = ["Walked out", "Complimentary", "Entered by mistake", "Other"] as const;
 
 export function TableBoardView({
+  branchId,
   tables,
   canTransfer,
   canClose,
   canUnlock,
   canCreateOrder,
 }: {
+  branchId: string;
   tables: TableBoardItemView[];
   canTransfer: boolean;
   canClose: boolean;
@@ -48,15 +51,8 @@ export function TableBoardView({
   const [closeNote, setCloseNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  // Auto-refresh floor every 7 seconds
-  useEffect(() => {
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        router.refresh();
-      }
-    }, 7000);
-    return () => clearInterval(timer);
-  }, [router]);
+  // Refresh the floor when something changes at the outlet (issue #42)
+  useLiveRefresh(branchId);
 
   // Group tables by area (UX_5.8.1)
   const areas = Array.from(new Set(tables.map((t) => t.areaName)));

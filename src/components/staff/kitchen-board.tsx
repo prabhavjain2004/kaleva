@@ -1,5 +1,6 @@
 "use client";
 
+import { useLiveRefresh } from "./use-live-refresh";
 import * as React from "react";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -35,6 +36,7 @@ function formatElapsed(createdMs: number, now: number): string {
 }
 
 export function KitchenBoard({
+  branchId,
   initialTickets,
   stations,
   selectedStationId,
@@ -43,6 +45,7 @@ export function KitchenBoard({
   canCancel,
   canDecline = false,
 }: {
+  branchId: string;
   initialTickets: PreparationTicketView[];
   stations: StationView[];
   selectedStationId?: string;
@@ -89,15 +92,8 @@ export function KitchenBoard({
     return () => clearInterval(timer);
   }, []);
 
-  // Polling for live kitchen updates
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible") {
-        router.refresh();
-      }
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [router]);
+  // Live kitchen updates: refresh on a realtime signal, with a slow fallback (issue #42)
+  useLiveRefresh(branchId);
 
   const unlockShift = async () => {
     // 1. Audio unlock

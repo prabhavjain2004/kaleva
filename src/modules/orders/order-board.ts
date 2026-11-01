@@ -54,6 +54,8 @@ export type BoardOrderView = {
 export type OrderBoardView = {
   /** The business day these orders belong to, YYYY-MM-DD. */
   businessDate: string;
+  /** How many of them were placed on that business day. Older orders still open are listed but not counted. */
+  todayCount: number;
   orders: BoardOrderView[];
 };
 
@@ -83,7 +85,7 @@ export const listBranchOrders = defineService(
         )
         .orderBy(desc(orders.placedAt))
         .limit(BOARD_LIMIT);
-      if (rows.length === 0) return { businessDate: today, orders: [] };
+      if (rows.length === 0) return { businessDate: today, todayCount: 0, orders: [] };
 
       const orderIds = rows.map((o) => o.id);
       const tableIds = [...new Set(rows.map((o) => o.tableId))];
@@ -127,6 +129,7 @@ export const listBranchOrders = defineService(
 
       return {
         businessDate: today,
+        todayCount: rows.filter((o) => o.businessDate === today).length,
         orders: rows.map((o): BoardOrderView => {
           const table = tableById.get(o.tableId);
           return {
