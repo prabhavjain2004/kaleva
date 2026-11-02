@@ -18,6 +18,7 @@ export {
   customerVerifications,
 } from "../../src/modules/identity/schema";
 export { auditLogs } from "../../src/modules/audit/schema";
+export { customerAccountLinks } from "../../src/modules/crm/schema";
 export {
   platformAdmins,
   platformSessions,

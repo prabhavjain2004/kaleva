@@ -4,7 +4,9 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { publicFormAction } from "@/lib/http/action";
 import { clientIp } from "@/lib/http/request";
-import { startCustomerGoogleSignIn } from "@/modules/identity";
+import { forgetRecognisedGuest } from "@/modules/crm";
+import { getCustomerFromHeaders, startCustomerGoogleSignIn } from "@/modules/identity";
+import { resolveQrToken } from "@/modules/tables";
 import { LOCALE_COOKIE, parseLocale } from "@/lib/i18n";
 
 /** Remembers the guest's language for a year. Only the two known languages are accepted. */
@@ -19,6 +21,18 @@ export const setLocaleAction = publicFormAction("guest.setLocale", async (fd) =>
     secure: process.env.NODE_ENV === "production",
   });
   return { status: "ok" };
+});
+
+/**
+ * "Forget me" (issue #76): removes the link between the signed-in Google account and the restaurant's guest record. The record, its
+ * points and every bill stay. The restaurant comes only from the scanned table code and the account only from the customer's own
+ * session, so neither can be named by the request.
+ */
+export const forgetMeAction = publicFormAction("customer.forgetMe", async (fd) => {
+  const token = fd.get("token");
+  const scanned = await resolveQrToken(typeof token === "string" ? token : "");
+  const customer = await getCustomerFromHeaders(await headers());
+  if (scanned && customer) await forgetRecognisedGuest(scanned, customer.id);
 });
 
 /**

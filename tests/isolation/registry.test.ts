@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   inviteTeamMember,
@@ -40,6 +41,7 @@ import { MemoryFileStore, overrideFileStore } from "@/lib/storage";
 import { REGISTRY, type Fixture } from "./registry";
 import { enableCrm, makeTenant, uniqueEmail } from "../support/fixtures";
 import { withTestDatabase } from "../support/harness";
+import { customerAccountLinks, customerUsers } from "../support/tables";
 
 /**
  * Tenant-isolation suite (Tech_1.3.5, HLD_1.3.3). Seeds two tenants, then for every registered
@@ -204,7 +206,23 @@ beforeAll(async () => {
   });
   const aCustomer = await createCustomer(A.ownerCtx, { name: "Iso Guest", phone: "9876500001" });
   const aCoupon = await createCoupon(A.ownerCtx, { code: "ISOCOUP", type: "percent", value: 1000 });
+  // A customer's Google account that staff at restaurant A have linked to the guest above (issue #76).
+  const aLinkedAccountId = randomUUID();
+  await harness.db().owner.db.insert(customerUsers).values({
+    id: aLinkedAccountId,
+    name: "Iso Guest",
+    email: `iso-link-${aLinkedAccountId}@example.test`,
+    emailVerified: true,
+  });
+  await withScope({ orgId: A.orgId, branchIds: "*" }, (tx) =>
+    tx.insert(customerAccountLinks).values({
+      organizationId: A.orgId,
+      customerUserId: aLinkedAccountId,
+      customerId: aCustomer.id,
+    }),
+  );
   fixture = {
+    aLinkedAccountId,
     aIngredientId: aIngredient.id,
     aSupplierId: aSupplier.id,
     aPoId: aPo.id,

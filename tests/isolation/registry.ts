@@ -59,6 +59,8 @@ import {
   revealCustomerPhone,
   saveLoyaltyRules,
   setCouponActive,
+  forgetRecognisedGuest,
+  getRecognisedGuest,
   setCustomerConsent,
   submitFeedback,
   updateCustomer,
@@ -342,6 +344,8 @@ export type Fixture = {
   aExpenseId: string;
   aCustomerId: string;
   aCouponId: string;
+  /** A customer's Google account that staff at restaurant A have linked to a guest of A (issue #76). */
+  aLinkedAccountId: string;
 };
 
 async function refused(
@@ -2033,6 +2037,21 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
       expect((await listCustomers(f.bCtx)).some((c) => c.id === f.aCustomerId)).toBe(false);
     },
   },
+  "crm.getRecognisedGuest": {
+    negative: async (f) => {
+      // Recognised at restaurant A, a stranger at restaurant B.
+      expect(await getRecognisedGuest(f.aTable, f.aLinkedAccountId)).not.toBeNull();
+      expect(await getRecognisedGuest(f.bTable, f.aLinkedAccountId)).toBeNull();
+    },
+  },
+  "crm.forgetRecognisedGuest": {
+    negative: async (f) => {
+      // Forgetting at B removes nothing at A.
+      expect(await forgetRecognisedGuest(f.bTable, f.aLinkedAccountId)).toEqual({ removed: false });
+      expect(await getRecognisedGuest(f.aTable, f.aLinkedAccountId)).not.toBeNull();
+    },
+  },
+  "customer.forgetMe": { coveredBy: "crm.forgetRecognisedGuest" },
   "crm.getCustomer": { negative: async (f) => refused(getCustomer(f.bCtx, f.aCustomerId)) },
   "crm.revealCustomerPhone": { negative: async (f) => refused(revealCustomerPhone(f.bCtx, f.aCustomerId)) },
   "crm.updateCustomer": { negative: async (f) => refused(updateCustomer(f.bCtx, f.aCustomerId, { name: "Hijacked" })) },
