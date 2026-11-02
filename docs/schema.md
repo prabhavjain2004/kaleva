@@ -3,8 +3,8 @@
 Every table in the Kaleva database and every column in each table, with a one-line description of what it is for.
 
 - **Database:** PostgreSQL on Neon, schema `kaleva`.
-- **Size:** 115 tables, 1218 columns, 217 foreign-key links (the `__kaleva_migrations` table is included).
-- **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file was last checked against the live database on 2026-10-27, after migration `0020_counter_service`. If a migration changes a table, update the matching section here.
+- **Size:** 129 tables, 1367 columns, 244 foreign-key constraints (the `__kaleva_migrations` table is included).
+- **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file was last checked against the live database on 2026-11-02, after migration `0029_privacy_pins_notices` (every table, column, type, required flag, primary key and foreign key compared). If a migration changes a table, update the matching section here.
 
 ## How to read this
 
@@ -26,7 +26,7 @@ Every table in the Kaleva database and every column in each table, with a one-li
 - **Staff identity (sign-in)**: [`users`](#users), [`sessions`](#sessions), [`accounts`](#accounts), [`customer_users`](#customer_users), [`customer_sessions`](#customer_sessions), [`customer_accounts`](#customer_accounts), [`customer_verifications`](#customer_verifications), [`verifications`](#verifications)
 - **Restaurants, outlets and team**: [`organizations`](#organizations), [`branches`](#branches), [`branch_settings`](#branch_settings), [`branch_hours`](#branch_hours), [`branch_special_hours`](#branch_special_hours), [`organization_memberships`](#organization_memberships), [`session_organizations`](#session_organizations), [`onboarding_progress`](#onboarding_progress), [`onboarding_events`](#onboarding_events)
 - **Roles and access**: [`permission_sets`](#permission_sets), [`permission_set_items`](#permission_set_items), [`staff_assignments`](#staff_assignments), [`staff_assignment_branches`](#staff_assignment_branches), [`staff_assignment_stations`](#staff_assignment_stations), [`invitations`](#invitations)
-- **Tables, QR codes, kitchen counters and tax setup**: [`areas`](#areas), [`tables`](#tables), [`qr_credentials`](#qr_credentials), [`stations`](#stations), [`tax_rates`](#tax_rates), [`service_charge_settings`](#service_charge_settings), [`handles`](#handles), [`public_page_settings`](#public_page_settings), [`media_assets`](#media_assets)
+- **Tables, QR codes, kitchen counters and tax setup**: [`areas`](#areas), [`tables`](#tables), [`qr_credentials`](#qr_credentials), [`stations`](#stations), [`tax_rates`](#tax_rates), [`service_charge_settings`](#service_charge_settings), [`handles`](#handles), [`public_page_settings`](#public_page_settings), [`media_assets`](#media_assets), [`private_files`](#private_files)
 - **Menu**: [`menu_categories`](#menu_categories), [`menu_items`](#menu_items), [`item_variants`](#item_variants), [`modifier_groups`](#modifier_groups), [`modifiers`](#modifiers), [`item_modifier_groups`](#item_modifier_groups), [`menu_change_log`](#menu_change_log), [`branch_item_overrides`](#branch_item_overrides), [`branch_modifier_overrides`](#branch_modifier_overrides), [`branch_menu_settings`](#branch_menu_settings), [`menu_schedules`](#menu_schedules), [`featured_items`](#featured_items), [`menu_item_translations`](#menu_item_translations), [`menu_category_translations`](#menu_category_translations)
 - **Customer ordering and kitchen**: [`table_sessions`](#table_sessions), [`session_participants`](#session_participants), [`branch_counters`](#branch_counters), [`orders`](#orders), [`order_lines`](#order_lines), [`order_status_history`](#order_status_history), [`order_revisions`](#order_revisions), [`preparation_tickets`](#preparation_tickets), [`ticket_items`](#ticket_items), [`ticket_status_history`](#ticket_status_history), [`service_requests`](#service_requests), [`notifications`](#notifications)
 - **Billing and payments**: [`bills`](#bills), [`bill_lines`](#bill_lines), [`bill_adjustments`](#bill_adjustments), [`payments`](#payments), [`bill_splits`](#bill_splits), [`refunds`](#refunds), [`invoice_sequences`](#invoice_sequences), [`reconciliation_records`](#reconciliation_records), [`online_payment_attempts`](#online_payment_attempts)
@@ -278,6 +278,7 @@ An outlet (one physical location) of a restaurant.
 | `name` | text | Yes |  | The outlet's name. |
 | `timezone` | text | Yes |  | The outlet's time zone, used for business days and menu schedules. |
 | `business_day_cutoff` | text | Yes |  | Time (HH:MM) at which one business day ends and the next begins. |
+| `invoice_code` | text | Yes |  | The outlet's part of every invoice number it issues: B1, B2 and so on. Set once when the outlet is created and never reassigned, even if the outlet is archived. Unique within the restaurant. |
 | `address_line1` | text | No |  | First line of the outlet address. |
 | `address_line2` | text | No |  | Second line of the outlet address. |
 | `city` | text | No |  | City of the outlet. |
@@ -625,6 +626,21 @@ An uploaded picture. The same bytes uploaded twice give the same row.
 | `bytes` | integer | Yes |  | File size in bytes. |
 | `content_hash` | text | Yes |  | SHA-256 of the stored file, used to spot duplicates. |
 | `purpose` | text | Yes |  | What it is used for: menu or brand. |
+| `created_by` | uuid | No |  | The person who uploaded it. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+
+### private_files
+
+A picture that must stay private, such as the photo of a receipt on an expense. It has no public link: the app reads it back only after a permission check. Nothing points at a row with a foreign key (an expense keeps its own copy of the ID), so the cleanup job finds unused files by asking the owning tables.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
+| `key` | text | Yes |  | Storage path of the file in the private store (unique), `org/<restaurant>/receipts/<id>.webp`. |
+| `content_type` | text | Yes |  | File type, for example image/webp. |
+| `bytes` | integer | Yes |  | File size in bytes (1 byte to 5 MB). |
+| `purpose` | text | Yes |  | What it is used for. Only `receipt` today. |
 | `created_by` | uuid | No |  | The person who uploaded it. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 
@@ -1225,7 +1241,7 @@ A payment recorded against a bill.
 | `reference` | text | No |  | Reference such as a UPI or card transaction ID. |
 | `status` | text | Yes |  | completed or refunded. |
 | `idempotency_key` | text | Yes |  | Retry key, so a repeated tap records the payment once. |
-| `recorded_by_id` | uuid | Yes |  | The staff member who recorded it. |
+| `recorded_by_id` | uuid | No |  | The staff member who recorded it. Empty when the system recorded it (a verified online payment). |
 | `business_date` | text | Yes |  | The business day of the payment. |
 | `is_test` | boolean | Yes |  | True for a test order made during setup. Test rows are left out of reports, billing totals and stock. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
@@ -1386,7 +1402,8 @@ A large export (data download or report CSV) built in the background. The finish
 | `file_name` | text | No |  | Name of the finished file. |
 | `content_type` | text | No |  | File type of the finished file. |
 | `size_bytes` | integer | No |  | Size of the finished file. |
-| `content` | bytea | No |  | The file's bytes. |
+| `storage_key` | text | No |  | Where the finished file sits in the private file store, when one is set up. Then `content` stays empty. |
+| `content` | bytea | No |  | The file's bytes, only when this deployment has no private file store (size-capped). |
 | `error` | text | No |  | Error message if it failed. |
 | `expires_at` | timestamptz | No |  | When the download link stops working and the file is removed. |
 | `ready_at` | timestamptz | No |  | When the file became ready. |
@@ -1555,7 +1572,7 @@ An ingredient the restaurant keeps in stock.
 | `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
 | `name` | text | Yes |  | Ingredient name. |
 | `unit` | text | Yes |  | Unit of counting: g, kg, ml, l or pcs. |
-| `min_stock_threshold` | numeric | Yes |  | Low-stock alert level. |
+| `min_stock_threshold` | numeric(14,3) | Yes |  | Low-stock alert level. |
 | `cost_paise_per_unit` | bigint | Yes |  | Average cost of one unit in paise, updated on each receipt. |
 | `active` | boolean | Yes |  | Whether the ingredient is in use. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
@@ -1586,7 +1603,7 @@ The stock ledger. Rows are never changed or deleted; the balance is the sum of t
 | `branch_id` | uuid | Yes | FK → `branches` | The outlet this row belongs to. |
 | `ingredient_id` | uuid | Yes | FK → `ingredients` | The ingredient. |
 | `location_id` | uuid | Yes | FK → `stock_locations` | The stock location. |
-| `quantity_change` | numeric | Yes |  | Amount added (positive) or removed (negative), in the ingredient's unit. |
+| `quantity_change` | numeric(14,3) | Yes |  | Amount added (positive) or removed (negative), in the ingredient's unit. |
 | `reason` | text | Yes |  | Why stock changed: opening, purchase_receipt, order_consumed, order_restored, waste, adjustment, transfer_in or transfer_out. |
 | `reference_type` | text | No |  | Kind of record that caused it (an order, a purchase order, a transfer or a person's entry). |
 | `reference_id` | text | No |  | ID of the record that caused it. |
@@ -1607,7 +1624,7 @@ What one portion of a dish (or an extras choice) uses.
 | `menu_item_id` | uuid | Yes | FK → `menu_items` | The dish. |
 | `variant_id` | uuid | No |  | The size it applies to. Empty means every size. |
 | `ingredient_id` | uuid | Yes | FK → `ingredients` | The ingredient used. |
-| `quantity_required` | numeric | Yes |  | Amount of the ingredient used per portion. |
+| `quantity_required` | numeric(14,3) | Yes |  | Amount of the ingredient used per portion. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 | `modifier_id` | uuid | No |  | The extras choice it applies to. Empty means the dish itself. |
@@ -1687,9 +1704,9 @@ One ingredient on a purchase order.
 | `branch_id` | uuid | Yes | FK → `branches` | The outlet this row belongs to. |
 | `purchase_order_id` | uuid | Yes | FK → `purchase_orders` | The purchase order. |
 | `ingredient_id` | uuid | Yes | FK → `ingredients` | The ingredient. |
-| `quantity_ordered` | numeric | Yes |  | Amount ordered. |
+| `quantity_ordered` | numeric(14,3) | Yes |  | Amount ordered. |
 | `unit_cost_paise` | bigint (paise) | Yes |  | Expected cost of one unit, in paise. |
-| `quantity_received` | numeric | Yes |  | Amount received so far. |
+| `quantity_received` | numeric(14,3) | Yes |  | Amount received so far. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
