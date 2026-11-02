@@ -11,3 +11,4 @@ export * from "./reconciliation";
 export * from "./receipt";
 export * from "./tax-split";
 export * from "./online";
+export { billPermissionsFor, type BillPermissions } from "./bill-permissions";

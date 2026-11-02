@@ -32,7 +32,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { MoneyText } from "@/components/shared/money-text";
 import { IDLE } from "@/lib/http/action";
-import type { BillDetailView } from "@/modules/billing/client";
+import type { BillDetailView, BillPermissions } from "@/modules/billing/client";
 import {
   applyDiscountAction,
   compBillLineAction,
@@ -46,6 +46,11 @@ import { applyCouponAction, linkBillAction } from "@/app/(staff)/app/(shell)/gue
 
 export type BillScreenProps = {
   bill: BillDetailView;
+  /**
+   * Which money buttons to show (issue #73). Required, so a new caller cannot forget it and show everything. It only hides
+   * buttons: the server asks for the same permission again on every action.
+   */
+  permissions: BillPermissions;
   tableLabel?: string;
   pendingOrdersCount?: number;
   userDiscountLimitPercent?: number;
@@ -77,6 +82,7 @@ const REFUND_REASONS = [
 
 export function BillScreen({
   bill,
+  permissions,
   tableLabel = "Table",
   pendingOrdersCount = 0,
   userDiscountLimitPercent = 10,
@@ -84,6 +90,9 @@ export function BillScreen({
   online,
   guests = [],
 }: BillScreenProps) {
+  // A waiter can open the bill but change nothing on it: say so once, instead of showing buttons that would be refused.
+  const viewOnly = !Object.values(permissions).some(Boolean);
+
   // Dialog states
   const [paymentOpen, setPaymentOpen] = React.useState(false);
   const [discountOpen, setDiscountOpen] = React.useState(false);
@@ -376,7 +385,7 @@ export function BillScreen({
               </Button>
             </>
           ) : null}
-          {bill.status === "open" && bill.paidPaise === 0 ? (
+          {bill.status === "open" && bill.paidPaise === 0 && permissions.voidBill ? (
             <Button
               variant="outline"
               size="sm"
@@ -486,32 +495,36 @@ export function BillScreen({
                         </div>
 
                         {/* Line Actions (only when bill not frozen and line is active) */}
-                        {!bill.frozenAt && line.status === "active" ? (
+                        {!bill.frozenAt && line.status === "active" && (permissions.comp || permissions.voidLine) ? (
                           <div className="flex items-center gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 px-2 text-xs"
-                              onClick={() => {
-                                setLineReason("Manager goodwill");
-                                setCompLineId(line.id);
-                              }}
-                              title="Comp item"
-                            >
-                              Comp
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 px-2 text-xs text-danger hover:bg-danger/10"
-                              onClick={() => {
-                                setLineReason("Accidental order");
-                                setVoidLineId(line.id);
-                              }}
-                              title="Void item"
-                            >
-                              Void
-                            </Button>
+                            {permissions.comp ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2 text-xs"
+                                onClick={() => {
+                                  setLineReason("Manager goodwill");
+                                  setCompLineId(line.id);
+                                }}
+                                title="Comp item"
+                              >
+                                Comp
+                              </Button>
+                            ) : null}
+                            {permissions.voidLine ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2 text-xs text-danger hover:bg-danger/10"
+                                onClick={() => {
+                                  setLineReason("Accidental order");
+                                  setVoidLineId(line.id);
+                                }}
+                                title="Void item"
+                              >
+                                Void
+                              </Button>
+                            ) : null}
                           </div>
                         ) : null}
                       </div>
@@ -617,6 +630,7 @@ export function BillScreen({
               {/* Main Cashier Actions */}
               <div className="flex flex-col gap-2.5">
                 {bill.duePaise > 0 ? (
+                  permissions.recordPayment ? (
                   <Button
                     size="lg"
                     className="w-full text-base font-semibold"
@@ -628,6 +642,7 @@ export function BillScreen({
                     <Banknote className="mr-2 h-5 w-5" />
                     Record Payment
                   </Button>
+                  ) : null
                 ) : (
                   <div className="flex items-center justify-center gap-2 rounded-(--button-radius) bg-success/10 p-3 text-sm font-semibold text-success">
                     <CheckCircle2 className="h-5 w-5" />
@@ -635,16 +650,18 @@ export function BillScreen({
                   </div>
                 )}
 
-                {bill.duePaise > 0 && !bill.frozenAt ? (
+                {bill.duePaise > 0 && !bill.frozenAt && (permissions.applyDiscount || (permissions.payOnline && online?.available)) ? (
                   <div className="grid grid-cols-1 gap-2">
-                    <Button variant="outline" onClick={() => {
-                      setDiscountError(null);
-                      setDiscountOpen(true);
-                    }}>
-                      <Tag className="mr-1.5 h-4 w-4" />
-                      Discount
-                    </Button>
-                    {online?.available ? (
+                    {permissions.applyDiscount ? (
+                      <Button variant="outline" onClick={() => {
+                        setDiscountError(null);
+                        setDiscountOpen(true);
+                      }}>
+                        <Tag className="mr-1.5 h-4 w-4" />
+                        Discount
+                      </Button>
+                    ) : null}
+                    {permissions.payOnline && online?.available ? (
                       <Button
                         variant="outline"
                         onClick={() => {
@@ -659,7 +676,7 @@ export function BillScreen({
                   </div>
                 ) : null}
 
-                {bill.paidPaise > 0 ? (
+                {bill.paidPaise > 0 && permissions.refund ? (
                   <Button variant="outline" onClick={() => setRefundOpen(true)}>
                     <RotateCcw className="mr-1.5 h-4 w-4" />
                     Make Correction / Refund
@@ -673,7 +690,7 @@ export function BillScreen({
                   </Button>
                 ) : null}
 
-                {bill.status === "paid" && guests.length > 0 ? (
+                {bill.status === "paid" && guests.length > 0 && permissions.attachGuest ? (
                   <div className="flex flex-col gap-2 border-t border-border pt-3">
                     <label htmlFor="attach-guest" className="text-xs font-semibold text-text-muted">
                       Attach this visit to a guest
@@ -697,6 +714,12 @@ export function BillScreen({
                       </Button>
                     </div>
                   </div>
+                ) : null}
+
+                {viewOnly ? (
+                  <p className="text-sm text-text-muted">
+                    You can view this bill. Ask a cashier or manager to take payment.
+                  </p>
                 ) : null}
 
                 {note ? (
