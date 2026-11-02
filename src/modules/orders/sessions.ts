@@ -5,6 +5,7 @@ import { AppError } from "@/lib/errors";
 import { participantTokenHash } from "./participants";
 import { sessionParticipants, tableSessions, type SessionStatus } from "./schema";
 import { organizations } from "@/modules/tenancy/schema";
+import { clearNeedsCleaningTx } from "@/modules/tables/cleaning";
 
 /**
  * Table sessions (Tech_4.6). A table has no session until its first order. The database allows at most one session that is
@@ -83,6 +84,8 @@ export async function getOrCreateOpenSession(
       });
     const created = inserted[0];
     if (created) {
+      // A guest ordered, so the table was clearly usable: it no longer needs cleaning (issue #80).
+      await clearNeedsCleaningTx(tx, at.tableId);
       await assertNewSessionAllowedFor(tx, at.organizationId, at.branchId);
       return {
         id: created.id,

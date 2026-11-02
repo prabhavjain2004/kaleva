@@ -134,6 +134,7 @@ export default async function TablesPage() {
               canClose={canClose}
               canUnlock={canUnlock}
               canCreateOrder={canCreateOrder}
+              canClean={canViewSessions}
             />
           )}
         </TabsContent>

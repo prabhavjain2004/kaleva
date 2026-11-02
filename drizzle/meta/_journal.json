@@ -267,6 +267,13 @@
       "when": 1793662478575,
       "tag": "0037_kitchen_flags_and_recall",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1793663036447,
+      "tag": "0038_table_needs_cleaning",
+      "breakpoints": true
     }
   ]
 }

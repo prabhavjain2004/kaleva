@@ -7,6 +7,7 @@ import { bills, ensureBillTx, writeOffBillTx } from "@/modules/billing";
 import { assertBranchVisible } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
 import { compareTableLabels } from "@/modules/tables";
+import { markNeedsCleaningTx } from "@/modules/tables/cleaning";
 import { areas, tables } from "@/modules/tables/schema";
 import { cancelOrderRowsTx } from "./cancellation";
 import { SERVICE_POINT_AREA, STAFF_ORDER_NAME } from "./service-point";
@@ -29,7 +30,9 @@ export type TableBoardItemView = {
   seats: number;
   areaId: string | null;
   areaName: string;
-  status: "free" | "ordering" | "bill_requested";
+  status: "free" | "needs_cleaning" | "ordering" | "bill_requested";
+  /** Whole minutes since the table was left needing cleaning, for a table in that state (issue #80). Null otherwise. */
+  cleaningMinutes: number | null;
   sessionId: string | null;
   openOrderCount: number;
   oldestOrderMinutes: number | null;
@@ -181,6 +184,7 @@ export const getTableBoard = defineService(
             totalPaise,
             hasCallWaiter: false,
             hasBillRequest: false,
+            cleaningMinutes: null,
           },
         ];
       });
@@ -198,13 +202,16 @@ export const getTableBoard = defineService(
             seats: t.seats,
             areaId: t.areaId,
             areaName,
-            status: "free",
+            status: t.needsCleaningSince ? "needs_cleaning" : "free",
             sessionId: null,
             openOrderCount: 0,
             oldestOrderMinutes: null,
             totalPaise: 0,
             hasCallWaiter: false,
             hasBillRequest: false,
+            cleaningMinutes: t.needsCleaningSince
+              ? Math.max(0, Math.floor((now - t.needsCleaningSince.getTime()) / (60 * 1000)))
+              : null,
           };
         }
 
@@ -242,6 +249,7 @@ export const getTableBoard = defineService(
           totalPaise,
           hasCallWaiter: reqTypes.has("call_waiter"),
           hasBillRequest: reqTypes.has("request_bill"),
+          cleaningMinutes: null,
         };
       });
 
@@ -510,6 +518,7 @@ export const manualCloseTableSession = defineService(
           updatedAt: now,
         })
         .where(eq(tableSessions.id, sessionId));
+      if (!session.solo) await markNeedsCleaningTx(tx, session.tableId, now);
 
       // Resolve open service requests
       await tx

@@ -42,6 +42,11 @@ export const tables = pgTable(
      * outlet, that staff-placed orders without a table belong to. They never show in the tables list and have no QR.
      */
     kind: text("kind").notNull().default("table"),
+    /**
+     * Set when a session on this table ends, cleared when staff tap Cleaned or the next session starts (issue #80). Staff only: a table
+     * that needs cleaning still takes a QR scan and an order. Null for a table never used, and for the hidden counter rows.
+     */
+    needsCleaningSince: timestamp("needs_cleaning_since", { withTimezone: true }),
     ...timestamps(),
   },
   (t) => [

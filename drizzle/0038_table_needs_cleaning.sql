@@ -1,0 +1,1 @@
+ALTER TABLE "tables" ADD COLUMN "needs_cleaning_since" timestamp with time zone;

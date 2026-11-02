@@ -63,7 +63,7 @@ export default async function DashboardPage() {
 
   const inKitchenCount = tickets.filter((t) => t.status === "preparing").length;
   const readyCount = tickets.filter((t) => t.status === "ready").length;
-  const tablesInUse = tableBoard.filter((t) => t.status !== "free").length;
+  const tablesInUse = tableBoard.filter((t) => t.status === "ordering" || t.status === "bill_requested").length;
   const unroutedTickets = tickets.filter((t) => !t.stationId);
   const lateOrders = pendingOrders.filter((o) => o.isLate);
 

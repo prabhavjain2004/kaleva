@@ -34,6 +34,7 @@ export function TableBoardView({
   canClose,
   canUnlock,
   canCreateOrder,
+  canClean = false,
 }: {
   branchId: string;
   /** Table id to the first name or full name of the waiter who looks after it (issue #75). */
@@ -44,6 +45,8 @@ export function TableBoardView({
   canUnlock: boolean;
   /** May place an order for a table from the New order screen. */
   canCreateOrder: boolean;
+  /** May tap Cleaned on a table that needs cleaning (issue #80). Needs `sessions.view`. */
+  canClean?: boolean;
 }) {
   const router = useRouter();
   const [transferSource, setTransferSource] = useState<TableBoardItemView | null>(null);
@@ -94,6 +97,19 @@ export function TableBoardView({
     }
   };
 
+  const handleCleaned = async (tableId: string) => {
+    if (submitting) return;
+    setSubmitting(true);
+    const fd = new FormData();
+    fd.set("tableId", tableId);
+    try {
+      await markTableCleanedAction(IDLE, fd);
+      router.refresh();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleUnlock = async (sessionId: string) => {
     if (submitting) return;
     setSubmitting(true);
@@ -118,7 +134,8 @@ export function TableBoardView({
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
               {areaTables.map((t) => {
-                const isFree = t.status === "free";
+                const needsCleaning = t.status === "needs_cleaning";
+                const isFree = t.status === "free" || needsCleaning;
                 const isBillReq = t.status === "bill_requested";
 
                 return (
@@ -163,7 +180,13 @@ export function TableBoardView({
                                 : "border-primary text-primary bg-primary/10",
                           )}
                         >
-                          {isFree ? "Free" : isBillReq ? "Bill requested" : "Ordering"}
+                          {needsCleaning
+                            ? t.cleaningMinutes !== null && t.cleaningMinutes > 0
+                              ? `Needs cleaning · ${t.cleaningMinutes}m`
+                              : "Needs cleaning"
+                            : isFree
+                              ? "Free"
+                              : isBillReq ? "Bill requested" : "Ordering"}
                         </span>
                       </div>
 
@@ -208,19 +231,35 @@ export function TableBoardView({
                           </div>
                         </div>
                       ) : (
-                        <p className="mt-4 text-xs text-text-muted">Ready for guests</p>
+                        <p className="mt-4 text-xs text-text-muted">
+                          {needsCleaning ? "Clear the plates, then tap Cleaned." : "Ready for guests"}
+                        </p>
                       )}
                     </div>
 
                     {/* A free table gets its own row with the button; an open table has it among its actions below. */}
-                    {isFree && canCreateOrder && t.kind === "table" ? (
-                      <div className="mt-4 border-t border-border pt-2.5">
-                        <Button asChild variant="outline" size="sm" className="h-8 gap-1 px-2 text-xs">
-                          <Link href={`/app/orders/new?type=dine_in&table=${t.tableId}`}>
-                            <Plus className="size-3" aria-hidden="true" />
-                            Add order
-                          </Link>
-                        </Button>
+                    {isFree && t.kind === "table" && ((needsCleaning && canClean) || canCreateOrder) ? (
+                      <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
+                        {needsCleaning && canClean ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-11 px-3 text-sm"
+                            disabled={submitting}
+                            onClick={() => handleCleaned(t.tableId)}
+                          >
+                            Cleaned
+                          </Button>
+                        ) : null}
+                        {canCreateOrder ? (
+                          <Button asChild variant="outline" size="sm" className="h-8 gap-1 px-2 text-xs">
+                            <Link href={`/app/orders/new?type=dine_in&table=${t.tableId}`}>
+                              <Plus className="size-3" aria-hidden="true" />
+                              Add order
+                            </Link>
+                          </Button>
+                        ) : null}
                       </div>
                     ) : null}
 

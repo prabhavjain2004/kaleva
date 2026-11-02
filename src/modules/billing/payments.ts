@@ -8,6 +8,7 @@ import { assertBranchVisible, currentBusinessDate } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
 import { orders, tableSessions } from "@/modules/orders/schema";
 import { resolveOpenBusinessDate } from "./day-lock";
+import { markNeedsCleaningTx } from "@/modules/tables/cleaning";
 import { nextInvoiceNumber } from "./invoice";
 import { waitingOrdersMessage } from "./waiting-orders-message";
 import { billLines, bills, payments, type PaymentMethod } from "./schema";
@@ -306,6 +307,12 @@ export async function recordPaymentTx(
         .where(eq(tableSessions.id, bill.tableSessionId));
 
       sessionClosed = true;
+      const [closedSession] = await tx
+        .select({ tableId: tableSessions.tableId, solo: tableSessions.solo })
+        .from(tableSessions)
+        .where(eq(tableSessions.id, bill.tableSessionId))
+        .limit(1);
+      if (closedSession && !closedSession.solo) await markNeedsCleaningTx(tx, closedSession.tableId, now);
 
       // Settle the active orders that are on this bill, and only those.
       const billed = await tx

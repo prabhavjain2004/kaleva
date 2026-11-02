@@ -72,6 +72,7 @@ const BASE_ACTIONS = {
   "session.manual_closed": "A table session was closed manually",
   "table.waiter_assigned": "A waiter was assigned to a table",
   "table.waiter_unassigned": "A waiter was taken off a table",
+  "table.cleaned": "A table was marked cleaned",
   "ticket.recalled": "The kitchen took a ready ticket back",
   "ticket.delay_flagged": "The kitchen said a ticket is running late",
   "ticket.cannot_make_flagged": "The kitchen said a dish cannot be made",

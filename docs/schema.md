@@ -464,6 +464,7 @@ A table (or seat group) in an outlet, with its own QR code. It also holds the tw
 | `label` | text | Yes |  | Name or number shown for the table, for example "T4". |
 | `seats` | integer | Yes |  | Number of seats. |
 | `kind` | text | Yes |  | `table` for a normal table, `walk_up` or `takeaway` for a service point. An outlet has at most one walk-up and one takeaway row. Defaults to `table`. |
+| `needs_cleaning_since` | timestamptz | No |  | When the last session on this table ended and it was not yet cleaned. Empty when it is clean or never used. Staff see it as "Needs cleaning"; guests can still order. |
 | `status` | text | Yes |  | enabled or disabled. A disabled table accepts no new sessions or orders. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |

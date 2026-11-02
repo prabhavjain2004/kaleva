@@ -18,6 +18,7 @@ function item(over: Partial<TableBoardItemView>): TableBoardItemView {
     totalPaise: 0,
     hasCallWaiter: false,
     hasBillRequest: false,
+    cleaningMinutes: null,
     ...over,
   };
 }
@@ -49,5 +50,14 @@ describe("tileNote", () => {
     expect(tileNote(tile({}))).toEqual({ text: "Free", tone: "quiet" });
     expect(tileNote(tile({ sessionId: "s" }))).toEqual({ text: "Seated", tone: "busy" });
     expect(tileNote(tile({ sessionId: "s", totalPaise: 84000 }))?.text).toContain("840");
+  });
+});
+
+describe("tileNote for a table that needs cleaning (issue #80)", () => {
+  it("says so on a free table that was left dirty, and still says Free on a clean one", () => {
+    const dirty = groupFloor([item({ status: "needs_cleaning", cleaningMinutes: 6 })]).areas[0]!.tiles[0]!;
+    expect(tileNote(dirty)?.text).toBe("Needs cleaning");
+    const clean = groupFloor([item({})]).areas[0]!.tiles[0]!;
+    expect(tileNote(clean)?.text).toBe("Free");
   });
 });

@@ -1,4 +1,5 @@
 export { compareTableLabels } from "./groups";
+export { markTableCleaned } from "./cleaning";
 export { newQrToken, openQrToken, qrUrl, renderQrPng, renderQrSvg } from "./qr";
 export {
   bulkCreateTableGroups,

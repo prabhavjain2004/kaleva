@@ -149,6 +149,7 @@ import {
   listTables,
   renameArea,
   revokeQr,
+  markTableCleaned,
   rotateQr,
   updateTable,
 } from "@/modules/tables";
@@ -580,6 +581,7 @@ export const REGISTRY: Record<string, Entry> = {
   "tables.listQrCards": { negative: async (f) => refused(listQrCards(f.bCtx, f.A.branchId)) },
   "tables.rotateQr": { negative: async (f) => refused(rotateQr(f.bCtx, f.aTableId)) },
   "tables.revokeQr": { negative: async (f) => refused(revokeQr(f.bCtx, f.aTableId)) },
+  "tables.markTableCleaned": { negative: async (f) => refused(markTableCleaned(f.bCtx, f.aTableId)) },
 
   "taxes.listTaxRates": {
     negative: async (f) => {
@@ -1154,6 +1156,7 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "tables.updateTableAction": { coveredBy: "tables.updateTable" },
   "tables.rotateQrAction": { coveredBy: "tables.rotateQr" },
   "tables.revokeQrAction": { coveredBy: "tables.revokeQr" },
+  "tables.markTableCleanedAction": { coveredBy: "tables.markTableCleaned" },
   "setup.skipStep": { coveredBy: "onboarding.completeStep" },
   "setup.saveAbout": { coveredBy: "onboarding.saveProfile" },
   "setup.saveOutlet": { coveredBy: "outlets.saveOutletDetails" },

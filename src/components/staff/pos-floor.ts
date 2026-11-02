@@ -11,6 +11,8 @@ export type FloorTile = {
   openOrderCount: number;
   totalPaise: number;
   hasCallWaiter: boolean;
+  /** Minutes since the table was left needing cleaning, when it is in that state (issue #80). */
+  cleaningMinutes: number | null;
 };
 
 export type Floor = {
@@ -32,6 +34,7 @@ function toTile(item: TableBoardItemView): FloorTile {
     openOrderCount: item.openOrderCount,
     totalPaise: item.totalPaise,
     hasCallWaiter: item.hasCallWaiter || item.hasBillRequest,
+    cleaningMinutes: item.cleaningMinutes,
   };
 }
 
@@ -56,6 +59,7 @@ export type TileNote = { text: string; tone: "late" | "busy" | "quiet" };
 export function tileNote(tile: FloorTile): TileNote | null {
   if (tile.status === "bill_requested") return { text: "Bill asked", tone: "late" };
   if (tile.hasCallWaiter) return { text: "Calling", tone: "late" };
+  if (tile.status === "needs_cleaning") return { text: "Needs cleaning", tone: "busy" };
   if (tile.sessionId === null) return { text: "Free", tone: "quiet" };
   const total = formatInr(tile.totalPaise, { trimZeroDecimals: true });
   return { text: tile.totalPaise > 0 ? total : "Seated", tone: "busy" };

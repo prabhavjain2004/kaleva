@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { formNumber, formNumberOr, formText } from "@/lib/http/form";
 import { assignWaiterToTable, staffFormAction, unassignWaiterFromTable } from "@/modules/access";
-import { bulkCreateTables, createArea, createTable, deleteArea, revokeQr, rotateQr, updateTable } from "@/modules/tables";
+import { bulkCreateTables, markTableCleaned, createArea, createTable, deleteArea, revokeQr, rotateQr, updateTable } from "@/modules/tables";
 import {
   acknowledgeServiceRequest,
   isTableCloseReason,
@@ -139,6 +139,14 @@ export const setTableWaiterAction = staffFormAction(
   },
   { sensitive: true },
 );
+
+/** Staff say a table has been cleaned (issue #80). */
+export const markTableCleanedAction = staffFormAction("tables.markTableCleanedAction", async (ctx, fd) => {
+  await markTableCleaned(ctx, formText(fd, "tableId"));
+  revalidatePath("/app/tables");
+  revalidatePath("/app/pos");
+  return { status: "ok", message: "Table marked cleaned." };
+});
 
 export const unlockTableOrderingAction = staffFormAction(
   "tables.unlockTableOrderingAction",
