@@ -3,6 +3,7 @@ import { BillScreen } from "@/components/staff/bill-screen";
 import { OpenBillPanel } from "@/components/staff/open-bill-panel";
 import { can, decide, type TenantContext } from "@/modules/access";
 import {
+  billPermissionsFor,
   getOnlinePaymentSetup,
   issueReceiptToken,
   previewSessionBill,
@@ -68,6 +69,7 @@ export async function SessionBill({
         {screen.stale ? <OpenBillPanel sessionId={sessionId} tableLabel={label} stale /> : null}
         <BillScreen
           bill={screen.bill}
+          permissions={billPermissionsFor(ctx, branchId)}
           tableLabel={label}
           pendingOrdersCount={selected?.openOrderCount ?? 0}
           userDiscountLimitPercent={discountLimit}
