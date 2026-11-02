@@ -123,6 +123,7 @@ export default async function TablesPage() {
             </Card>
           ) : (
             <TableBoardView
+              branchId={active.id}
               tables={boardItems}
               canTransfer={canTransfer}
               canClose={canClose}

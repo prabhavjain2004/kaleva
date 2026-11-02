@@ -15,6 +15,7 @@ import { getOnboarding, getSetupChecklist } from "@/modules/onboarding";
 import { canChangeHours, getOpenNowState } from "@/modules/outlets";
 import {
   getTableBoard,
+  listBranchOrders,
   listPendingOrders,
   listServiceRequests,
   listTickets,
@@ -48,10 +49,11 @@ export default async function DashboardPage() {
   const canCreateOrder = active ? can(ctx, "orders.create", { branchId: active.id }) : false;
 
   const canOpenNow = active ? canChangeHours(ctx, active.id) : false;
-  const [openNow, serviceRequests, pendingOrders, tickets, tableBoard] = await Promise.all([
+  const [openNow, serviceRequests, pendingOrders, todaysOrders, tickets, tableBoard] = await Promise.all([
     active && canOpenNow ? getOpenNowState(ctx, active.id) : Promise.resolve(null),
     active && canViewRequests ? listServiceRequests(ctx, active.id) : Promise.resolve([]),
     active && canViewOrders ? listPendingOrders(ctx, active.id) : Promise.resolve([]),
+    active && canViewOrders ? listBranchOrders(ctx, active.id) : Promise.resolve(null),
     active && canViewTickets ? listTickets(ctx, active.id) : Promise.resolve([]),
     active && canViewSessions ? getTableBoard(ctx, active.id) : Promise.resolve([]),
   ]);
@@ -67,7 +69,7 @@ export default async function DashboardPage() {
   return (
     <div className="flex flex-col gap-6">
       {/* New waiter calls, bill requests and orders show up without a reload. */}
-      {hasOperations ? <LiveRefresh /> : null}
+      {hasOperations && active ? <LiveRefresh branchId={active.id} /> : null}
       <PageHeader
         title={org?.name ?? "Overview"}
         description={active ? `Today at ${active.name}.` : "Today at a glance."}
@@ -107,16 +109,16 @@ export default async function DashboardPage() {
             <CardHeader className="pb-2">
               <CardDescription className="flex items-center gap-1.5 text-xs">
                 <Hourglass className="size-3.5 text-state-queued" />
-                <span>Pending inbox</span>
+                <span>Orders today</span>
               </CardDescription>
-              <CardTitle className="text-3xl font-bold">{pendingOrders.length}</CardTitle>
+              <CardTitle className="text-3xl font-bold">{todaysOrders?.todayCount ?? 0}</CardTitle>
             </CardHeader>
             <CardContent>
               <Link
                 href="/app/orders"
                 className="text-xs font-semibold text-primary underline underline-offset-2 hover:opacity-80"
               >
-                Open inbox →
+                See all orders →
               </Link>
             </CardContent>
           </Card>

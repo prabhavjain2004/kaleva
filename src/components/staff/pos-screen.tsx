@@ -29,8 +29,6 @@ import { groupFloor, tileNote, type FloorTile } from "./pos-floor";
 
 export type PosView = "order" | "bill" | "counter";
 
-const POS_REFRESH_MS = 10000;
-
 /**
  * The POS: one screen for the whole service. The floor list on the left is every table and every walk-up or takeaway ticket in
  * the outlet. Picking one decides what the rest of the screen is about. **Order** takes the order and sends it to the kitchen,
@@ -107,7 +105,7 @@ export function PosScreen({
 
   return (
     <div className="flex flex-col gap-4">
-      {view === "counter" ? null : <LiveRefresh intervalMs={POS_REFRESH_MS} />}
+      {view === "counter" ? null : <LiveRefresh branchId={branchId} />}
 
       <div className="grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start">
         <nav
@@ -228,7 +226,7 @@ export function PosScreen({
             )
           ) : null}
 
-          {view === "counter" ? <CounterBoard initial={counter} /> : null}
+          {view === "counter" ? <CounterBoard branchId={branchId} initial={counter} /> : null}
         </div>
       </div>
 

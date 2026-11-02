@@ -43,6 +43,7 @@ const readyTicket: PreparationTicketView = {
 function show(canUpdate: boolean) {
   render(
     <KitchenBoard
+      branchId="branch-1"
       initialTickets={[readyTicket]}
       stations={[]}
       canUpdate={canUpdate}

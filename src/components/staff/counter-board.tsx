@@ -1,5 +1,6 @@
 "use client";
 
+import { useLiveRefresh } from "./use-live-refresh";
 import * as React from "react";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -29,8 +30,6 @@ import {
   markCounterReadyAction,
 } from "@/app/(staff)/app/(shell)/counter/actions";
 
-const POLL_MS = 5000;
-
 /** How a guest can pay at handover. The word on screen is what the guest says, the value is what the server records. */
 export const COLLECT_METHODS = [
   { value: "cash", label: "Cash" },
@@ -47,9 +46,9 @@ function minutesSince(iso: string, now: number): number {
 /**
  * The counter board (counter-service.md D6). Two lists and one button on each card: **Ready** on an order being made, **Collected**
  * on an order waiting to be handed over. The token is the biggest thing on the card, because it is what the guest is called by.
- * The screen refreshes itself every few seconds while it is showing.
+ * The screen refreshes itself when something changes at the outlet.
  */
-export function CounterBoard({ initial }: { initial: CounterBoardView }) {
+export function CounterBoard({ branchId, initial }: { branchId: string; initial: CounterBoardView }) {
   const router = useRouter();
   const connection = useConnectionState();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -62,12 +61,7 @@ export function CounterBoard({ initial }: { initial: CounterBoardView }) {
     return () => clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible") router.refresh();
-    }, POLL_MS);
-    return () => clearInterval(interval);
-  }, [router]);
+  useLiveRefresh(branchId);
 
   async function run(
     card: CounterCardView,
