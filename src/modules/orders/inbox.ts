@@ -4,13 +4,14 @@ import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { emitEvent } from "@/lib/outbox";
 import { can, forTenant, type TenantContext } from "@/modules/access";
+import { audit } from "@/modules/audit";
+import { auditLogs } from "@/modules/audit/schema";
 import { loadEffectiveMenu } from "@/modules/menu";
 import { priceCart, type PricingSettings } from "@/modules/pricing";
 import { assertBranchVisible, getBranchDetails, getBranchSettingsValues, isBranchOpen } from "@/modules/tenancy";
 import { tables } from "@/modules/tables/schema";
 import {
   orderLines,
-  orderRevisions,
   orders,
   preparationTickets,
   sessionParticipants,
@@ -324,33 +325,32 @@ export const editAndConfirmOrder = defineService(
         .from(orderLines)
         .where(eq(orderLines.orderId, order.id));
 
-      const [lastRev] = await tx
-        .select({ revisionNumber: orderRevisions.revisionNumber })
-        .from(orderRevisions)
-        .where(eq(orderRevisions.orderId, order.id))
-        .orderBy(sql`${orderRevisions.revisionNumber} DESC`)
-        .limit(1);
-
-      const revisionNumber = (lastRev?.revisionNumber ?? 0) + 1;
+      // Each edit is one audit row holding the order as it was before. The order row is locked above, so counting is safe.
+      const [{ n: earlier } = { n: 0 }] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(auditLogs)
+        .where(and(eq(auditLogs.action, "order.revised"), eq(auditLogs.entityType, "order"), eq(auditLogs.entityId, order.id)));
+      const revisionNumber = earlier + 1;
       const now = new Date();
 
-      await tx.insert(orderRevisions).values({
+      await audit(tx, {
         organizationId: order.organizationId,
         branchId: order.branchId,
-        orderId: order.id,
-        revisionNumber,
-        previousLines: existingLines,
-        previousTotals: {
-          subtotalPaise: order.subtotalPaise,
-          serviceChargePaise: order.serviceChargePaise,
-          taxPaise: order.taxPaise,
-          roundOffPaise: order.roundOffPaise,
-          totalPaise: order.totalPaise,
+        actor: { type: "staff", id: ctx.userId },
+        action: "order.revised",
+        entity: { type: "order", id: order.id },
+        before: {
+          lines: existingLines,
+          totals: {
+            subtotalPaise: order.subtotalPaise,
+            serviceChargePaise: order.serviceChargePaise,
+            taxPaise: order.taxPaise,
+            roundOffPaise: order.roundOffPaise,
+            totalPaise: order.totalPaise,
+          },
         },
+        after: { revisionNumber, noteToCustomer: input.noteToCustomer ?? null },
         reason: input.reason,
-        noteToCustomer: input.noteToCustomer ?? null,
-        revisedBy: ctx.userId,
-        createdAt: now,
       });
 
       // Price updated cart

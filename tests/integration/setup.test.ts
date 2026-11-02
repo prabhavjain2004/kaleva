@@ -67,7 +67,7 @@ import { AppError } from "@/lib/errors";
 import { expectRejection } from "../support/assertions";
 import { makeTenant, type Tenant } from "../support/fixtures";
 import { withTestDatabase } from "../support/harness";
-import { onboardingEvents, qrCredentials, stations, tables } from "../support/tables";
+import { qrCredentials, stations, tables } from "../support/tables";
 
 const harness = withTestDatabase();
 let A: Tenant;
@@ -165,13 +165,10 @@ describe("onboarding wizard state (Tech_2.1)", () => {
     await recordStepViewed(A.ownerCtx, "outlet");
     await recordStepViewed(A.ownerCtx, "outlet");
     await completeStep(A.ownerCtx, "outlet", "skipped");
-    const rows = await forTenant(A.ownerCtx, (tx) =>
-      tx.select().from(onboardingEvents).where(eq(onboardingEvents.step, "outlet")),
-    );
-    expect(rows.filter((r) => r.event === "viewed")).toHaveLength(1);
-    expect(rows.some((r) => r.event === "skipped")).toBe(true);
+    // The funnel is read from the restaurant's own onboarding state: a step counts once however often it was viewed.
     const counts = await forTenant(A.ownerCtx, (tx) => funnelCounts(tx));
     expect(counts.find((c) => c.step === "outlet" && c.event === "viewed")?.restaurants).toBe(1);
+    expect(counts.find((c) => c.step === "outlet" && c.event === "skipped")?.restaurants).toBe(1);
   });
 
   it("is for Admins only", async () => {

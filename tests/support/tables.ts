@@ -23,24 +23,21 @@ export {
   platformSessions,
   supportAccessGrants,
 } from "../../src/modules/platform/schema";
-export { branchSettings, branchHours } from "../../src/modules/tenancy/schema";
+export { branchSettings, counters } from "../../src/modules/tenancy/schema";
 export { stations } from "../../src/modules/stations/schema";
 export { areas, tables, qrCredentials } from "../../src/modules/tables/schema";
 export { handles, publicPageSettings } from "../../src/modules/publicpage/schema";
-export { taxRates, serviceChargeSettings } from "../../src/modules/taxes/schema";
-export { onboardingProgress, onboardingEvents } from "../../src/modules/onboarding/schema";
+export { taxRates } from "../../src/modules/taxes/schema";
 export {
   itemModifierGroups,
   itemVariants,
   menuCategories,
-  menuChangeLog,
   menuItems,
   modifierGroups,
   modifiers,
 } from "../../src/modules/menu/schema";
 export { mediaAssets } from "../../src/modules/media/schema";
 export {
-  branchCounters,
   orderLines,
   orderStatusHistory,
   orders,

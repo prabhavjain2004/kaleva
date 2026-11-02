@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/lib/db";
 import { forSystem, withScope } from "@/lib/db/scope";
@@ -6,6 +6,7 @@ import { serverEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { logger } from "@/lib/observability/logger";
+import { idempotencyRecords } from "@/lib/idempotency/schema";
 import { emitEvent } from "@/lib/outbox";
 import { formatInZone } from "@/lib/time";
 import { canAdminOnly, forTenant, reachableBranchIds, type TenantContext } from "@/modules/access";
@@ -23,6 +24,7 @@ import {
   type NormalisedBillingEvent,
 } from "./billing-provider";
 import { readBillingConfig, type BillingConfig } from "./config";
+import { recordEntitlementEvent } from "./events";
 import { issueServiceInvoice } from "./invoices";
 import {
   addDays,
@@ -36,14 +38,12 @@ import {
   type QuoteLineInput,
 } from "./pricing";
 import {
-  billingNotices,
   branchEntitlements,
-  entitlementEvents,
   planPrices,
   plans,
   promoCodes,
   promoRedemptions,
-  subscriptionPaymentLines,
+  type PaymentLine,
   subscriptionPayments,
   subscriptionRefunds,
   subscriptions,
@@ -58,6 +58,13 @@ import { syncSubscriptionSummary } from "./summary";
  * says it succeeded, and `applyPaymentSuccess` does that exactly once per payment, in one transaction, under a row lock.
  * A browser returning to a "payment success" page changes nothing.
  */
+
+/** A payment line with its dates as real dates (they are stored as ISO text inside the payment). */
+type LineView = Omit<PaymentLine, "periodStart" | "periodEnd"> & { periodStart: Date | null; periodEnd: Date | null };
+const readLines = (lines: PaymentLine[]): LineView[] =>
+  lines.map((l) => ({ ...l, periodStart: l.periodStart ? new Date(l.periodStart) : null, periodEnd: l.periodEnd ? new Date(l.periodEnd) : null }));
+const writeLines = (lines: LineView[]): PaymentLine[] =>
+  lines.map((l) => ({ ...l, periodStart: l.periodStart?.toISOString() ?? null, periodEnd: l.periodEnd?.toISOString() ?? null }));
 
 const systemScope = (orgId: string) => ({ orgId, branchIds: "*" as const, system: true });
 const fmt = (d: Date) => formatInZone(d, "Asia/Kolkata", { dateStyle: "medium", timeStyle: "short" });
@@ -280,7 +287,13 @@ export const quoteCheckout = defineService(
 
 /* ---------- Notices ---------- */
 
-/** Sends a notice once per key. Returns false when it was already sent. */
+/** How long a sent notice is remembered. Every key names a period, so a notice from over a year ago can never come up again. */
+const NOTICE_MEMORY_MS = 400 * 24 * 60 * 60 * 1000;
+
+/**
+ * Sends a notice once per key. Returns false when it was already sent. "Already sent" is remembered in the idempotency
+ * store, under a scope that names the restaurant, so the same key for another restaurant is a different notice.
+ */
 export async function sendBillingNotice(
   tx: Tx,
   organizationId: string,
@@ -289,10 +302,15 @@ export async function sendBillingNotice(
   deadline?: Date | null,
 ): Promise<boolean> {
   const inserted = await tx
-    .insert(billingNotices)
-    .values({ organizationId, dedupeKey, kind })
+    .insert(idempotencyRecords)
+    .values({
+      scope: `billing_notice:${organizationId}`,
+      key: dedupeKey,
+      requestHash: kind,
+      expiresAt: new Date(Date.now() + NOTICE_MEMORY_MS),
+    })
     .onConflictDoNothing()
-    .returning({ id: billingNotices.id });
+    .returning({ id: idempotencyRecords.id });
   if (!inserted[0]) return false;
   await emitEvent(tx, {
     organizationId,
@@ -311,19 +329,6 @@ export function paymentDeadline(outlets: BranchAccess[]): Date | null {
     .map((o) => (o.core?.state === "grace" ? o.core.graceEndsAt : null))
     .filter((d): d is Date => d !== null);
   return dates.length ? new Date(Math.min(...dates.map((d) => d.getTime()))) : null;
-}
-
-async function recordEntitlementEvent(
-  tx: Tx,
-  organizationId: string,
-  branchId: string,
-  productSlug: string,
-  type: (typeof entitlementEvents.$inferInsert)["type"],
-  detail: string,
-  paymentId: string | null,
-  actorType = "system",
-): Promise<void> {
-  await tx.insert(entitlementEvents).values({ organizationId, branchId, productSlug, type, detail, paymentId, actorType });
 }
 
 /* ---------- Applying a payment (once) ---------- */
@@ -366,11 +371,7 @@ export async function applyPaymentSuccess(
   }
 
   const now = new Date();
-  const lines = await tx
-    .select()
-    .from(subscriptionPaymentLines)
-    .where(eq(subscriptionPaymentLines.paymentId, pay.id))
-    .orderBy(asc(subscriptionPaymentLines.createdAt));
+  const lines = readLines(pay.lines);
   const productKinds = await tx.select({ id: plans.id, kind: plans.kind }).from(plans).where(inArray(plans.id, [...new Set(lines.map((l) => l.productId))]));
   const kindOf = new Map(productKinds.map((p) => [p.id, p.kind]));
   // Core first, so add-on lines in the same payment see the new core period.
@@ -399,10 +400,8 @@ export async function applyPaymentSuccess(
       .update(branchEntitlements)
       .set({ paidThrough: end, source: "paid", cancelledAt: null, updatedAt: now })
       .where(eq(branchEntitlements.id, ent.id));
-    await tx
-      .update(subscriptionPaymentLines)
-      .set({ periodStart: start, periodEnd: end })
-      .where(eq(subscriptionPaymentLines.id, line.id));
+    line.periodStart = start;
+    line.periodEnd = end;
     await recordEntitlementEvent(
       tx,
       pay.organizationId,
@@ -423,7 +422,7 @@ export async function applyPaymentSuccess(
       .onConflictDoNothing();
   }
 
-  const refreshed = await tx.select().from(subscriptionPaymentLines).where(eq(subscriptionPaymentLines.paymentId, pay.id));
+  const refreshed = lines;
   const periodStart = refreshed.map((l) => l.periodStart).filter((d): d is Date => d !== null).reduce<Date>((a, d) => (d < a ? d : a), now);
   const periodEnd = refreshed.map((l) => l.periodEnd).filter((d): d is Date => d !== null).reduce<Date>((a, d) => (d > a ? d : a), now);
   let invoiceId: string | null = null;
@@ -451,6 +450,7 @@ export async function applyPaymentSuccess(
       appliedAt: now,
       invoiceId,
       failureReason: null,
+      lines: writeLines(lines),
       updatedAt: now,
     })
     .where(eq(subscriptionPayments.id, pay.id));
@@ -564,26 +564,23 @@ export const createCheckout = defineService(
           promoCodeId: quote.promoRule?.id ?? null,
           promoCode: quote.promoRule?.code ?? null,
           createdByUserId: ctx.userId,
+          lines: quote.rawLines.map((l) => ({
+            branchId: l.branchId,
+            productId: l.productId,
+            productSlug: l.productSlug,
+            productName: l.productName,
+            branchName: l.branchName,
+            days: l.days,
+            listPricePaise: l.listPricePaise,
+            discountPaise: l.discountPaise,
+            amountPaise: l.amountPaise,
+            periodStart: null,
+            // A lined-up add-on remembers the core end it must finish with.
+            periodEnd: l.alignedEnd ? l.alignedEnd.toISOString() : null,
+          })),
         })
         .returning();
       if (!payment) throw new Error("Payment insert returned no row");
-      await tx.insert(subscriptionPaymentLines).values(
-        quote.rawLines.map((l) => ({
-          organizationId: ctx.orgId,
-          paymentId: payment.id,
-          branchId: l.branchId,
-          productId: l.productId,
-          productSlug: l.productSlug,
-          productName: l.productName,
-          branchName: l.branchName,
-          days: l.days,
-          listPricePaise: l.listPricePaise,
-          discountPaise: l.discountPaise,
-          amountPaise: l.amountPaise,
-          // A lined-up add-on remembers the core end it must finish with.
-          periodEnd: l.alignedEnd,
-        })),
-      );
       await audit(tx, {
         organizationId: ctx.orgId,
         actor: { type: "staff", id: ctx.userId },
@@ -734,7 +731,7 @@ export async function recordRefundRow(
     .where(eq(subscriptionPayments.id, pay.id));
   if (input.revokeAccess) {
     const now = new Date();
-    const lines = await tx.select().from(subscriptionPaymentLines).where(eq(subscriptionPaymentLines.paymentId, pay.id));
+    const lines = pay.lines;
     for (const line of lines) {
       const [ent] = await tx
         .select()
@@ -847,9 +844,6 @@ export const getBillingOverview = defineService(
         .where(eq(subscriptionPayments.organizationId, ctx.orgId))
         .orderBy(desc(subscriptionPayments.createdAt))
         .limit(12);
-      const lineRows = payRows.length
-        ? await tx.select().from(subscriptionPaymentLines).where(inArray(subscriptionPaymentLines.paymentId, payRows.map((p) => p.id)))
-        : [];
       const descriptions = new Map(productRows.map((p) => [p.id, p.description]));
       return {
         isOwner: canAdminOnly(ctx, "subscription.manage"),
@@ -876,9 +870,7 @@ export const getBillingOverview = defineService(
           paidAt: p.paidAt,
           invoiceId: p.invoiceId,
           failureReason: p.failureReason,
-          lines: lineRows
-            .filter((l) => l.paymentId === p.id)
-            .map((l) => ({ branchName: l.branchName, productName: l.productName, days: l.days, periodEnd: l.periodEnd })),
+          lines: readLines(p.lines).map((l) => ({ branchName: l.branchName, productName: l.productName, days: l.days, periodEnd: l.periodEnd })),
         })),
         providerReady: provider.checkoutAvailable(),
       };

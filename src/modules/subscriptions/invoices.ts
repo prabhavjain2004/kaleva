@@ -5,7 +5,8 @@ import { extractInclusiveTax } from "@/lib/money";
 import { emitEvent } from "@/lib/outbox";
 import { businessDate } from "@/lib/time";
 import { audit } from "@/modules/audit";
-import { serviceInvoiceSequences, subscriptionInvoices } from "./schema";
+import { nextCounterValue } from "@/modules/tenancy";
+import { subscriptionInvoices } from "./schema";
 
 /**
  * Kaleva's own invoices for subscription fees (Tech_8.3.4). A paid invoice is issued when the
@@ -23,22 +24,8 @@ export function serviceFinancialYear(date: string): string {
 }
 
 async function nextServiceInvoiceNumber(tx: Tx, financialYear: string): Promise<string> {
-  const now = new Date();
-  await tx
-    .insert(serviceInvoiceSequences)
-    .values({ financialYear, lastSequence: 0, createdAt: now, updatedAt: now })
-    .onConflictDoNothing();
-  const [row] = await tx
-    .select()
-    .from(serviceInvoiceSequences)
-    .where(eq(serviceInvoiceSequences.financialYear, financialYear))
-    .for("update");
-  if (!row) throw new Error("Service invoice sequence is missing");
-  const sequence = row.lastSequence + 1;
-  await tx
-    .update(serviceInvoiceSequences)
-    .set({ lastSequence: sequence, updatedAt: now })
-    .where(eq(serviceInvoiceSequences.financialYear, financialYear));
+  // Kaleva's own numbers belong to no restaurant, so the counter has no organisation.
+  const sequence = await nextCounterValue(tx, { kind: "service_invoice", period: financialYear });
   return `KSI/${financialYear}/${String(sequence).padStart(5, "0")}`;
 }
 

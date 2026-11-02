@@ -3,7 +3,7 @@
  * in the same transaction as the change. A test checks that audit() accepts only listed actions
  * and that each sensitive operation in the product has an entry. Later phases append here.
  */
-export const AUDIT_ACTIONS = {
+const BASE_ACTIONS = {
   // Identity and sessions
   "auth.password_reset": "Password was reset",
   "auth.sessions_revoked": "All sessions of a person were ended",
@@ -181,6 +181,65 @@ export const AUDIT_ACTIONS = {
   "staff_pin.cleared": "A team member's PIN was removed",
   "staff.switched": "A team member took over a shared device",
 } as const;
+
+/**
+ * The readable menu history (Tech_3.4.3): one audit action per kind of change, `menu.<verb>`. The words are what the
+ * history drawer shows beside each change.
+ */
+export const MENU_CHANGE_LABELS = {
+  created: "Added",
+  updated: "Changed",
+  renamed: "Renamed",
+  deleted: "Deleted",
+  published: "Published",
+  unpublished: "Hidden from guests",
+  reordered: "Changed the order",
+  moved: "Moved",
+  duplicated: "Copied",
+  extras_added: "Added a group of extras",
+  extras_removed: "Removed a group of extras",
+  outlet_price: "Changed the price at one outlet",
+  outlet_reset: "Went back to the restaurant default",
+  hidden_at_outlet: "Hidden at one outlet",
+  shown_at_outlet: "Shown at one outlet",
+  sold_out: "Marked sold out",
+  available_again: "Marked available again",
+  sold_out_everywhere: "Marked sold out everywhere",
+  available_again_everywhere: "Marked available everywhere",
+  daily_reset_on: "Turned on the daily reset of sold out",
+  daily_reset_off: "Turned off the daily reset of sold out",
+  schedule_set: "Set when it is served",
+  schedule_cleared: "Removed the serving times",
+  imported: "Imported from a file",
+  featured_changed: "Changed the featured dishes",
+} as const;
+export type MenuChangeVerb = keyof typeof MENU_CHANGE_LABELS;
+
+/** What happened to an outlet's plan or add-on (Tech_8.2.1), one audit action per kind: `entitlement_event.<type>`. */
+export const ENTITLEMENT_EVENT_LABELS = {
+  trial_started: "A trial started",
+  trial_extended: "A trial was extended",
+  activated: "A plan or add-on was activated",
+  renewed: "A plan or add-on was renewed",
+  granted: "Free days were granted",
+  deactivated: "A plan or add-on was switched off",
+  reactivated: "A plan or add-on was switched back on",
+  expired: "A plan or add-on expired",
+  refunded: "A payment was refunded",
+} as const;
+export type EntitlementEventType = keyof typeof ENTITLEMENT_EVENT_LABELS;
+
+type Prefixed<P extends string, T extends Record<string, string>> = { [K in keyof T & string as `${P}.${K}`]: string };
+function prefixed<P extends string, T extends Record<string, string>>(prefix: P, labels: T, wrap: (l: string) => string): Prefixed<P, T> {
+  return Object.fromEntries(Object.entries(labels).map(([k, v]) => [`${prefix}.${k}`, wrap(v)])) as Prefixed<P, T>;
+}
+
+export const AUDIT_ACTIONS = {
+  ...BASE_ACTIONS,
+  "order.revised": "Staff changed an order before confirming it",
+  ...prefixed("menu", MENU_CHANGE_LABELS, (l) => `Menu: ${l}`),
+  ...prefixed("entitlement_event", ENTITLEMENT_EVENT_LABELS, (l) => l),
+};
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
 

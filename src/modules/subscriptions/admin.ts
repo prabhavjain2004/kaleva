@@ -1,22 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, like, ne, sql } from "drizzle-orm";
 import { z, type ZodType } from "zod";
 import { withPlatformRole, withScope } from "@/lib/db/scope";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { allocate } from "@/lib/money";
 import { audit } from "@/modules/audit";
+import { auditLogs } from "@/modules/audit/schema";
 import { loadOrganizationAccess, type BranchAccess } from "./access";
+import { recordEntitlementEvent } from "./events";
 import { applyPaymentSuccess, recordRefundRow } from "./payments";
 import { addDays, continueFrom, normalisePromoCode } from "./pricing";
 import {
   branchEntitlements,
-  entitlementEvents,
   planPrices,
   plans,
   promoCodes,
   promoRedemptions,
-  subscriptionPaymentLines,
   subscriptionPayments,
 } from "./schema";
 import { syncSubscriptionSummary } from "./summary";
@@ -410,9 +410,9 @@ export const getOrganizationBilling = defineService(
         .limit(15);
       const evs = await tx
         .select()
-        .from(entitlementEvents)
-        .where(eq(entitlementEvents.organizationId, organizationId))
-        .orderBy(desc(entitlementEvents.createdAt))
+        .from(auditLogs)
+        .where(and(eq(auditLogs.organizationId, organizationId), like(auditLogs.action, "entitlement_event.%")))
+        .orderBy(desc(auditLogs.occurredAt), desc(auditLogs.id))
         .limit(15);
       return {
         outlets,
@@ -427,7 +427,12 @@ export const getOrganizationBilling = defineService(
           paidAt: p.paidAt,
           note: p.note,
         })),
-        events: evs.map((e) => ({ at: e.createdAt, productSlug: e.productSlug, type: e.type, detail: e.detail })),
+        events: evs.map((e) => ({
+          at: e.occurredAt,
+          productSlug: e.entityName ?? "",
+          type: e.action.replace(/^entitlement_event\./, ""),
+          detail: ((e.after ?? {}) as { detail?: string | null }).detail ?? null,
+        })),
       };
     }),
   { tenantScoped: false },
@@ -489,24 +494,22 @@ export const recordOfflinePayment = defineService(
           totalPaise: input.amountPaise,
           providerPaymentId: null,
           note: `${input.reference}. ${input.reason}`,
+          lines: resolved.map((r, i) => ({
+            branchId: r.outlet.branchId,
+            productId: r.product.id,
+            productSlug: r.product.slug,
+            productName: r.product.name,
+            branchName: r.outlet.branchName,
+            days: r.days,
+            listPricePaise: amounts[i] ?? 0,
+            discountPaise: 0,
+            amountPaise: amounts[i] ?? 0,
+            periodStart: null,
+            periodEnd: null,
+          })),
         })
         .returning();
       if (!payment) throw new Error("Payment insert returned no row");
-      await tx.insert(subscriptionPaymentLines).values(
-        resolved.map((r, i) => ({
-          organizationId,
-          paymentId: payment.id,
-          branchId: r.outlet.branchId,
-          productId: r.product.id,
-          productSlug: r.product.slug,
-          productName: r.product.name,
-          branchName: r.outlet.branchName,
-          days: r.days,
-          listPricePaise: amounts[i] ?? 0,
-          discountPaise: 0,
-          amountPaise: amounts[i] ?? 0,
-        })),
-      );
       await applyPaymentSuccess(tx, payment.id, {
         organizationId,
         providerPaymentId: null,
@@ -555,14 +558,16 @@ export const grantEntitlementDays = defineService(
           .update(branchEntitlements)
           .set({ paidThrough: end, source: "granted", cancelledAt: null, updatedAt: now })
           .where(eq(branchEntitlements.id, ent.id));
-        await tx.insert(entitlementEvents).values({
+        await recordEntitlementEvent(
+          tx,
           organizationId,
-          branchId: o.branchId,
-          productSlug: product.slug,
-          type: "granted",
-          detail: `${input.days} free days, paid through ${end.toISOString()}`,
-          actorType: "platform",
-        });
+          o.branchId,
+          product.slug,
+          "granted",
+          `${input.days} free days, paid through ${end.toISOString()}`,
+          null,
+          "platform",
+        );
       }
       await audit(tx, {
         organizationId,
@@ -611,14 +616,7 @@ export const extendOrganizationTrial = defineService(
           if (end > latest) latest = end;
           await tx.update(branchEntitlements).set({ trialEndsAt: end, updatedAt: now }).where(eq(branchEntitlements.id, ent.id));
         }
-        await tx.insert(entitlementEvents).values({
-          organizationId,
-          branchId: o.branchId,
-          productSlug: o.core?.slug ?? "core",
-          type: "trial_extended",
-          detail: `${input.days} more days`,
-          actorType: "platform",
-        });
+        await recordEntitlementEvent(tx, organizationId, o.branchId, o.core?.slug ?? "core", "trial_extended", `${input.days} more days`, null, "platform");
       }
       await audit(tx, {
         organizationId,

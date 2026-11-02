@@ -96,7 +96,6 @@ describe("reads", () => {
       "branches",
       "organization_memberships",
       "permission_sets",
-      "permission_set_items",
       "staff_assignments",
       "audit_logs",
       "outbox_events",
@@ -353,7 +352,7 @@ describe("platform read scope (G15)", () => {
         and exists (select 1 from information_schema.columns col where col.table_schema = n.nspname and col.table_name = c.relname and col.column_name = 'organization_id')
         and p.polroles::regrole[]::text[] @> array['kaleva_platform']
         and pg_get_expr(p.polqual, p.polrelid) = 'true'
-        and c.relname not in ('subscriptions', 'entitlement_overrides', 'usage_records', 'subscription_invoices', 'tenant_deletions', 'audit_logs', 'organizations', 'support_access_grants', 'feature_flag_overrides', 'branch_entitlements', 'entitlement_events', 'subscription_payments', 'subscription_payment_lines', 'subscription_refunds', 'promo_redemptions', 'billing_notices')`);
+        and c.relname not in ('subscriptions', 'entitlement_overrides', 'usage_records', 'subscription_invoices', 'tenant_deletions', 'audit_logs', 'organizations', 'support_access_grants', 'feature_flag_overrides', 'branch_entitlements', 'subscription_payments', 'subscription_refunds', 'promo_redemptions')`);
     expect(res.rows).toEqual([]);
   });
 });

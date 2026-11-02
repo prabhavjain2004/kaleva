@@ -27,6 +27,7 @@
     "db:ping": "tsx scripts/db-check.ts",
     "db:clean-test-schemas": "tsx scripts/db-clean-test-schemas.ts",
     "db:verify": "tsx scripts/check-migrations.ts",
+    "db:doc-check": "tsx scripts/db-doc-check.ts",
     "platform:create-admin": "tsx scripts/create-platform-admin.ts",
     "secrets:generate": "tsx scripts/secrets-generate.ts"
   },

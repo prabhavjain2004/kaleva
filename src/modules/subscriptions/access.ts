@@ -1,9 +1,11 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
+import type { EntitlementEventType } from "@/modules/audit";
 import { AppError } from "@/lib/errors";
 import { branches } from "@/modules/tenancy/schema";
 import { BILLING_DEFAULTS, readBillingConfig, type BillingConfig } from "./config";
-import { branchEntitlements, entitlementEvents, entitlementOverrides, plans, subscriptions } from "./schema";
+import { recordEntitlementEvent } from "./events";
+import { branchEntitlements, entitlementOverrides, plans, subscriptions } from "./schema";
 
 /**
  * Access: what an outlet may use right now (PRD section 12.3, HLD_8.2.3).
@@ -112,11 +114,11 @@ async function recordEvent(
   organizationId: string,
   branchId: string,
   productSlug: string,
-  type: (typeof entitlementEvents.$inferInsert)["type"],
+  type: EntitlementEventType,
   detail: string | null,
-  actorType = "system",
+  actorType: "system" | "staff" | "platform" = "system",
 ): Promise<void> {
-  await tx.insert(entitlementEvents).values({ organizationId, branchId, productSlug, type, detail, actorType });
+  await recordEntitlementEvent(tx, organizationId, branchId, productSlug, type, detail, null, actorType);
 }
 
 /**

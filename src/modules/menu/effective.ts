@@ -6,11 +6,11 @@ import { type MenuItem, type ScheduleSet, schedulesActive } from "@/modules/pric
 import { listBranchStationKeys } from "@/modules/stations";
 import { effectiveRate, loadRateRows } from "@/modules/taxes";
 import { getBranchDetails } from "@/modules/tenancy";
+import { branchSettings } from "@/modules/tenancy/schema";
 import { stillAvailable } from "./availability";
 import { NO_TAX_RATE } from "./tax-names";
 import {
   branchItemOverrides,
-  branchMenuSettings,
   branchModifierOverrides,
   itemModifierGroups,
   itemVariants,
@@ -104,8 +104,8 @@ export async function loadEffectiveMenu(
 
   const [settings] = await tx
     .select()
-    .from(branchMenuSettings)
-    .where(eq(branchMenuSettings.branchId, branchId))
+    .from(branchSettings)
+    .where(eq(branchSettings.branchId, branchId))
     .limit(1);
   const resetSoldOutDaily = settings?.resetSoldOutDaily ?? false;
   const reset = { daily: resetSoldOutDaily, now: at, timezone: tz, cutoff };

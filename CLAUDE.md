@@ -26,4 +26,5 @@ Read [docs/README.md](./docs/README.md) and [docs/progress.md](./docs/progress.m
 | `pnpm e2e`                                                | Playwright against a local production build (`pnpm build` first) |
 | `pnpm db:setup`                                           | Create roles and the main schema (idempotent)                    |
 | `pnpm db:generate` / `pnpm db:migrate` / `pnpm db:verify` | Generate, apply and check migrations                             |
+| `pnpm db:doc-check`                                       | Check docs/schema.md against the migrations (throwaway schema)   |
 | `pnpm db:clean-test-schemas`                              | Remove stale test schemas from crashed runs                      |

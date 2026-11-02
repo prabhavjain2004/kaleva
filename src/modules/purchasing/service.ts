@@ -14,9 +14,8 @@ import {
   toMilli,
 } from "@/modules/inventory";
 import { requireEntitlement } from "@/modules/subscriptions";
-import { assertBranchVisible } from "@/modules/tenancy";
+import { assertBranchVisible, nextCounterValue } from "@/modules/tenancy";
 import {
-  purchaseOrderCounters,
   purchaseOrderLines,
   purchaseOrders,
   supplierInvoices,
@@ -207,18 +206,7 @@ function validateLines(lines: PoLineInput[]) {
 }
 
 async function nextPoNumber(tx: Tx, organizationId: string): Promise<string> {
-  await tx.insert(purchaseOrderCounters).values({ organizationId, lastNumber: 0 }).onConflictDoNothing();
-  const [row] = await tx
-    .select()
-    .from(purchaseOrderCounters)
-    .where(eq(purchaseOrderCounters.organizationId, organizationId))
-    .for("update");
-  if (!row) throw new Error("Purchase order counter is missing");
-  const next = row.lastNumber + 1;
-  await tx
-    .update(purchaseOrderCounters)
-    .set({ lastNumber: next, updatedAt: new Date() })
-    .where(eq(purchaseOrderCounters.organizationId, organizationId));
+  const next = await nextCounterValue(tx, { kind: "purchase_order", organizationId });
   return `PO-${String(next).padStart(4, "0")}`;
 }
 

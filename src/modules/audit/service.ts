@@ -17,7 +17,7 @@ export type AuditEntry = {
   branchId?: string | null;
   actor: { type: "staff" | "platform" | "customer" | "system"; id?: string | null };
   action: AuditAction;
-  entity: { type: string; id?: string | null };
+  entity: { type: string; id?: string | null; name?: string | null };
   before?: unknown;
   after?: unknown;
   reason?: string | null;
@@ -40,6 +40,7 @@ export async function audit(tx: Tx, entry: AuditEntry): Promise<string> {
       action: entry.action,
       entityType: entry.entity.type,
       entityId: entry.entity.id ?? null,
+      entityName: entry.entity.name ?? null,
       before: entry.before === undefined ? null : (redactValue(entry.before) as never),
       after: entry.after === undefined ? null : (redactValue(entry.after) as never),
       reason: entry.reason ?? null,

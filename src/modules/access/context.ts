@@ -18,7 +18,6 @@ import { isPermissionId, limitsSchema, type PermissionId } from "./catalog";
 import { claimAtSignIn } from "./claim";
 import { homeRouteFor, reachableBranchIds, type AssignmentScope, type TenantContext } from "./evaluate";
 import {
-  permissionSetItems,
   permissionSets,
   staffAssignmentBranches,
   staffAssignmentStations,
@@ -58,7 +57,7 @@ async function loadAssignments(tx: Tx, userId: string): Promise<AssignmentScope[
   if (rows.length === 0) return [];
   const assignmentIds = rows.map((r) => r.id);
   const setIds = [...new Set(rows.map((r) => r.permissionSetId))];
-  const [branchRows, stationRows, itemRows, setRows] = await Promise.all([
+  const [branchRows, stationRows, setRows] = await Promise.all([
     tx
       .select()
       .from(staffAssignmentBranches)
@@ -67,19 +66,17 @@ async function loadAssignments(tx: Tx, userId: string): Promise<AssignmentScope[
       .select()
       .from(staffAssignmentStations)
       .where(inArray(staffAssignmentStations.assignmentId, assignmentIds)),
-    tx.select().from(permissionSetItems).where(inArray(permissionSetItems.permissionSetId, setIds)),
     tx.select().from(permissionSets).where(inArray(permissionSets.id, setIds)),
   ]);
   const unknown = new Set<string>();
   const permsBySet = new Map<string, Set<PermissionId>>();
-  for (const item of itemRows) {
-    if (!isPermissionId(item.permission)) {
-      unknown.add(item.permission);
-      continue;
+  for (const set of setRows) {
+    const granted = new Set<PermissionId>();
+    for (const permission of set.permissions) {
+      if (isPermissionId(permission)) granted.add(permission);
+      else unknown.add(permission);
     }
-    const set = permsBySet.get(item.permissionSetId) ?? new Set<PermissionId>();
-    set.add(item.permission);
-    permsBySet.set(item.permissionSetId, set);
+    permsBySet.set(set.id, granted);
   }
   if (unknown.size > 0) logger.warn("unknown permissions ignored", { permissions: [...unknown] });
   const limitsBySet = new Map(setRows.map((s) => [s.id, limitsSchema.safeParse(s.limits)]));

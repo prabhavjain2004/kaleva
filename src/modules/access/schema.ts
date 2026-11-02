@@ -34,29 +34,14 @@ export const permissionSets = pgTable(
     limits: jsonb("limits").$type<Record<string, unknown>>().notNull().default({}),
     /** The template this set was copied from, for display only. Never a live link. */
     templateKey: text("template_key"),
+    /** The permission keys this set grants. Validated against the catalog on write. */
+    permissions: text("permissions").array().notNull().default(sql`'{}'::text[]`),
     ...timestamps(),
   },
   (t) => [
     uniqueIndex("permission_sets_org_name_uq").on(t.organizationId, sql`lower(${t.name})`),
     ...tenantPolicies("permission_sets"),
     ...platformReadPolicies("permission_sets"),
-  ],
-);
-
-export const permissionSetItems = pgTable(
-  "permission_set_items",
-  {
-    permissionSetId: uuid("permission_set_id")
-      .notNull()
-      .references(() => permissionSets.id, { onDelete: "cascade" }),
-    permission: text("permission").notNull(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-  },
-  (t) => [
-    primaryKey({ columns: [t.permissionSetId, t.permission] }),
-    index("permission_set_items_org_idx").on(t.organizationId),
-    ...tenantPolicies("permission_set_items"),
-    ...platformReadPolicies("permission_set_items"),
   ],
 );
 

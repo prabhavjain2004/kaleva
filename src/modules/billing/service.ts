@@ -6,7 +6,6 @@ import { can, forTenant, type TenantContext } from "@/modules/access";
 import { assertBranchVisible } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
 import { branchSettings } from "@/modules/tenancy/schema";
-import { serviceChargeSettings } from "@/modules/taxes/schema";
 import { orders, orderLines, tableSessions } from "@/modules/orders/schema";
 import { calculateBill, type BillingLineInput, type BillDiscountInput } from "./calc";
 import {
@@ -156,15 +155,10 @@ async function computeBillTx(tx: Tx, bill: BillBasis) {
       .from(branchSettings)
       .where(eq(branchSettings.branchId, bill.branchId))
       .limit(1);
-    const [scSettings] = await tx
-      .select()
-      .from(serviceChargeSettings)
-      .where(eq(serviceChargeSettings.branchId, bill.branchId))
-      .limit(1);
     terms = {
       pricesIncludeTax: bSettings?.pricesIncludeTax ?? false,
-      serviceChargeBps: scSettings?.enabled ? scSettings.rateBp : 0,
-      serviceChargeTaxable: scSettings?.taxable ?? false,
+      serviceChargeBps: bSettings?.serviceChargeEnabled ? bSettings.serviceChargeRateBp : 0,
+      serviceChargeTaxable: bSettings?.serviceChargeTaxable ?? false,
     };
   }
 

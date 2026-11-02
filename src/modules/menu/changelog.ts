@@ -1,32 +1,31 @@
 import type { Tx } from "@/lib/db";
 import type { TenantContext } from "@/modules/access";
-import { menuChangeLog } from "./schema";
+import { audit, type MenuChangeVerb } from "@/modules/audit";
 
 /**
  * The readable history of menu changes (Tech_3.4.3). Called inside the transaction that makes the change,
- * so the two commit together. Only the fields that changed are stored.
+ * so the two commit together. Only the fields that changed are stored. Each change is one row in the audit log
+ * (action `menu.<verb>`, entity type `menu_<kind>`), so there is one place for who-did-what.
  */
 export type ChangeEntry = {
   entityType: "category" | "item" | "group" | "import" | "featured";
   entityId: string | null;
   entityName: string;
-  action: string;
+  action: MenuChangeVerb;
   before?: Record<string, unknown> | null;
   after?: Record<string, unknown> | null;
   branchId?: string | null;
 };
 
 export async function logChange(tx: Tx, ctx: TenantContext, entry: ChangeEntry): Promise<void> {
-  await tx.insert(menuChangeLog).values({
+  await audit(tx, {
     organizationId: ctx.orgId,
-    entityType: entry.entityType,
-    entityId: entry.entityId,
-    entityName: entry.entityName.slice(0, 160),
-    action: entry.action,
-    before: entry.before ?? null,
-    after: entry.after ?? null,
-    actorId: ctx.userId,
     branchId: entry.branchId ?? null,
+    actor: { type: "staff", id: ctx.userId },
+    action: `menu.${entry.action}`,
+    entity: { type: `menu_${entry.entityType}`, id: entry.entityId, name: entry.entityName.slice(0, 160) },
+    before: entry.before ?? undefined,
+    after: entry.after ?? undefined,
   });
 }
 

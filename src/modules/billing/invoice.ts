@@ -1,8 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { branches } from "@/modules/tenancy/schema";
-import { currentBusinessDate } from "@/modules/tenancy";
-import { invoiceSequences } from "./schema";
+import { currentBusinessDate, nextCounterValue } from "@/modules/tenancy";
 
 /**
  * Returns the Indian financial year string (for example '2026-27') for a business date or a date
@@ -54,37 +53,9 @@ export async function nextInvoiceNumber(
 ): Promise<{ invoiceNumber: string; invoiceDate: string; financialYear: string; sequence: number }> {
   const invoiceDate = await currentBusinessDate(tx, branchId, at);
   const financialYear = getFinancialYear(invoiceDate);
-  const now = new Date();
 
-  // Create the row for a new financial year if it is missing. Two payments arriving together for
-  // the first invoice of a year both try this, so a conflict is fine; the lock below orders them.
-  await tx
-    .insert(invoiceSequences)
-    .values({ branchId, organizationId, financialYear, lastSequence: 0, createdAt: now, updatedAt: now })
-    .onConflictDoNothing();
-
-  const [row] = await tx
-    .select()
-    .from(invoiceSequences)
-    .where(
-      and(
-        eq(invoiceSequences.branchId, branchId),
-        eq(invoiceSequences.financialYear, financialYear),
-      ),
-    )
-    .for("update");
-  if (!row) throw new Error("Invoice sequence row is missing");
-
-  const sequence = row.lastSequence + 1;
-  await tx
-    .update(invoiceSequences)
-    .set({ lastSequence: sequence, updatedAt: now })
-    .where(
-      and(
-        eq(invoiceSequences.branchId, branchId),
-        eq(invoiceSequences.financialYear, financialYear),
-      ),
-    );
+  // One upsert takes the outlet's counter for this financial year and moves it, so numbers never repeat or skip.
+  const sequence = await nextCounterValue(tx, { kind: "invoice", organizationId, branchId, period: financialYear });
 
   const [branch] = await tx
     .select({ invoiceCode: branches.invoiceCode })

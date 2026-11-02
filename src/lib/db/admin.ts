@@ -20,11 +20,9 @@ export const APPEND_ONLY_TABLES = [
   "bill_corrections",
   "order_status_history",
   "ticket_status_history",
-  "menu_change_log",
   "usage_events",
   "stock_movements",
   "loyalty_ledgers",
-  "entitlement_events",
   "subscription_refunds",
 ] as const;
 
@@ -177,9 +175,7 @@ export function grantStatements(schema: string): string {
     ${ifTable(schema, "plan_prices", `grant insert, update, delete on ${s}.plan_prices to ${platform}`)}
     ${ifTable(schema, "promo_codes", `grant insert, update, delete on ${s}.promo_codes to ${platform}`)}
     ${ifTable(schema, "branch_entitlements", `grant insert, update, delete on ${s}.branch_entitlements to ${platform}`)}
-    ${ifTable(schema, "entitlement_events", `grant insert on ${s}.entitlement_events to ${platform}`)}
     ${ifTable(schema, "subscription_payments", `grant insert, update on ${s}.subscription_payments to ${platform}`)}
-    ${ifTable(schema, "subscription_payment_lines", `grant insert, update on ${s}.subscription_payment_lines to ${platform}`)}
     ${ifTable(schema, "subscription_refunds", `grant insert on ${s}.subscription_refunds to ${platform}`)}
     ${ifTable(schema, "promo_redemptions", `grant insert on ${s}.promo_redemptions to ${platform}`)}
     ${ifTable(schema, "feature_flags", `grant insert, update, delete on ${s}.feature_flags to ${platform}`)}

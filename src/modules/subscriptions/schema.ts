@@ -4,6 +4,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgPolicy,
   pgTable,
   text,
@@ -324,28 +325,6 @@ export const tenantDeletions = pgTable(
   ],
 );
 
-/**
- * Invoice numbers for Kaleva's own subscription invoices (Tech_8.3.4): gapless per financial year,
- * taken under a row lock. Not owned by a restaurant, so only jobs and the platform role touch it.
- */
-export const serviceInvoiceSequences = pgTable(
-  "service_invoice_sequences",
-  {
-    financialYear: text("financial_year").primaryKey(),
-    lastSequence: integer("last_sequence").notNull().default(0),
-    ...timestamps(),
-  },
-  () => [
-    ...systemPolicies("service_invoice_sequences"),
-    pgPolicy("service_invoice_sequences_platform", {
-      for: "all",
-      to: kalevaPlatform,
-      using: sql`true`,
-      withCheck: sql`true`,
-    }),
-  ],
-);
-
 /** The platform role may do everything on a table the Super Admin console manages for restaurants. */
 function platformAll(table: string) {
   return pgPolicy(`${table}_platform`, {
@@ -406,33 +385,6 @@ export const ENTITLEMENT_EVENT_TYPES = [
   "refunded",
 ] as const;
 
-/** Append-only history of entitlement changes: activation, renewal, deactivation, refunds (Tech_8.2.1). */
-export const entitlementEvents = pgTable(
-  "entitlement_events",
-  {
-    id: id(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    branchId: uuid("branch_id"),
-    productSlug: text("product_slug").notNull(),
-    type: text("type").notNull(),
-    /** What changed in words a person can read, for example "Paid through 4 Dec 2026". */
-    detail: text("detail"),
-    paymentId: uuid("payment_id"),
-    actorType: text("actor_type").notNull().default("system"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index("entitlement_events_org_idx").on(t.organizationId, t.createdAt),
-    check(
-      "entitlement_events_type_chk",
-      sql`${t.type} in ('trial_started', 'trial_extended', 'activated', 'renewed', 'granted', 'deactivated', 'reactivated', 'expired', 'refunded')`,
-    ),
-    ...tenantPolicies("entitlement_events"),
-    ...systemPolicies("entitlement_events"),
-    platformAll("entitlement_events"),
-  ],
-);
-
 export const SUBSCRIPTION_PAYMENT_METHODS = ["upi", "manual"] as const;
 export const SUBSCRIPTION_PAYMENT_STATUSES = [
   "created",
@@ -485,6 +437,23 @@ export const promoCodes = pgTable(
  * into access only when a verified provider webhook (or a Super Admin recording an offline payment) marks it `succeeded`,
  * and `applied_at` makes sure that happens once however many times the webhook arrives.
  */
+/** What a payment buys: one outlet, one product, a number of days (Tech_8.3.2). Dates are ISO strings. */
+export type PaymentLine = {
+  branchId: string;
+  productId: string;
+  productSlug: string;
+  productName: string;
+  branchName: string;
+  /** Days of access this line adds. */
+  days: number;
+  listPricePaise: number;
+  discountPaise: number;
+  amountPaise: number;
+  /** The paid period this line produced, filled when the payment is applied. */
+  periodStart: string | null;
+  periodEnd: string | null;
+};
+
 export const subscriptionPayments = pgTable(
   "subscription_payments",
   {
@@ -512,6 +481,8 @@ export const subscriptionPayments = pgTable(
     createdByUserId: uuid("created_by_user_id"),
     /** For a payment recorded by a Super Admin: the written reason. */
     note: text("note"),
+    /** What the payment buys, one entry per outlet and product. */
+    lines: jsonb("lines").$type<PaymentLine[]>().notNull().default(sql`'[]'::jsonb`),
     ...timestamps(),
   },
   (t) => [
@@ -533,43 +504,6 @@ export const subscriptionPayments = pgTable(
     ...tenantPolicies("subscription_payments"),
     ...systemPolicies("subscription_payments"),
     platformAll("subscription_payments"),
-  ],
-);
-
-/** What a payment buys: one outlet, one product, a number of days (Tech_8.3.2). */
-export const subscriptionPaymentLines = pgTable(
-  "subscription_payment_lines",
-  {
-    id: id(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    paymentId: uuid("payment_id")
-      .notNull()
-      .references(() => subscriptionPayments.id, { onDelete: "cascade" }),
-    branchId: uuid("branch_id")
-      .notNull()
-      .references(() => branches.id, { onDelete: "cascade" }),
-    productId: uuid("product_id")
-      .notNull()
-      .references(() => plans.id, { onDelete: "restrict" }),
-    productSlug: text("product_slug").notNull(),
-    productName: text("product_name").notNull(),
-    branchName: text("branch_name").notNull(),
-    /** Days of access this line adds. */
-    days: integer("days").notNull(),
-    listPricePaise: paise("list_price_paise").notNull(),
-    discountPaise: paise("discount_paise").notNull().default(0),
-    amountPaise: paise("amount_paise").notNull(),
-    /** The paid period this line produced, filled when the payment is applied. */
-    periodStart: timestamp("period_start", { withTimezone: true }),
-    periodEnd: timestamp("period_end", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index("subscription_payment_lines_payment_idx").on(t.paymentId),
-    check("subscription_payment_lines_days_chk", sql`${t.days} >= 1`),
-    ...tenantPolicies("subscription_payment_lines"),
-    ...systemPolicies("subscription_payment_lines"),
-    platformAll("subscription_payment_lines"),
   ],
 );
 
@@ -623,24 +557,3 @@ export const promoRedemptions = pgTable(
   ],
 );
 
-/**
- * Which reminders and warnings have been sent (Tech_8.3.6). The key names one notice for one restaurant and one period, for
- * example `reminder:7:2026-12-04T10:00:00Z`. Inserting it first makes each notice go out exactly once, however often the
- * daily sweep runs.
- */
-export const billingNotices = pgTable(
-  "billing_notices",
-  {
-    id: id(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    dedupeKey: text("dedupe_key").notNull(),
-    kind: text("kind").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    uniqueIndex("billing_notices_key_uq").on(t.organizationId, t.dedupeKey),
-    ...tenantPolicies("billing_notices"),
-    ...systemPolicies("billing_notices"),
-    platformAll("billing_notices"),
-  ],
-);

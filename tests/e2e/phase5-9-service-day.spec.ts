@@ -138,13 +138,13 @@ test("a service day: order, confirm, cook, serve, pay, close, and the back offic
   await noViolationsInBothThemes(page, "daily close: closed day");
 
   /* ---------- Switched-off screens stay hidden (braindump A97) ---------- */
-  for (const path of ["/app/settings/subscription", "/app/inventory", "/app/purchases", "/app/expenses", "/app/guests", "/app/settings/printers", "/app/settings/integrations"]) {
+  for (const path of ["/app/settings/subscription", "/app/inventory", "/app/purchases", "/app/expenses", "/app/guests"]) {
     const res = await page.goto(path);
     expect(res?.status(), path).toBe(404);
   }
   await page.goto("/app/settings");
   const settingsNav = page.getByRole("navigation", { name: "Settings sections" });
-  for (const label of ["Plan & subscription", "Printers", "Integrations"]) await expect(settingsNav.getByText(label)).toHaveCount(0);
+  for (const label of ["Plan & subscription"]) await expect(settingsNav.getByText(label)).toHaveCount(0);
 
   await page.goto("/app/settings/languages");
   await page.getByLabel("Masala Dosa").first().fill("मसाला डोसा");

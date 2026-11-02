@@ -23,6 +23,8 @@ export const auditLogs = pgTable(
     action: text("action").notNull(),
     entityType: text("entity_type").notNull(),
     entityId: text("entity_id"),
+    /** A short readable name of the thing, so the history still makes sense after it is deleted (menu changes). */
+    entityName: text("entity_name"),
     /** Old and new values with personal data redacted. */
     before: jsonb("before").$type<unknown>(),
     after: jsonb("after").$type<unknown>(),

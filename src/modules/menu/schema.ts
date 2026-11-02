@@ -6,7 +6,7 @@ import {
   index,
   integer,
   jsonb,
-  pgPolicy,
+  
   pgTable,
   primaryKey,
   smallint,
@@ -19,8 +19,8 @@ import {
 import { id, organizationId, paise, timestamps } from "../../lib/db/columns";
 import {
   branchPolicies,
-  currentOrg,
-  kalevaApp,
+  
+  
   platformReadPolicies,
   tenantPolicies,
 } from "../../lib/db/rls";
@@ -39,6 +39,9 @@ export type MenuStatus = (typeof MENU_STATUSES)[number];
 
 export const DIETARY_MARKS = ["veg", "non_veg", "egg"] as const;
 
+export type CategoryTranslations = Record<string, { name: string }>;
+export type ItemTranslations = Record<string, { name: string; description: string | null }>;
+
 export const menuCategories = pgTable(
   "menu_categories",
   {
@@ -49,6 +52,8 @@ export const menuCategories = pgTable(
     name: text("name").notNull(),
     sortOrder: integer("sort_order").notNull().default(0),
     status: text("status").notNull().default("draft"),
+    /** The name in other languages, by language code (currently `hi`). Guests see the default text when none exists. */
+    translations: jsonb("translations").$type<CategoryTranslations>().notNull().default(sql`'{}'::jsonb`),
     ...timestamps(),
   },
   (t) => [
@@ -92,6 +97,8 @@ export const menuItems = pgTable(
     available: boolean("available").notNull().default(true),
     /** When it was switched to sold out, for the optional daily reset (Tech_3.2.2). */
     soldOutAt: timestamp("sold_out_at", { withTimezone: true }),
+    /** The name and description in other languages, by language code (currently `hi`). Guests see the default text when none exists. */
+    translations: jsonb("translations").$type<ItemTranslations>().notNull().default(sql`'{}'::jsonb`),
     ...timestamps(),
   },
   (t) => [
@@ -239,47 +246,6 @@ export const itemModifierGroups = pgTable(
 );
 
 /**
- * A history people can read: who changed what, and when (Tech_3.4.3). Order lines keep their own
- * snapshots, so this table is never needed to rebuild an order (HLD_3.4.2).
- */
-export const menuChangeLog = pgTable(
-  "menu_change_log",
-  {
-    id: id(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    /** `category`, `item`, `group` or `import`. */
-    entityType: text("entity_type").notNull(),
-    entityId: uuid("entity_id"),
-    /** Short readable name of the thing, so the history still makes sense after a delete. */
-    entityName: text("entity_name").notNull(),
-    action: text("action").notNull(),
-    /** Only the fields that changed. */
-    before: jsonb("before"),
-    after: jsonb("after"),
-    actorId: uuid("actor_id"),
-    /** Set when the change applies to one outlet only (an override or a sold-out switch). */
-    branchId: uuid("branch_id"),
-    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index("menu_change_log_org_idx").on(t.organizationId, t.occurredAt.desc()),
-    index("menu_change_log_entity_idx").on(t.organizationId, t.entityType, t.entityId),
-    // Append-only for the runtime role: it may read and add rows, never edit or remove them.
-    pgPolicy("menu_change_log_read", {
-      for: "select",
-      to: kalevaApp,
-      using: sql`organization_id = ${currentOrg}`,
-    }),
-    pgPolicy("menu_change_log_insert", {
-      for: "insert",
-      to: kalevaApp,
-      withCheck: sql`organization_id = ${currentOrg}`,
-    }),
-    ...platformReadPolicies("menu_change_log"),
-  ],
-);
-
-/**
  * Outlet differences (Tech_3.2.1). A value that is set here wins for that outlet; a null value means the
  * restaurant-wide value applies. This is the only inheritance rule (HLD_3.1.1).
  *
@@ -363,26 +329,6 @@ export const branchModifierOverrides = pgTable(
     }).onDelete("cascade"),
     ...branchPolicies("branch_modifier_overrides"),
     ...platformReadPolicies("branch_modifier_overrides"),
-  ],
-);
-
-/** Per-outlet menu settings: whether sold-out switches reset at the start of the next business day. */
-export const branchMenuSettings = pgTable(
-  "branch_menu_settings",
-  {
-    branchId: uuid("branch_id").primaryKey(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    resetSoldOutDaily: boolean("reset_sold_out_daily").notNull().default(false),
-    ...timestamps(),
-  },
-  (t) => [
-    foreignKey({
-      name: "branch_menu_settings_branch_fk",
-      columns: [t.branchId, t.organizationId],
-      foreignColumns: [branches.id, branches.organizationId],
-    }).onDelete("cascade"),
-    ...branchPolicies("branch_menu_settings"),
-    ...platformReadPolicies("branch_menu_settings"),
   ],
 );
 

@@ -19,7 +19,6 @@ import { can, holdsAll, reachableBranchIds, type TenantContext } from "./evaluat
 import { flatten } from "./sets";
 import {
   invitations,
-  permissionSetItems,
   permissionSets,
   staffAssignmentBranches,
   staffAssignmentStations,
@@ -57,16 +56,12 @@ export type AssignmentInput = z.infer<typeof assignmentInputSchema>;
 
 async function loadSetPermissions(tx: Tx, setId: string): Promise<PermissionId[]> {
   const [set] = await tx
-    .select({ id: permissionSets.id })
+    .select({ permissions: permissionSets.permissions })
     .from(permissionSets)
     .where(eq(permissionSets.id, setId))
     .limit(1);
   if (!set) throw AppError.notFound("We could not find that access level.");
-  const items = await tx
-    .select({ p: permissionSetItems.permission })
-    .from(permissionSetItems)
-    .where(eq(permissionSetItems.permissionSetId, setId));
-  return items.map((i) => i.p).filter(isPermissionId);
+  return set.permissions.filter(isPermissionId);
 }
 
 /** Outlets must exist in the organisation and, for people who are not Admins, within the caller's own reach. */

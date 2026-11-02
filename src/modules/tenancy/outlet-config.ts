@@ -1,9 +1,9 @@
-import { and, eq, gte, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { isUuid } from "@/lib/id";
 import { addDays, businessDate, DEFAULT_CUTOFF, DEFAULT_TIMEZONE, localDate } from "@/lib/time";
-import { branchHours, branchSettings, branchSpecialHours, branches, organizations } from "./schema";
+import { branchSettings, branches, organizations } from "./schema";
 import { isOpenNow, type HoursInterval, type OpenSchedule, type SpecialDay } from "./hours";
 
 /**
@@ -122,59 +122,67 @@ export async function updateBranchSettingsValues(
   await tx.update(branchSettings).set({ ...patch, updatedAt: new Date() }).where(eq(branchSettings.branchId, branchId));
 }
 
+/** The outlet's weekly hours, in weekday and opening order. */
 export async function listHours(tx: Tx, branchId: string): Promise<HoursInterval[]> {
-  const rows = await tx
-    .select()
-    .from(branchHours)
-    .where(eq(branchHours.branchId, branchId))
-    .orderBy(branchHours.weekday, branchHours.opensAt);
-  return rows.map((r) => ({ weekday: r.weekday, opensAt: r.opensAt, closesAt: r.closesAt }));
+  const [row] = await tx.select({ hours: branchSettings.weeklyHours }).from(branchSettings).where(eq(branchSettings.branchId, branchId)).limit(1);
+  return [...(row?.hours ?? [])]
+    .map((h) => ({ weekday: h.weekday, opensAt: h.opensAt, closesAt: h.closesAt }))
+    .sort((a, b) => a.weekday - b.weekday || a.opensAt.localeCompare(b.opensAt));
 }
 
+/** Replaces the weekly hours. The caller has already checked them (`validateHours`). */
 export async function replaceHours(
   tx: Tx,
   organizationId: string,
   branchId: string,
   intervals: readonly HoursInterval[],
 ): Promise<void> {
-  await tx.delete(branchHours).where(and(eq(branchHours.branchId, branchId), eq(branchHours.organizationId, organizationId)));
-  if (intervals.length > 0) {
-    await tx
-      .insert(branchHours)
-      .values(intervals.map((i) => ({ organizationId, branchId, weekday: i.weekday, opensAt: i.opensAt, closesAt: i.closesAt })));
-  }
+  await insertBranchSettings(tx, organizationId, branchId);
+  const weeklyHours = intervals.map((i) => ({ weekday: i.weekday, opensAt: i.opensAt, closesAt: i.closesAt }));
+  await tx.update(branchSettings).set({ weeklyHours, updatedAt: new Date() }).where(eq(branchSettings.branchId, branchId));
+}
+
+async function lockSpecialHours(tx: Tx, organizationId: string, branchId: string): Promise<SpecialDay[]> {
+  await insertBranchSettings(tx, organizationId, branchId);
+  const [row] = await tx
+    .select({ days: branchSettings.specialHours })
+    .from(branchSettings)
+    .where(eq(branchSettings.branchId, branchId))
+    .for("update")
+    .limit(1);
+  return (row?.days ?? []).map((d) => ({ date: d.date, closed: d.closed, opensAt: d.opensAt, closesAt: d.closesAt, note: d.note }));
 }
 
 /** Special hours from a date onwards, soonest first. */
 export async function listSpecialHours(tx: Tx, branchId: string, fromDate = "0000-01-01"): Promise<SpecialDay[]> {
-  const rows = await tx
-    .select()
-    .from(branchSpecialHours)
-    .where(and(eq(branchSpecialHours.branchId, branchId), gte(branchSpecialHours.date, fromDate)))
-    .orderBy(branchSpecialHours.date);
-  return rows.map((r) => ({ date: r.date, closed: r.closed, opensAt: r.opensAt, closesAt: r.closesAt, note: r.note }));
+  const [row] = await tx.select({ days: branchSettings.specialHours }).from(branchSettings).where(eq(branchSettings.branchId, branchId)).limit(1);
+  return (row?.days ?? [])
+    .filter((d) => d.date >= fromDate)
+    .map((d) => ({ date: d.date, closed: d.closed, opensAt: d.opensAt, closesAt: d.closesAt, note: d.note }))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** One row per outlet and date: saving a date again replaces what was there. */
+/** One entry per outlet and date: saving a date again replaces what was there. */
 export async function upsertSpecialHours(tx: Tx, organizationId: string, branchId: string, day: SpecialDay): Promise<void> {
-  const values = {
-    closed: day.closed,
-    opensAt: day.closed ? null : day.opensAt,
-    closesAt: day.closed ? null : day.closesAt,
-    note: day.note,
-  };
-  await tx
-    .insert(branchSpecialHours)
-    .values({ organizationId, branchId, date: day.date, ...values })
-    .onConflictDoUpdate({ target: [branchSpecialHours.branchId, branchSpecialHours.date], set: { ...values, updatedAt: new Date() } });
+  const days = await lockSpecialHours(tx, organizationId, branchId);
+  const entry = { date: day.date, closed: day.closed, opensAt: day.closed ? null : day.opensAt, closesAt: day.closed ? null : day.closesAt, note: day.note };
+  const specialHours = [...days.filter((d) => d.date !== day.date), entry].sort((a, b) => a.date.localeCompare(b.date));
+  await tx.update(branchSettings).set({ specialHours, updatedAt: new Date() }).where(eq(branchSettings.branchId, branchId));
 }
 
 export async function deleteSpecialHours(tx: Tx, branchId: string, date: string): Promise<boolean> {
-  const gone = await tx
-    .delete(branchSpecialHours)
-    .where(and(eq(branchSpecialHours.branchId, branchId), eq(branchSpecialHours.date, date)))
-    .returning({ id: branchSpecialHours.id });
-  return gone.length > 0;
+  const [row] = await tx
+    .select({ days: branchSettings.specialHours, organizationId: branchSettings.organizationId })
+    .from(branchSettings)
+    .where(eq(branchSettings.branchId, branchId))
+    .for("update")
+    .limit(1);
+  if (!row || !row.days.some((d) => d.date === date)) return false;
+  await tx
+    .update(branchSettings)
+    .set({ specialHours: row.days.filter((d) => d.date !== date), updatedAt: new Date() })
+    .where(eq(branchSettings.branchId, branchId));
+  return true;
 }
 
 export async function getOpenOverride(tx: Tx, branchId: string): Promise<{ on: boolean; since: Date | null }> {
@@ -266,6 +274,6 @@ export async function countOutlets(tx: Tx): Promise<number> {
 }
 
 export async function countHourIntervals(tx: Tx): Promise<number> {
-  const [row] = await tx.select({ n: sql<number>`count(*)::int` }).from(branchHours);
+  const [row] = await tx.select({ n: sql<number>`coalesce(sum(jsonb_array_length(${branchSettings.weeklyHours})), 0)::int` }).from(branchSettings);
   return row?.n ?? 0;
 }

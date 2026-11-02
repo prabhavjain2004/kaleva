@@ -5,6 +5,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgPolicy,
   pgTable,
   text,
@@ -13,16 +14,35 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { id, organizationId, timestamps } from "../../lib/db/columns";
+import { id, organizationId, paise, timestamps } from "../../lib/db/columns";
 import {
   currentOrg,
   currentUser,
   kalevaApp,
   kalevaPlatform,
   platformReadPolicies,
+  systemPolicies,
   tenantPolicies,
 } from "../../lib/db/rls";
 import { sessions, users } from "../identity/schema";
+
+/** Setup wizard state. Step statuses are `done`, `skipped` or absent (not reached). */
+export type OnboardingState = {
+  steps: Record<string, "done" | "skipped">;
+  currentStep: string;
+  startedAt: string;
+  completedAt: string | null;
+  /** The steps whose screen has been shown at least once, for the funnel (Tech_2.1.3). */
+  viewed: string[];
+  /** When a step was last completed or skipped. Used to say "Welcome back". */
+  updatedAt: string;
+};
+
+/** One opening interval. A close time not after the open time ends the next day. Weekday 1 is Monday, 7 is Sunday. */
+export type WeeklyHoursInterval = { weekday: number; opensAt: string; closesAt: string };
+
+/** One date with its own times. On that date it replaces the weekly hours. `closed` means shut all day. */
+export type SpecialHoursDay = { date: string; closed: boolean; opensAt: string | null; closesAt: string | null; note: string | null };
 
 /**
  * Tenancy (Tech_1.2.1). An organisation is one restaurant business. It owns its outlets
@@ -52,6 +72,14 @@ export const organizations = pgTable(
     gstin: text("gstin"),
     /** Set when the owner has made the tax decision (registered or not), for the go-live checklist. */
     taxDecisionAt: timestamp("tax_decision_at", { withTimezone: true }),
+    /** Where the owner is in the setup wizard (Tech_2.1.1). Empty until onboarding starts. */
+    onboarding: jsonb("onboarding").$type<OnboardingState>(),
+    /** Back office settings shared by stock, purchasing and expenses. Manual write-offs and transfers may take stock below zero (Tech_9.1.3). */
+    allowNegativeStock: boolean("allow_negative_stock").notNull().default(false),
+    /** A purchase order above this needs an Admin to send it. Empty means no limit. */
+    purchaseApprovalAbovePaise: paise("purchase_approval_above_paise"),
+    /** An expense above this needs someone else to approve it. Empty means no limit. */
+    expenseApprovalAbovePaise: paise("expense_approval_above_paise"),
     ...timestamps(),
   },
   (t) => [
@@ -145,6 +173,16 @@ export const branchSettings = pgTable(
     /** "Open now" switch. While on, the outlet counts as open whatever its hours say. Not copied to a new outlet. */
     openOverride: boolean("open_override").notNull().default(false),
     openOverrideSince: timestamp("open_override_since", { withTimezone: true }),
+    /** Opening hours (Tech_2.2.2): several intervals per weekday. Validated by the app on every save. */
+    weeklyHours: jsonb("weekly_hours").$type<WeeklyHoursInterval[]>().notNull().default(sql`'[]'::jsonb`),
+    /** Special hours: one entry per date, for a festive night or a holiday. */
+    specialHours: jsonb("special_hours").$type<SpecialHoursDay[]>().notNull().default(sql`'[]'::jsonb`),
+    /** Whether sold-out switches reset at the start of the next business day. */
+    resetSoldOutDaily: boolean("reset_sold_out_daily").notNull().default(false),
+    /** Service charge (Tech_2.6.3). Off by default. Its tax treatment is unreviewed (HLD_2.6.2). */
+    serviceChargeEnabled: boolean("service_charge_enabled").notNull().default(false),
+    serviceChargeRateBp: integer("service_charge_rate_bp").notNull().default(0),
+    serviceChargeTaxable: boolean("service_charge_taxable").notNull().default(false),
     ...timestamps(),
   },
   (t) => [
@@ -153,67 +191,9 @@ export const branchSettings = pgTable(
     index("branch_settings_org_idx").on(t.organizationId),
     check("branch_settings_timeout_chk", sql`${t.confirmationTimeoutMinutes} between 1 and 120`),
     check("branch_settings_stale_chk", sql`${t.staleSessionAlertHours} between 1 and 48`),
+    check("branch_settings_service_charge_chk", sql`${t.serviceChargeRateBp} between 0 and 3000`),
     ...tenantPolicies("branch_settings"),
     ...platformReadPolicies("branch_settings"),
-  ],
-);
-
-/**
- * Opening hours (Tech_2.2.2): several intervals per weekday. An interval whose close time is not after its
- * open time ends the next day ("closes 1:00 am next day"). Weekday 1 is Monday, 7 is Sunday.
- */
-export const branchHours = pgTable(
-  "branch_hours",
-  {
-    id: id(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    branchId: uuid("branch_id").notNull(),
-    weekday: integer("weekday").notNull(),
-    opensAt: text("opens_at").notNull(),
-    closesAt: text("closes_at").notNull(),
-    ...timestamps(),
-  },
-  (t) => [
-    // The outlet must belong to the same restaurant: a row can never point at another restaurant's outlet.
-    foreignKey({ name: "branch_hours_branch_org_fk", columns: [t.branchId, t.organizationId], foreignColumns: [branches.id, branches.organizationId] }).onDelete("cascade"),
-    index("branch_hours_branch_idx").on(t.branchId, t.weekday),
-    check("branch_hours_weekday_chk", sql`${t.weekday} between 1 and 7`),
-    check("branch_hours_opens_chk", sql`${t.opensAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
-    check("branch_hours_closes_chk", sql`${t.closesAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
-    ...tenantPolicies("branch_hours"),
-    ...platformReadPolicies("branch_hours"),
-  ],
-);
-
-/**
- * Special hours: one date with its own times, for a festive night or a holiday. On that date the row replaces the
- * weekly hours. `closed` means shut all day, otherwise a close time not after the open time ends the next day.
- */
-export const branchSpecialHours = pgTable(
-  "branch_special_hours",
-  {
-    id: id(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    branchId: uuid("branch_id").notNull(),
-    /** Local date at the outlet, YYYY-MM-DD. */
-    date: text("date").notNull(),
-    closed: boolean("closed").notNull().default(false),
-    opensAt: text("opens_at"),
-    closesAt: text("closes_at"),
-    note: text("note"),
-    ...timestamps(),
-  },
-  (t) => [
-    foreignKey({ name: "branch_special_hours_branch_org_fk", columns: [t.branchId, t.organizationId], foreignColumns: [branches.id, branches.organizationId] }).onDelete("cascade"),
-    unique("branch_special_hours_branch_date_uq").on(t.branchId, t.date),
-    index("branch_special_hours_org_idx").on(t.organizationId),
-    check("branch_special_hours_date_chk", sql`${t.date} ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'`),
-    check(
-      "branch_special_hours_times_chk",
-      sql`(${t.closed} and ${t.opensAt} is null and ${t.closesAt} is null) or (not ${t.closed} and ${t.opensAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.closesAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.opensAt} <> ${t.closesAt})`,
-    ),
-    ...tenantPolicies("branch_special_hours"),
-    ...platformReadPolicies("branch_special_hours"),
   ],
 );
 
@@ -293,9 +273,42 @@ export const sessionOrganizations = pgTable(
   ],
 );
 
+export const COUNTER_KINDS = ["order_number", "order_token", "invoice", "purchase_order", "service_invoice"] as const;
+export type CounterKind = (typeof COUNTER_KINDS)[number];
+
+/**
+ * Every running number the app hands out, in one table: the short order number and counter token per outlet and
+ * business day, invoice numbers per outlet and financial year, purchase order numbers per restaurant, and Kaleva's own
+ * invoice numbers per financial year (those belong to no restaurant, so their organisation is empty). `key` is built by
+ * `counterKey` and is what the increment locks on. An increment is one upsert, so two requests can never get the same number.
+ */
+export const counters = pgTable(
+  "counters",
+  {
+    key: text("key").primaryKey(),
+    organizationId: uuid("organization_id").references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id"),
+    kind: text("kind").notNull(),
+    /** The business date, financial year or empty, depending on the kind. */
+    period: text("period").notNull().default(""),
+    value: integer("value").notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    // The outlet must belong to the same restaurant. Rows with no outlet skip this check.
+    foreignKey({ name: "counters_branch_org_fk", columns: [t.branchId, t.organizationId], foreignColumns: [branches.id, branches.organizationId] }).onDelete("cascade"),
+    index("counters_org_idx").on(t.organizationId),
+    check("counters_kind_chk", sql`${t.kind} in ('order_number', 'order_token', 'invoice', 'purchase_order', 'service_invoice')`),
+    check("counters_value_chk", sql`${t.value} >= 0`),
+    ...tenantPolicies("counters"),
+    // Jobs and Kaleva's own invoice numbers work across restaurants.
+    ...systemPolicies("counters"),
+    // The platform role only ever needs Kaleva's own invoice numbers, which have no restaurant.
+    pgPolicy("counters_platform", { for: "all", to: kalevaPlatform, using: sql`organization_id is null`, withCheck: sql`organization_id is null` }),
+  ],
+);
+
 export type OrganizationRow = typeof organizations.$inferSelect;
 export type BranchRow = typeof branches.$inferSelect;
 export type BranchSettingsRow = typeof branchSettings.$inferSelect;
-export type BranchHoursRow = typeof branchHours.$inferSelect;
-export type BranchSpecialHoursRow = typeof branchSpecialHours.$inferSelect;
 export type MembershipRow = typeof organizationMemberships.$inferSelect;

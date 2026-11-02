@@ -6,13 +6,13 @@ import { defineService } from "@/lib/http/pipeline";
 import { requireUuid } from "@/lib/id";
 import { branchesWith, can, forTenant, type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
-import { assertBranchVisible, listBranchesInScope } from "@/modules/tenancy";
+import { assertBranchVisible, insertBranchSettings, listBranchesInScope } from "@/modules/tenancy";
+import { branchSettings } from "@/modules/tenancy/schema";
 import { logChange } from "./changelog";
 import { requireBranchPermission, requireMenuView } from "./guard";
 import { MAX_PRICE_PAISE, parseInput } from "./input";
 import {
   branchItemOverrides,
-  branchMenuSettings,
   branchModifierOverrides,
   itemVariants,
   menuItems,
@@ -537,8 +537,8 @@ export const getResetSoldOutDaily = defineService(
       await assertBranchVisible(tx, branchId);
       const [row] = await tx
         .select()
-        .from(branchMenuSettings)
-        .where(eq(branchMenuSettings.branchId, branchId))
+        .from(branchSettings)
+        .where(eq(branchSettings.branchId, branchId))
         .limit(1);
       return row?.resetSoldOutDaily ?? false;
     });
@@ -552,13 +552,8 @@ export const setResetSoldOutDaily = defineService(
     if (typeof enabled !== "boolean") throw AppError.validation("Choose on or off.");
     await mutateBranch(ctx, branchId, async (tx) => {
       await assertBranchVisible(tx, branchId);
-      await tx
-        .insert(branchMenuSettings)
-        .values({ organizationId: ctx.orgId, branchId, resetSoldOutDaily: enabled })
-        .onConflictDoUpdate({
-          target: branchMenuSettings.branchId,
-          set: { resetSoldOutDaily: enabled },
-        });
+      await insertBranchSettings(tx, ctx.orgId, branchId);
+      await tx.update(branchSettings).set({ resetSoldOutDaily: enabled, updatedAt: new Date() }).where(eq(branchSettings.branchId, branchId));
       await logChange(tx, ctx, {
         entityType: "item",
         entityId: null,

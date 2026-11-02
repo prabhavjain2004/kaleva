@@ -1,3 +1,4 @@
+export { counterKey, lockCounterValue, nextCounterValue, setCounterValue } from "./counters";
 export {
   countActiveMemberships,
   createBranchRow,

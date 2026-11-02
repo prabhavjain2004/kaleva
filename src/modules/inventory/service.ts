@@ -8,8 +8,8 @@ import { audit } from "@/modules/audit";
 import { menuItems } from "@/modules/menu/schema";
 import { requireEntitlement } from "@/modules/subscriptions";
 import { assertBranchVisible } from "@/modules/tenancy";
+import { organizations } from "@/modules/tenancy/schema";
 import {
-  backOfficeSettings,
   ingredients,
   recipes,
   stockLocations,
@@ -87,11 +87,7 @@ export async function onHandMilli(tx: Tx, ingredientId: string, branchId?: strin
 }
 
 async function getSettings(tx: Tx, organizationId: string) {
-  const [row] = await tx
-    .select()
-    .from(backOfficeSettings)
-    .where(eq(backOfficeSettings.organizationId, organizationId))
-    .limit(1);
+  const [row] = await tx.select().from(organizations).where(eq(organizations.id, organizationId)).limit(1);
   return {
     allowNegativeStock: row?.allowNegativeStock ?? false,
     purchaseApprovalAbovePaise: row?.purchaseApprovalAbovePaise ?? null,
@@ -680,13 +676,7 @@ export const saveBackOfficeSettings = defineService(
       }
     }
     await forTenant(ctx, async (tx) => {
-      await tx
-        .insert(backOfficeSettings)
-        .values({ organizationId: ctx.orgId, ...input })
-        .onConflictDoUpdate({
-          target: backOfficeSettings.organizationId,
-          set: { ...input, updatedAt: new Date() },
-        });
+      await tx.update(organizations).set({ ...input, updatedAt: new Date() }).where(eq(organizations.id, ctx.orgId));
       await audit(tx, {
         organizationId: ctx.orgId,
         actor: { type: "staff", id: ctx.userId },

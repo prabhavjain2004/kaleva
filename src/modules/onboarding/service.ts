@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/lib/db";
 import { withScope } from "@/lib/db/scope";
@@ -18,8 +18,8 @@ import {
   updateOrganizationProfile,
   type OrganizationProfile,
 } from "@/modules/tenancy";
+import { organizations, type OnboardingState as StoredOnboarding } from "@/modules/tenancy/schema";
 import { hasPublishedMenu } from "./checklist";
-import { onboardingEvents, onboardingProgress } from "./schema";
 import {
   MENU_START_VALUES,
   OUTLET_BAND_VALUES,
@@ -72,7 +72,7 @@ export const createOrganization = defineService(
       await seedDefaultSets(tx, orgId);
       await setUpNewOutlet(tx, orgId, { id: branch.id, name: branchName });
       await insertPublicPageSettings(tx, orgId);
-      await tx.insert(onboardingProgress).values({ organizationId: orgId }).onConflictDoNothing();
+      await tx.update(organizations).set({ onboarding: freshOnboarding() }).where(eq(organizations.id, orgId));
       await audit(tx, {
         organizationId: orgId,
         actor: { type: "staff", id: userId },
@@ -110,11 +110,27 @@ export type OnboardingState = {
   welcomeBack: boolean;
 };
 
-async function loadProgress(tx: Tx, organizationId: string) {
-  await tx.insert(onboardingProgress).values({ organizationId }).onConflictDoNothing();
-  const [row] = await tx.select().from(onboardingProgress).where(eq(onboardingProgress.organizationId, organizationId)).limit(1);
-  if (!row) throw new Error("Onboarding progress row is missing");
-  return row;
+/** A new restaurant starts at the first step with nothing done. */
+function freshOnboarding(now = new Date()): StoredOnboarding {
+  return { steps: {}, currentStep: "about", startedAt: now.toISOString(), completedAt: null, viewed: [], updatedAt: now.toISOString() };
+}
+
+/**
+ * The saved wizard state, kept on the restaurant's own row. Made the first time it is asked for. With `lock` the row is
+ * held until the transaction ends, so two tabs cannot lose each other's progress.
+ */
+async function loadProgress(tx: Tx, organizationId: string, lock = false): Promise<StoredOnboarding> {
+  const query = tx.select({ onboarding: organizations.onboarding }).from(organizations).where(eq(organizations.id, organizationId)).limit(1);
+  const [row] = await (lock ? query.for("update") : query);
+  if (!row) throw AppError.notFound("We could not find that restaurant.");
+  if (row.onboarding) return { ...freshOnboarding(), ...row.onboarding };
+  const fresh = freshOnboarding();
+  await tx.update(organizations).set({ onboarding: fresh }).where(eq(organizations.id, organizationId));
+  return fresh;
+}
+
+async function saveProgress(tx: Tx, organizationId: string, state: StoredOnboarding): Promise<void> {
+  await tx.update(organizations).set({ onboarding: state }).where(eq(organizations.id, organizationId));
 }
 
 /** A restaurant that already has a published dish has done the menu step, whatever the saved row says. */
@@ -138,7 +154,7 @@ export const getOnboarding = defineService("onboarding.getOnboarding", async (ct
       status: (statuses[s.id] ?? "todo") as StepStatus | "todo",
     }));
     const left = minutesLeft(statuses, profile);
-    const idleMs = Date.now() - progress.updatedAt.getTime();
+    const idleMs = Date.now() - new Date(progress.updatedAt).getTime();
     return {
       profile,
       statuses,
@@ -146,7 +162,7 @@ export const getOnboarding = defineService("onboarding.getOnboarding", async (ct
       steps,
       minutesLeft: left,
       minutesLeftLabel: describeMinutesLeft(left),
-      startedAt: progress.startedAt.toISOString(),
+      startedAt: progress.startedAt,
       completed: next === null,
       welcomeBack: Object.keys(statuses).length > 0 && idleMs > 10 * 60 * 1000,
     };
@@ -158,13 +174,9 @@ export const recordStepViewed = defineService("onboarding.recordStepViewed", asy
   requireAdmin(ctx);
   if (!stepDefinition(step)) return;
   await forTenant(ctx, async (tx) => {
-    const [seen] = await tx
-      .select({ id: onboardingEvents.id })
-      .from(onboardingEvents)
-      .where(and(eq(onboardingEvents.step, step), eq(onboardingEvents.event, "viewed")))
-      .limit(1);
-    if (seen) return;
-    await tx.insert(onboardingEvents).values({ organizationId: ctx.orgId, step, event: "viewed" });
+    const state = await loadProgress(tx, ctx.orgId, true);
+    if (state.viewed.includes(step)) return;
+    await saveProgress(tx, ctx.orgId, { ...state, viewed: [...state.viewed, step] });
   });
 });
 
@@ -180,14 +192,7 @@ export const completeStep = defineService(
     if (!def?.shipped) throw AppError.notFound("We could not find that step.");
     if (status === "skipped" && def.requiredForGoLive) throw AppError.validation(`${def.title} is needed before you can take orders.`);
     return forTenant(ctx, async (tx) => {
-      await loadProgress(tx, ctx.orgId);
-      const [row] = await tx
-        .select()
-        .from(onboardingProgress)
-        .where(eq(onboardingProgress.organizationId, ctx.orgId))
-        .for("update")
-        .limit(1);
-      if (!row) throw new Error("Onboarding progress row is missing");
+      const row = await loadProgress(tx, ctx.orgId, true);
       const profile = await getOrganizationProfile(tx, ctx.orgId);
       if (!profile) throw AppError.notFound("We could not find that restaurant.");
       if (step === "menu" && status === "done" && !(await hasPublishedMenu(tx))) {
@@ -195,11 +200,8 @@ export const completeStep = defineService(
       }
       const steps = { ...(await withMenuDone(tx, row.steps as Record<string, StepStatus>)), [step]: status };
       const next = nextStep(steps, profile);
-      await tx
-        .update(onboardingProgress)
-        .set({ steps, currentStep: next ?? step, completedAt: next === null ? new Date() : null, updatedAt: new Date() })
-        .where(eq(onboardingProgress.organizationId, ctx.orgId));
-      await tx.insert(onboardingEvents).values({ organizationId: ctx.orgId, step, event: status === "done" ? "completed" : "skipped" });
+      const now = new Date().toISOString();
+      await saveProgress(tx, ctx.orgId, { ...row, steps, currentStep: next ?? step, completedAt: next === null ? now : null, updatedAt: now });
       return { next };
     });
   },
@@ -268,13 +270,14 @@ export const saveProfile = defineService("onboarding.saveProfile", async (ctx: T
 
 /** Funnel numbers for the platform console: how many restaurants viewed, finished or skipped each step (Tech_2.1.3). */
 export async function funnelCounts(tx: Tx): Promise<Array<{ step: string; event: string; restaurants: number }>> {
-  const rows = await tx
-    .select({
-      step: onboardingEvents.step,
-      event: onboardingEvents.event,
-      restaurants: sql<number>`count(distinct ${onboardingEvents.organizationId})::int`,
-    })
-    .from(onboardingEvents)
-    .groupBy(onboardingEvents.step, onboardingEvents.event);
-  return rows;
+  const res = await tx.execute(sql`
+    select step, event, count(distinct organization_id)::int as restaurants from (
+      select o.id as organization_id, v.step as step, 'viewed' as event
+        from organizations o, jsonb_array_elements_text(coalesce(o.onboarding->'viewed', '[]'::jsonb)) as v(step)
+      union all
+      select o.id, s.key, case when s.value = 'done' then 'completed' else 'skipped' end
+        from organizations o, jsonb_each_text(coalesce(o.onboarding->'steps', '{}'::jsonb)) as s(key, value)
+    ) events
+    group by step, event`);
+  return res.rows as Array<{ step: string; event: string; restaurants: number }>;
 }

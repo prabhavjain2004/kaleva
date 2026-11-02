@@ -1,10 +1,10 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { emitEvent } from "@/lib/outbox";
 import type { PricedCart, PricingSettings } from "@/modules/pricing";
+import { lockCounterValue, nextCounterValue, setCounterValue } from "@/modules/tenancy";
 import {
-  branchCounters,
   orderLines,
   orderStatusHistory,
   orders,
@@ -22,16 +22,7 @@ export async function nextOrderNumber(
   branchId: string,
   date: string,
 ): Promise<number> {
-  const [row] = await tx
-    .insert(branchCounters)
-    .values({ organizationId, branchId, businessDate: date, lastNumber: 1 })
-    .onConflictDoUpdate({
-      target: [branchCounters.branchId, branchCounters.businessDate],
-      set: { lastNumber: sql`${branchCounters.lastNumber} + 1` },
-    })
-    .returning({ n: branchCounters.lastNumber });
-  if (!row) throw new Error("Order counter returned no row");
-  return row.n;
+  return nextCounterValue(tx, { kind: "order_number", organizationId, branchId, period: date });
 }
 
 /**
@@ -45,16 +36,8 @@ export async function allocateToken(
   branchId: string,
   date: string,
 ): Promise<number> {
-  const [counter] = await tx
-    .insert(branchCounters)
-    .values({ organizationId, branchId, businessDate: date, lastNumber: 0, lastToken: 0 })
-    .onConflictDoUpdate({
-      target: [branchCounters.branchId, branchCounters.businessDate],
-      // Changes nothing; it only takes the row lock until this transaction ends.
-      set: { lastToken: sql`${branchCounters.lastToken}` },
-    })
-    .returning({ last: branchCounters.lastToken });
-  if (!counter) throw new Error("Token counter returned no row");
+  // Taking the counter first locks it until this transaction ends, so two orders placed together get different tokens.
+  const lastToken = await lockCounterValue(tx, { kind: "order_token", organizationId, branchId, period: date });
   const held = await tx
     .select({ token: orders.tokenNumber })
     .from(orders)
@@ -62,14 +45,11 @@ export async function allocateToken(
       and(eq(orders.branchId, branchId), inArray(orders.status, [...TOKEN_HOLDING_STATUSES])),
     );
   const inUse = new Set(held.flatMap((h) => (h.token === null ? [] : [h.token])));
-  const token = pickFreeToken(counter.last, inUse);
+  const token = pickFreeToken(lastToken, inUse);
   if (token === null) {
     throw AppError.rule("Every counter token is in use right now. Collect a few orders and try again.");
   }
-  await tx
-    .update(branchCounters)
-    .set({ lastToken: token })
-    .where(and(eq(branchCounters.branchId, branchId), eq(branchCounters.businessDate, date)));
+  await setCounterValue(tx, { kind: "order_token", organizationId, branchId, period: date }, token);
   return token;
 }
 

@@ -5,7 +5,7 @@ import {
   date,
   foreignKey,
   index,
-  integer,
+  
   numeric,
   pgTable,
   text,
@@ -48,19 +48,6 @@ export const suppliers = pgTable(
 
 export const PO_STATUSES = ["draft", "sent", "partially_received", "received", "cancelled"] as const;
 export type PoStatus = (typeof PO_STATUSES)[number];
-
-/** One counter per restaurant for readable order numbers (PO-0001), taken under a row lock. */
-export const purchaseOrderCounters = pgTable(
-  "purchase_order_counters",
-  {
-    organizationId: organizationId()
-      .primaryKey()
-      .references(() => organizations.id, { onDelete: "cascade" }),
-    lastNumber: integer("last_number").notNull().default(0),
-    ...timestamps(),
-  },
-  () => [...tenantPolicies("purchase_order_counters"), ...platformReadPolicies("purchase_order_counters")],
-);
 
 export const purchaseOrders = pgTable(
   "purchase_orders",

@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { idempotencyRecords } from "@/lib/idempotency/schema";
 import { forSystem, withScope } from "@/lib/db/scope";
 import { clearOutboxConsumers } from "@/lib/outbox";
 import { createPlatformAdmin } from "@/modules/platform";
@@ -7,7 +8,6 @@ import {
   assertAddonAllowed,
   assertPosAllowed,
   branchEntitlements,
-  billingNotices,
   createCheckout,
   getBillingOverview,
   getOrganizationBilling,
@@ -395,9 +395,10 @@ describe("notices", () => {
     await setCoreDates(T.orgId, T.secondBranchId, { paidThrough: new Date(Date.now() + 2 * DAY), trialEndsAt: null });
     const first = await runBillingSweep();
     expect(first.notices).toBeGreaterThanOrEqual(1);
-    const mine = () => forSystem((tx) => tx.select().from(billingNotices).where(eq(billingNotices.organizationId, T.orgId)));
+    // "Already sent" is remembered in the idempotency store, one record per notice, with the kind as its hash.
+    const mine = () => forSystem((tx) => tx.select().from(idempotencyRecords).where(eq(idempotencyRecords.scope, `billing_notice:${T.orgId}`)));
     const afterFirst = await mine();
-    expect(afterFirst.filter((n) => n.kind === "renewal_reminder")).toHaveLength(1);
+    expect(afterFirst.filter((n) => n.requestHash === "renewal_reminder")).toHaveLength(1);
     await runBillingSweep();
     expect(await mine()).toHaveLength(afterFirst.length);
   }, 180_000);

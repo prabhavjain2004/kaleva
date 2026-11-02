@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
@@ -6,7 +6,6 @@ import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n";
 import { can, forTenant, type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
 import { menuCategories, menuItems } from "@/modules/menu/schema";
-import { menuCategoryTranslations, menuItemTranslations } from "./schema";
 
 /**
  * Menu translations (Tech_9.7.2, UX_9.7.1). A dish or category can have a name (and for dishes a
@@ -30,21 +29,17 @@ export const listTranslatable = defineService(
   async (ctx: TenantContext): Promise<TranslatableRow[]> => {
     if (!can(ctx, "menu.view")) throw AppError.forbidden("You do not have permission to see the menu.");
     return forTenant(ctx, async (tx) => {
-      const [cats, items, catTr, itemTr] = await Promise.all([
+      const [cats, items] = await Promise.all([
         tx.select().from(menuCategories).orderBy(asc(menuCategories.sortOrder), asc(menuCategories.name)),
         tx.select().from(menuItems).orderBy(asc(menuItems.sortOrder), asc(menuItems.name)),
-        tx.select().from(menuCategoryTranslations).where(eq(menuCategoryTranslations.locale, TRANSLATION_LOCALE)),
-        tx.select().from(menuItemTranslations).where(eq(menuItemTranslations.locale, TRANSLATION_LOCALE)),
       ]);
-      const catMap = new Map(catTr.map((t) => [t.categoryId, t]));
-      const itemMap = new Map(itemTr.map((t) => [t.itemId, t]));
       return [
         ...cats.map((c) => ({
           kind: "category" as const,
           id: c.id,
           name: c.name,
           description: null,
-          translatedName: catMap.get(c.id)?.name ?? "",
+          translatedName: c.translations[TRANSLATION_LOCALE]?.name ?? "",
           translatedDescription: "",
         })),
         ...items.map((i) => ({
@@ -52,8 +47,8 @@ export const listTranslatable = defineService(
           id: i.id,
           name: i.name,
           description: i.description,
-          translatedName: itemMap.get(i.id)?.name ?? "",
-          translatedDescription: itemMap.get(i.id)?.description ?? "",
+          translatedName: i.translations[TRANSLATION_LOCALE]?.name ?? "",
+          translatedDescription: i.translations[TRANSLATION_LOCALE]?.description ?? "",
         })),
       ];
     });
@@ -75,19 +70,11 @@ export const saveItemTranslation = defineService(
     const name = cleanText(input.name, 120);
     const description = cleanText(input.description, 600);
     await forTenant(ctx, async (tx) => {
-      const [item] = await tx.select({ id: menuItems.id }).from(menuItems).where(eq(menuItems.id, itemId)).limit(1);
+      const [item] = await tx.select({ translations: menuItems.translations }).from(menuItems).where(eq(menuItems.id, itemId)).for("update").limit(1);
       if (!item) throw AppError.notFound("Dish not found.");
-      if (name === "") {
-        await tx.delete(menuItemTranslations).where(and(eq(menuItemTranslations.itemId, itemId), eq(menuItemTranslations.locale, TRANSLATION_LOCALE)));
-      } else {
-        await tx
-          .insert(menuItemTranslations)
-          .values({ organizationId: ctx.orgId, itemId, locale: TRANSLATION_LOCALE, name, description: description || null })
-          .onConflictDoUpdate({
-            target: [menuItemTranslations.itemId, menuItemTranslations.locale],
-            set: { name, description: description || null, updatedAt: new Date() },
-          });
-      }
+      const { [TRANSLATION_LOCALE]: _removed, ...others } = item.translations;
+      const translations = name === "" ? others : { ...others, [TRANSLATION_LOCALE]: { name, description: description || null } };
+      await tx.update(menuItems).set({ translations, updatedAt: new Date() }).where(eq(menuItems.id, itemId));
       await audit(tx, {
         organizationId: ctx.orgId,
         actor: { type: "staff", id: ctx.userId },
@@ -106,19 +93,11 @@ export const saveCategoryTranslation = defineService(
     if (!can(ctx, "menu.manage")) throw AppError.forbidden("You do not have permission to change the menu.");
     const name = cleanText(input.name, 80);
     await forTenant(ctx, async (tx) => {
-      const [cat] = await tx.select({ id: menuCategories.id }).from(menuCategories).where(eq(menuCategories.id, categoryId)).limit(1);
+      const [cat] = await tx.select({ translations: menuCategories.translations }).from(menuCategories).where(eq(menuCategories.id, categoryId)).for("update").limit(1);
       if (!cat) throw AppError.notFound("Category not found.");
-      if (name === "") {
-        await tx.delete(menuCategoryTranslations).where(and(eq(menuCategoryTranslations.categoryId, categoryId), eq(menuCategoryTranslations.locale, TRANSLATION_LOCALE)));
-      } else {
-        await tx
-          .insert(menuCategoryTranslations)
-          .values({ organizationId: ctx.orgId, categoryId, locale: TRANSLATION_LOCALE, name })
-          .onConflictDoUpdate({
-            target: [menuCategoryTranslations.categoryId, menuCategoryTranslations.locale],
-            set: { name, updatedAt: new Date() },
-          });
-      }
+      const { [TRANSLATION_LOCALE]: _removed, ...others } = cat.translations;
+      const translations = name === "" ? others : { ...others, [TRANSLATION_LOCALE]: { name } };
+      await tx.update(menuCategories).set({ translations, updatedAt: new Date() }).where(eq(menuCategories.id, categoryId));
       await audit(tx, {
         organizationId: ctx.orgId,
         actor: { type: "staff", id: ctx.userId },
@@ -144,23 +123,23 @@ export async function translateMenu<
     menu.categories.length === 0
       ? []
       : tx
-          .select()
-          .from(menuCategoryTranslations)
-          .where(and(eq(menuCategoryTranslations.locale, locale), inArray(menuCategoryTranslations.categoryId, menu.categories.map((c) => c.id)))),
+          .select({ id: menuCategories.id, translations: menuCategories.translations })
+          .from(menuCategories)
+          .where(inArray(menuCategories.id, menu.categories.map((c) => c.id))),
     menu.items.length === 0
       ? []
       : tx
-          .select()
-          .from(menuItemTranslations)
-          .where(and(eq(menuItemTranslations.locale, locale), inArray(menuItemTranslations.itemId, menu.items.map((i) => i.id)))),
+          .select({ id: menuItems.id, translations: menuItems.translations })
+          .from(menuItems)
+          .where(inArray(menuItems.id, menu.items.map((i) => i.id))),
   ]);
-  const cats = new Map(catTr.map((t) => [t.categoryId, t.name]));
-  const items = new Map(itemTr.map((t) => [t.itemId, t]));
+  const cats = new Map(catTr.map((t) => [t.id, t.translations[locale]?.name]));
+  const items = new Map(itemTr.map((t) => [t.id, t.translations[locale]]));
   return {
-    categories: menu.categories.map((c) => ({ ...c, name: cats.get(c.id) ?? c.name })),
+    categories: menu.categories.map((c) => ({ ...c, name: cats.get(c.id) || c.name })),
     items: menu.items.map((i) => {
       const t = items.get(i.id);
-      return t ? { ...i, name: t.name, description: t.description ?? i.description } : i;
+      return t?.name ? { ...i, name: t.name, description: t.description ?? i.description } : i;
     }),
   };
 }

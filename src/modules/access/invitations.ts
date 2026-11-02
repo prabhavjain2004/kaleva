@@ -22,7 +22,7 @@ import { isPermissionId, summarisePermissions, type PermissionId } from "./catal
 import { forTenant } from "./context";
 import { can, holdsAll, reachableBranchIds, type TenantContext } from "./evaluate";
 import { joinFromInvitation } from "./join";
-import { invitations, permissionSetItems, permissionSets } from "./schema";
+import { invitations, permissionSets } from "./schema";
 import type { AssignmentInput } from "./team";
 import { flatten } from "./sets";
 
@@ -74,17 +74,13 @@ export const inviteTeamMember = defineService(
       let setName: string | null = null;
       if (input.kind === "staff" && input.permissionSetId) {
         const [set] = await tx
-          .select({ id: permissionSets.id, name: permissionSets.name })
+          .select({ id: permissionSets.id, name: permissionSets.name, permissions: permissionSets.permissions })
           .from(permissionSets)
           .where(eq(permissionSets.id, input.permissionSetId))
           .limit(1);
         if (!set) throw AppError.notFound("We could not find that access level.");
         setName = set.name;
-        const items = await tx
-          .select({ p: permissionSetItems.permission })
-          .from(permissionSetItems)
-          .where(eq(permissionSetItems.permissionSetId, set.id));
-        assertGrantable(ctx, items.map((i) => i.p).filter(isPermissionId), input);
+        assertGrantable(ctx, set.permissions.filter(isPermissionId), input);
         await assertBranches(tx, ctx, input);
       }
       // Already on the team?
@@ -270,14 +266,8 @@ export const previewInvitation = defineService(
             .from(permissionSets)
             .where(eq(permissionSets.id, inv.permissionSetId))
             .limit(1);
-          const items = set
-            ? await tx
-                .select({ p: permissionSetItems.permission })
-                .from(permissionSetItems)
-                .where(eq(permissionSetItems.permissionSetId, set.id))
-            : [];
           accessLevel = set?.name ?? "Team member";
-          can = summarisePermissions(items.map((i) => i.p).filter(isPermissionId)).can;
+          can = summarisePermissions((set?.permissions ?? []).filter(isPermissionId)).can;
         }
         return { accessLevel, can };
       },

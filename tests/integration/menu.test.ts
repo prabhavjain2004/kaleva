@@ -29,7 +29,7 @@ import { forTenant } from "@/modules/access";
 import { AppError } from "@/lib/errors";
 import { makeTenant, makeUser, type Tenant } from "../support/fixtures";
 import { withTestDatabase } from "../support/harness";
-import { itemVariants, menuChangeLog } from "../support/tables";
+import { auditLogs, itemVariants } from "../support/tables";
 import { withScope } from "@/lib/db/scope";
 import { createMembership } from "@/modules/tenancy";
 
@@ -252,11 +252,12 @@ describe("items and variants (Tech_3.1.2, Tech_3.1.3)", () => {
     expect(
       audit2.items.some((r) => r.action === "menu.price_changed" && r.entityId === item.id),
     ).toBe(true);
+    // The menu history is part of the audit log: action `menu.<verb>`, entity type `menu_item`.
     const history = await forTenant(A.ownerCtx, (tx) =>
-      tx.select().from(menuChangeLog).where(eq(menuChangeLog.entityId, item.id)),
+      tx.select().from(auditLogs).where(and(eq(auditLogs.entityId, item.id), eq(auditLogs.entityType, "menu_item"))),
     );
     expect(history.map((h) => h.action)).toEqual(
-      expect.arrayContaining(["created", "updated", "published"]),
+      expect.arrayContaining(["menu.created", "menu.updated", "menu.published"]),
     );
     expect(history.every((h) => h.actorId === A.owner.id)).toBe(true);
 

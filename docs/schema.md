@@ -3,8 +3,8 @@
 Every table in the Kaleva database and every column in each table, with a one-line description of what it is for.
 
 - **Database:** PostgreSQL on Neon, schema `kaleva`.
-- **Size:** 129 tables, 1367 columns, 244 foreign-key constraints (the `__kaleva_migrations` table is included).
-- **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file was last checked against the live database on 2026-11-02, after migration `0029_privacy_pins_notices` (every table, column, type, required flag, primary key and foreign key compared). If a migration changes a table, update the matching section here.
+- **Size:** 102 tables, 1155 columns, 199 foreign-key constraints (the `__kaleva_migrations` table is included).
+- **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file is checked against the migrations by `pnpm db:doc-check` (every table, column, type, required flag and primary key compared). Last checked on 2026-11-02, after migration `0032_wave2_drop_merged_tables`. If a migration changes a table, update the matching section here.
 
 ## How to read this
 
@@ -22,19 +22,19 @@ Every table in the Kaleva database and every column in each table, with a one-li
 
 ## Contents
 
-- **Platform plumbing**: [`__kaleva_migrations`](#__kaleva_migrations), [`idempotency_records`](#idempotency_records), [`outbox_events`](#outbox_events), [`audit_logs`](#audit_logs)
+- **Platform plumbing**: [`__kaleva_migrations`](#__kaleva_migrations), [`idempotency_records`](#idempotency_records), [`counters`](#counters), [`outbox_events`](#outbox_events), [`audit_logs`](#audit_logs)
 - **Staff identity (sign-in)**: [`users`](#users), [`sessions`](#sessions), [`accounts`](#accounts), [`customer_users`](#customer_users), [`customer_sessions`](#customer_sessions), [`customer_accounts`](#customer_accounts), [`customer_verifications`](#customer_verifications), [`verifications`](#verifications)
-- **Restaurants, outlets and team**: [`organizations`](#organizations), [`branches`](#branches), [`branch_settings`](#branch_settings), [`branch_hours`](#branch_hours), [`branch_special_hours`](#branch_special_hours), [`organization_memberships`](#organization_memberships), [`session_organizations`](#session_organizations), [`onboarding_progress`](#onboarding_progress), [`onboarding_events`](#onboarding_events)
-- **Roles and access**: [`permission_sets`](#permission_sets), [`permission_set_items`](#permission_set_items), [`staff_assignments`](#staff_assignments), [`staff_assignment_branches`](#staff_assignment_branches), [`staff_assignment_stations`](#staff_assignment_stations), [`invitations`](#invitations)
-- **Tables, QR codes, kitchen counters and tax setup**: [`areas`](#areas), [`tables`](#tables), [`qr_credentials`](#qr_credentials), [`stations`](#stations), [`tax_rates`](#tax_rates), [`service_charge_settings`](#service_charge_settings), [`handles`](#handles), [`public_page_settings`](#public_page_settings), [`media_assets`](#media_assets), [`private_files`](#private_files)
-- **Menu**: [`menu_categories`](#menu_categories), [`menu_items`](#menu_items), [`item_variants`](#item_variants), [`modifier_groups`](#modifier_groups), [`modifiers`](#modifiers), [`item_modifier_groups`](#item_modifier_groups), [`menu_change_log`](#menu_change_log), [`branch_item_overrides`](#branch_item_overrides), [`branch_modifier_overrides`](#branch_modifier_overrides), [`branch_menu_settings`](#branch_menu_settings), [`menu_schedules`](#menu_schedules), [`featured_items`](#featured_items), [`menu_item_translations`](#menu_item_translations), [`menu_category_translations`](#menu_category_translations)
-- **Customer ordering and kitchen**: [`table_sessions`](#table_sessions), [`session_participants`](#session_participants), [`branch_counters`](#branch_counters), [`orders`](#orders), [`order_lines`](#order_lines), [`order_status_history`](#order_status_history), [`order_revisions`](#order_revisions), [`preparation_tickets`](#preparation_tickets), [`ticket_items`](#ticket_items), [`ticket_status_history`](#ticket_status_history), [`service_requests`](#service_requests), [`notifications`](#notifications)
-- **Billing and payments**: [`bills`](#bills), [`bill_lines`](#bill_lines), [`bill_adjustments`](#bill_adjustments), [`payments`](#payments), [`refunds`](#refunds), [`invoice_sequences`](#invoice_sequences), [`reconciliation_records`](#reconciliation_records), [`online_payment_attempts`](#online_payment_attempts)
+- **Restaurants, outlets and team**: [`organizations`](#organizations), [`branches`](#branches), [`branch_settings`](#branch_settings), [`organization_memberships`](#organization_memberships), [`session_organizations`](#session_organizations)
+- **Roles and access**: [`permission_sets`](#permission_sets), [`staff_assignments`](#staff_assignments), [`staff_assignment_branches`](#staff_assignment_branches), [`staff_assignment_stations`](#staff_assignment_stations), [`invitations`](#invitations)
+- **Tables, QR codes, kitchen counters and tax setup**: [`areas`](#areas), [`tables`](#tables), [`qr_credentials`](#qr_credentials), [`stations`](#stations), [`tax_rates`](#tax_rates), [`handles`](#handles), [`public_page_settings`](#public_page_settings), [`media_assets`](#media_assets), [`private_files`](#private_files)
+- **Menu**: [`menu_categories`](#menu_categories), [`menu_items`](#menu_items), [`item_variants`](#item_variants), [`modifier_groups`](#modifier_groups), [`modifiers`](#modifiers), [`item_modifier_groups`](#item_modifier_groups), [`branch_item_overrides`](#branch_item_overrides), [`branch_modifier_overrides`](#branch_modifier_overrides), [`menu_schedules`](#menu_schedules), [`featured_items`](#featured_items)
+- **Customer ordering and kitchen**: [`table_sessions`](#table_sessions), [`session_participants`](#session_participants), [`orders`](#orders), [`order_lines`](#order_lines), [`order_status_history`](#order_status_history), [`preparation_tickets`](#preparation_tickets), [`ticket_items`](#ticket_items), [`ticket_status_history`](#ticket_status_history), [`service_requests`](#service_requests), [`notifications`](#notifications)
+- **Billing and payments**: [`bills`](#bills), [`bill_lines`](#bill_lines), [`bill_adjustments`](#bill_adjustments), [`payments`](#payments), [`refunds`](#refunds), [`reconciliation_records`](#reconciliation_records), [`online_payment_attempts`](#online_payment_attempts)
 - **Reports and exports**: [`daily_closes`](#daily_closes), [`export_jobs`](#export_jobs)
 - **Customers and loyalty**: [`org_customers`](#org_customers), [`customer_consents`](#customer_consents), [`loyalty_ledgers`](#loyalty_ledgers), [`loyalty_rules`](#loyalty_rules), [`coupons`](#coupons), [`coupon_redemptions`](#coupon_redemptions), [`guest_feedback`](#guest_feedback), [`customer_bill_links`](#customer_bill_links)
-- **Stock, purchasing and expenses**: [`ingredients`](#ingredients), [`stock_locations`](#stock_locations), [`stock_movements`](#stock_movements), [`recipes`](#recipes), [`back_office_settings`](#back_office_settings), [`suppliers`](#suppliers), [`purchase_order_counters`](#purchase_order_counters), [`purchase_orders`](#purchase_orders), [`purchase_order_lines`](#purchase_order_lines), [`supplier_invoices`](#supplier_invoices), [`expense_categories`](#expense_categories), [`expense_entries`](#expense_entries)
+- **Stock, purchasing and expenses**: [`ingredients`](#ingredients), [`stock_locations`](#stock_locations), [`stock_movements`](#stock_movements), [`recipes`](#recipes), [`suppliers`](#suppliers), [`purchase_orders`](#purchase_orders), [`purchase_order_lines`](#purchase_order_lines), [`supplier_invoices`](#supplier_invoices), [`expense_categories`](#expense_categories), [`expense_entries`](#expense_entries)
 - **Email**: [`email_jobs`](#email_jobs), [`email_unsubscribes`](#email_unsubscribes)
-- **Platform admin and subscriptions**: [`platform_admins`](#platform_admins), [`platform_sessions`](#platform_sessions), [`support_access_grants`](#support_access_grants), [`plans`](#plans), [`plan_prices`](#plan_prices), [`subscriptions`](#subscriptions), [`entitlement_overrides`](#entitlement_overrides), [`feature_flags`](#feature_flags), [`feature_flag_overrides`](#feature_flag_overrides), [`platform_settings`](#platform_settings), [`dashboards`](#dashboards), [`usage_records`](#usage_records), [`subscription_invoices`](#subscription_invoices), [`webhook_events`](#webhook_events), [`tenant_deletions`](#tenant_deletions), [`service_invoice_sequences`](#service_invoice_sequences), [`branch_entitlements`](#branch_entitlements), [`entitlement_events`](#entitlement_events), [`subscription_payments`](#subscription_payments), [`subscription_payment_lines`](#subscription_payment_lines), [`subscription_refunds`](#subscription_refunds), [`promo_codes`](#promo_codes), [`promo_redemptions`](#promo_redemptions), [`billing_notices`](#billing_notices), [`staff_pins`](#staff_pins)
+- **Platform admin and subscriptions**: [`platform_admins`](#platform_admins), [`platform_sessions`](#platform_sessions), [`support_access_grants`](#support_access_grants), [`plans`](#plans), [`plan_prices`](#plan_prices), [`subscriptions`](#subscriptions), [`entitlement_overrides`](#entitlement_overrides), [`feature_flags`](#feature_flags), [`feature_flag_overrides`](#feature_flag_overrides), [`platform_settings`](#platform_settings), [`dashboards`](#dashboards), [`usage_records`](#usage_records), [`subscription_invoices`](#subscription_invoices), [`webhook_events`](#webhook_events), [`tenant_deletions`](#tenant_deletions), [`branch_entitlements`](#branch_entitlements), [`subscription_payments`](#subscription_payments), [`subscription_refunds`](#subscription_refunds), [`promo_codes`](#promo_codes), [`promo_redemptions`](#promo_redemptions), [`staff_pins`](#staff_pins)
 
 ---
 
@@ -54,7 +54,7 @@ Records which database migrations have already been applied, so each one runs on
 
 ### idempotency_records
 
-Remembers the answer to a request that carries a retry key, so repeating the same request (for example a double tap on "place order") returns the first answer instead of doing it twice.
+Remembers the answer to a request that carries a retry key, so repeating the same request (for example a double tap on "place order") returns the first answer instead of doing it twice. It also remembers which renewal reminders and warnings were already sent (scope `billing_notice:<restaurant>`), so each goes out once.
 
 | Column | Type | Required | Key | What it is for |
 |---|---|---|---|---|
@@ -66,6 +66,21 @@ Remembers the answer to a request that carries a retry key, so repeating the sam
 | `response` | jsonb | No |  | The stored answer that is replayed on a retry. |
 | `expires_at` | timestamptz | Yes |  | When this record may be deleted by the cleanup job. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
+
+### counters
+
+Every running number the app hands out, in one table: the short order number and the counter token per outlet and business day, invoice numbers per outlet and financial year, purchase order numbers per restaurant, and Kaleva's own invoice numbers per financial year. An increment is one upsert, so two requests can never be given the same number.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `key` | text | Yes | PK | The one string the counter is found by: kind, restaurant, outlet and period joined with colons. |
+| `organization_id` | uuid | No | FK → `organizations` | The restaurant. Empty for Kaleva's own invoice numbers, which belong to no restaurant. |
+| `branch_id` | uuid | No |  | The outlet, for the per-outlet counters. |
+| `kind` | text | Yes |  | order_number, order_token, invoice, purchase_order or service_invoice. |
+| `period` | text | Yes |  | The business date or financial year the number restarts for. Empty when it never restarts. |
+| `value` | integer | Yes |  | The last number given out. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
 ### outbox_events
 
@@ -89,7 +104,7 @@ The outbox queue: every important change writes an event here in the same transa
 
 ### audit_logs
 
-Append-only history of who did what: sensitive actions by staff, platform admins, customers and the system. Rows can be added and read but never edited or deleted.
+Append-only history of who did what: sensitive actions by staff, platform admins, customers and the system. Rows can be added and read but never edited or deleted. It is also the home of the readable menu history (`menu.<change>`), the copy of an order kept when staff edit it before confirming (`order.revised`), and the history of plan and add-on changes (`entitlement_event.<type>`).
 
 | Column | Type | Required | Key | What it is for |
 |---|---|---|---|---|
@@ -102,6 +117,7 @@ Append-only history of who did what: sensitive actions by staff, platform admins
 | `action` | text | Yes |  | What was done, as a dotted name such as `permission_set.updated`. |
 | `entity_type` | text | Yes |  | The kind of record that was changed. |
 | `entity_id` | text | No |  | The ID of the record that was changed. |
+| `entity_name` | text | No |  | A short readable name of the thing, so the history still makes sense after it is deleted (used by menu changes and plan events). |
 | `before` | jsonb | No |  | The old values, with personal data removed. |
 | `after` | jsonb | No |  | The new values, with personal data removed. |
 | `reason` | text | No |  | The reason the person gave, when one was required. |
@@ -266,6 +282,10 @@ A restaurant business. It owns its outlets, team, menu and everything below.
 | `legal_name` | text | No |  | Registered business name printed on receipts. |
 | `gstin` | text | No |  | GST registration number printed on receipts. |
 | `tax_decision_at` | timestamptz | No |  | When the owner made the tax decision, used by the go-live checklist. |
+| `onboarding` | jsonb | No |  | Where the owner is in the setup wizard: each step `done` or `skipped`, the current step, which step screens were viewed, and when it started, was last changed and finished. Empty until onboarding starts. |
+| `allow_negative_stock` | boolean | Yes |  | Manual write-offs and transfers may take stock below zero. Orders always can. |
+| `purchase_approval_above_paise` | bigint (paise) | No |  | A purchase order above this needs an Admin to send it. Empty means no limit. |
+| `expense_approval_above_paise` | bigint (paise) | No |  | An expense above this needs someone else to approve it. Empty means no limit. |
 
 ### branches
 
@@ -303,38 +323,12 @@ Per-outlet switches. One row per outlet, created together with it.
 | `ordering_enabled` | boolean | Yes |  | Whether customers can place orders at this outlet right now. |
 | `open_override` | boolean | Yes |  | The "Open now" switch. While on, the outlet counts as open whatever its hours say. Not copied to a new outlet. |
 | `open_override_since` | timestamptz | No |  | When the "Open now" switch was last turned on. Empty while it is off. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### branch_hours
-
-Opening hours of an outlet, as one or more intervals per weekday.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `branch_id` | uuid | Yes | FK → `branches` | The outlet. |
-| `weekday` | integer | Yes |  | Day of the week, 1 = Monday to 7 = Sunday. |
-| `opens_at` | text | Yes |  | Opening time (HH:MM). |
-| `closes_at` | text | Yes |  | Closing time (HH:MM). If not after the opening time, it means the next day. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### branch_special_hours
-
-Hours for one date, such as a festive night or a holiday. On that date they replace the weekly hours in `branch_hours`. One row per outlet and date.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `branch_id` | uuid | Yes | FK → `branches`, unique with `date` | The outlet. |
-| `date` | text | Yes |  | The local date at the outlet (YYYY-MM-DD). |
-| `closed` | boolean | Yes |  | Shut all day. When true, the two times are empty. |
-| `opens_at` | text | No |  | Opening time (HH:MM). Required unless closed. |
-| `closes_at` | text | No |  | Closing time (HH:MM). If not after the opening time, it means the next morning. |
-| `note` | text | No |  | A short note for the team, such as "Diwali night". |
+| `weekly_hours` | jsonb | Yes |  | Opening hours: a list of intervals, each with a weekday (1 = Monday to 7 = Sunday), an opening time and a closing time (HH:MM). A closing time not after the opening time means the next day. |
+| `special_hours` | jsonb | Yes |  | Hours for single dates, such as a festive night or a holiday: date, closed, opening and closing time, and a note. On that date they replace the weekly hours. |
+| `reset_sold_out_daily` | boolean | Yes |  | Whether sold-out switches reset at the start of the next business day. |
+| `service_charge_enabled` | boolean | Yes |  | Whether a service charge is added to bills. Off by default. |
+| `service_charge_rate_bp` | integer | Yes |  | Service charge rate in basis points (1000 = 10%), from 0 to 3000. |
+| `service_charge_taxable` | boolean | Yes |  | Whether tax is also charged on the service charge. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
@@ -364,32 +358,6 @@ Remembers which restaurant a signed-in session is currently working in. Checked 
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
-### onboarding_progress
-
-Saves where an owner is in the setup wizard, so closing the tab and coming back resumes at the same step.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `organization_id` | uuid | Yes | PK, FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `steps` | jsonb | Yes |  | Status of each setup step, `done` or `skipped` (absent means not reached yet). |
-| `current_step` | text | Yes |  | The step the person is on now. |
-| `started_at` | timestamptz | Yes |  | When onboarding started. |
-| `completed_at` | timestamptz | No |  | When onboarding finished. Empty while still in progress. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### onboarding_events
-
-Funnel events from onboarding (viewed, completed, skipped, abandoned), used to measure how setup is going without a third-party analytics tool.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `step` | text | Yes |  | The setup step the event is about. |
-| `event` | text | Yes |  | What happened: viewed, completed, skipped or abandoned. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-
 ---
 
 ## Roles and access
@@ -408,18 +376,9 @@ A named bundle of permissions (a role) that can be given to staff.
 | `description` | text | Yes |  | Short explanation of what the role is for. |
 | `limits` | jsonb | Yes |  | Limits as JSON, such as a maximum discount percentage. |
 | `template_key` | text | No |  | The built-in template this role was copied from. For display only. |
+| `permissions` | _text[] | Yes |  | The permission keys this role grants. Checked against the catalogue on every save. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### permission_set_items
-
-The individual permissions that belong to a permission set.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `permission_set_id` | uuid | Yes | PK, FK → `permission_sets` | The permission set. |
-| `permission` | text | Yes | PK | The permission key that is granted. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
 
 ### staff_assignments
 
@@ -560,20 +519,6 @@ A tax rate with an effective date. A rate change is a new row with a later start
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
-### service_charge_settings
-
-Service charge configuration for an outlet. Off by default.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `branch_id` | uuid | Yes | PK, FK → `branches` | The outlet. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `enabled` | boolean | Yes |  | Whether a service charge is added to bills. |
-| `rate_bp` | integer | Yes |  | Charge rate in basis points (1000 = 10%). |
-| `taxable` | boolean | Yes |  | Whether tax is also charged on the service charge. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
 ### handles
 
 Public web addresses: `domain/<handle>` for a restaurant and `domain/<handle>/<outlet>` for an outlet.
@@ -662,6 +607,7 @@ A menu category such as Starters, with one level of subcategories.
 | `name` | text | Yes |  | Category name. |
 | `sort_order` | integer | Yes |  | Position in lists. |
 | `status` | text | Yes |  | draft or published. |
+| `translations` | jsonb | Yes |  | The category name in other languages, by language code (currently `hi`). Guests see the default text when none exists. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
@@ -689,6 +635,7 @@ A dish on the menu. Price lives on its variants.
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 | `sold_out_at` | timestamptz | No |  | When it was marked sold out, for the optional daily reset. |
+| `translations` | jsonb | Yes |  | The dish name and description in other languages, by language code (currently `hi`). Guests see the default text when none exists. |
 
 ### item_variants
 
@@ -751,24 +698,6 @@ Connects dishes to the groups of extras they offer.
 | `group_id` | uuid | Yes | FK → `modifier_groups` | The group of extras offered with it. |
 | `sort_order` | integer | Yes |  | Order in which the groups are shown on the dish. |
 
-### menu_change_log
-
-Readable history of menu changes: who changed what and when. Append-only.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `entity_type` | text | Yes |  | What was changed: category, item, group or import. |
-| `entity_id` | uuid | No |  | ID of the changed thing. |
-| `entity_name` | text | Yes |  | Short readable name of the thing, so history still makes sense after a delete. |
-| `action` | text | Yes |  | What was done (created, updated, deleted and so on). |
-| `before` | jsonb | No |  | Only the fields that changed, old values. |
-| `after` | jsonb | No |  | Only the fields that changed, new values. |
-| `actor_id` | uuid | No |  | The person who made the change. |
-| `branch_id` | uuid | No |  | Set when the change applies to one outlet only. |
-| `occurred_at` | timestamptz | Yes |  | When the change happened. |
-
 ### branch_item_overrides
 
 Outlet-specific differences for a dish or one of its sizes. A value set here wins for that outlet; empty means the restaurant-wide value applies.
@@ -801,18 +730,6 @@ Sold-out switch for one extra at one outlet.
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
-### branch_menu_settings
-
-Menu settings for one outlet.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `branch_id` | uuid | Yes | PK, FK → `branches` | The outlet. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `reset_sold_out_daily` | boolean | Yes |  | Whether sold-out switches reset at the start of the next business day. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
 ### menu_schedules
 
 A time window when a category or dish is available (for example breakfast hours). No rows means always available.
@@ -840,35 +757,6 @@ Dishes the owner features on the public page.
 | `item_id` | uuid | Yes | FK → `menu_items` | The featured dish. |
 | `branch_id` | uuid | No | FK → `branches` | The outlet this list belongs to. Empty means the whole restaurant. |
 | `sort_order` | integer | Yes |  | Position in the featured list. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### menu_item_translations
-
-A dish's name and description in another language. Guests see the default text when no translation exists.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `item_id` | uuid | Yes | FK → `menu_items` | The dish. |
-| `locale` | text | Yes |  | Language code (currently `hi` for Hindi). |
-| `name` | text | Yes |  | Translated dish name. |
-| `description` | text | No |  | Translated description. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### menu_category_translations
-
-A category's name in another language.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `category_id` | uuid | Yes | FK → `menu_categories` | The category. |
-| `locale` | text | Yes |  | Language code (currently `hi` for Hindi). |
-| `name` | text | Yes |  | Translated category name. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
@@ -921,18 +809,6 @@ A person (phone) taking part in a table session.
 | `last_seen_at` | timestamptz | Yes |  | When the guest was last active. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### branch_counters
-
-Keeps the last order number handed out for an outlet on a business day.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `branch_id` | uuid | Yes | PK, FK → `branches` | The outlet. |
-| `business_date` | date | Yes | PK | The business day. |
-| `last_number` | integer | Yes |  | The last order number used that day. |
-| `last_token` | integer | Yes |  | The last counter token given out that day, 1 to 999, then back to 1. |
 
 ### orders
 
@@ -1012,24 +888,6 @@ Append-only history of every order status change.
 | `actor_id` | text | No |  | The person, or a system name such as `auto_accept`. |
 | `reason` | text | No |  | Reason, when one was given. |
 | `occurred_at` | timestamptz | Yes |  | When it changed. |
-
-### order_revisions
-
-A saved copy of an order from before staff edited it (before confirming).
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `branch_id` | uuid | Yes |  | The outlet. |
-| `order_id` | uuid | Yes | FK → `orders` | The order. |
-| `revision_number` | integer | Yes |  | Which edit this is (1, 2, 3...). |
-| `previous_lines` | jsonb | Yes |  | The order's lines before the edit, as JSON. |
-| `previous_totals` | jsonb | Yes |  | The order's totals before the edit, as JSON. |
-| `reason` | text | Yes |  | Why staff edited it. |
-| `note_to_customer` | text | No |  | Message shown to the guest about the change. |
-| `revised_by` | uuid | No |  | The staff member who edited it. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
 
 ### preparation_tickets
 
@@ -1264,19 +1122,6 @@ A refund against a closed bill. The original bill is never changed; a refund add
 | `issued_by_id` | uuid | Yes |  | The staff member who issued it. |
 | `business_date` | text | Yes |  | The business day of the refund. |
 | `is_test` | boolean | Yes |  | True for a test order made during setup. Test rows are left out of reports, billing totals and stock. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### invoice_sequences
-
-Gapless invoice number counter, one per outlet per financial year.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `branch_id` | uuid | Yes | PK, FK → `branches` | The outlet. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `financial_year` | text | Yes | PK | The financial year, for example `2026-27`. |
-| `last_sequence` | integer | Yes |  | The last invoice number used. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
@@ -1610,19 +1455,6 @@ What one portion of a dish (or an extras choice) uses.
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 | `modifier_id` | uuid | No |  | The extras choice it applies to. Empty means the dish itself. |
 
-### back_office_settings
-
-Settings shared by stock, purchasing and expenses. One row per restaurant.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `organization_id` | uuid | Yes | PK, FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `allow_negative_stock` | boolean | Yes |  | Whether manual write-offs and transfers may take stock below zero. |
-| `purchase_approval_above_paise` | bigint (paise) | No |  | A purchase order above this amount needs an Admin to send it. Empty means no limit. |
-| `expense_approval_above_paise` | bigint (paise) | No |  | An expense above this amount needs someone else to approve it. Empty means no limit. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
 ### suppliers
 
 A supplier the restaurant buys from.
@@ -1638,17 +1470,6 @@ A supplier the restaurant buys from.
 | `gstin` | text | No |  | GST number. |
 | `notes` | text | No |  | Free-text notes. |
 | `active` | boolean | Yes |  | Whether the supplier is in use. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### purchase_order_counters
-
-Counter that gives readable purchase order numbers (PO-0001) for a restaurant.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `organization_id` | uuid | Yes | PK, FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `last_number` | integer | Yes |  | The last number used. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
@@ -2047,17 +1868,6 @@ A restaurant's request to delete its account, with a grace period.
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
-### service_invoice_sequences
-
-Gapless invoice numbering for Kaleva's own subscription invoices, one counter per financial year.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `financial_year` | text | Yes | PK | The financial year, for example `2026-27`. |
-| `last_sequence` | integer | Yes |  | The last invoice number used. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
 ### branch_entitlements
 
 What one outlet may use: one row per outlet and product, holding only dates. Whether an outlet is in trial, paid, in its payment window or restricted is worked out from these dates at the moment of each request.
@@ -2074,22 +1884,6 @@ What one outlet may use: one row per outlet and product, holding only dates. Whe
 | `cancelled_at` | timestamptz | No |  | When the owner switched an add-on off. It runs to its paid-through time and is not renewed. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### entitlement_events
-
-Append-only history of what changed for an outlet: trial started or extended, activated, renewed, granted, switched off or on, refunded.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
-| `branch_id` | uuid | No |  | The outlet it was about. |
-| `product_slug` | text | Yes |  | The product key. |
-| `type` | text | Yes |  | What happened. |
-| `detail` | text | No |  | A readable line, for example the new paid-through time. |
-| `payment_id` | uuid | No |  | The payment behind it, if any. |
-| `actor_type` | text | Yes |  | system, staff or platform. |
-| `created_at` | timestamptz | Yes |  | When it happened. |
 
 ### subscription_payments
 
@@ -2117,30 +1911,9 @@ A payment for subscription time. Created with the price it was quoted at, and tu
 | `invoice_id` | uuid | No |  | The invoice issued for it. |
 | `created_by_user_id` | uuid | No |  | The owner who started it. |
 | `note` | text | No |  | For an offline payment: the reference and reason. |
+| `lines` | jsonb | Yes |  | What the payment buys, one entry per outlet and product: names, days, list price, discount and amount, and the paid period once the payment is applied. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### subscription_payment_lines
-
-What a payment buys: one outlet, one product, a number of days.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
-| `payment_id` | uuid | Yes | FK → `subscription_payments` | The payment. |
-| `branch_id` | uuid | Yes | FK → `branches` | The outlet. |
-| `product_id` | uuid | Yes | FK → `plans` | The product. |
-| `product_slug` | text | Yes |  | The product key at the time. |
-| `product_name` | text | Yes |  | The product name at the time. |
-| `branch_name` | text | Yes |  | The outlet name at the time. |
-| `days` | integer | Yes |  | Days of access this line adds. |
-| `list_price_paise` | bigint (paise) | Yes |  | The price of this line. |
-| `discount_paise` | bigint (paise) | Yes |  | Its share of the promo discount. |
-| `amount_paise` | bigint (paise) | Yes |  | What is paid for it. |
-| `period_start` | timestamptz | No |  | Where the paid period started, filled when applied. |
-| `period_end` | timestamptz | No |  | Where it ends, filled when applied. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
 
 ### subscription_refunds
 
@@ -2190,18 +1963,6 @@ Which payment used which code, and what it took off. Written only when the payme
 | `payment_id` | uuid | Yes | FK → `subscription_payments` | The payment. |
 | `discount_paise` | bigint (paise) | Yes |  | What it took off. |
 | `created_at` | timestamptz | Yes |  | When it was used. |
-
-### billing_notices
-
-Which reminders and warnings have been sent, so each goes out exactly once however often the daily sweep runs.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
-| `dedupe_key` | text | Yes |  | Names one notice for one period. Unique per restaurant. |
-| `kind` | text | Yes |  | The kind of notice. |
-| `created_at` | timestamptz | Yes |  | When it was sent. |
 
 ### staff_pins
 

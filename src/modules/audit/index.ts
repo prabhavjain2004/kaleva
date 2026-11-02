@@ -1,4 +1,12 @@
-export { AUDIT_ACTIONS, isAuditAction, type AuditAction } from "./catalog";
+export {
+  AUDIT_ACTIONS,
+  ENTITLEMENT_EVENT_LABELS,
+  MENU_CHANGE_LABELS,
+  isAuditAction,
+  type AuditAction,
+  type EntitlementEventType,
+  type MenuChangeVerb,
+} from "./catalog";
 export {
   audit,
   auditFilterSchema,

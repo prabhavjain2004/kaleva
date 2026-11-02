@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, or, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { defineService } from "@/lib/http/pipeline";
 import { afterCursor, orderByNewest, pageQuerySchema, toPage, type Page } from "@/lib/pagination";
@@ -6,7 +6,8 @@ import { branchesWith, forTenant, type TenantContext } from "@/modules/access";
 import { getUsersByIds } from "@/modules/identity";
 import { requireMenuView } from "./guard";
 import { parseInput } from "./input";
-import { menuChangeLog } from "./schema";
+import { auditLogs } from "@/modules/audit/schema";
+import { MENU_CHANGE_LABELS } from "@/modules/audit";
 
 /**
  * The history drawer (Tech_3.4.3, UX_3.4.2): who changed what and when, in plain words. Changes that apply to
@@ -27,36 +28,8 @@ export type HistoryEntry = {
   branchId: string | null;
 };
 
-const LABELS: Record<string, string> = {
-  created: "Added",
-  updated: "Changed",
-  renamed: "Renamed",
-  deleted: "Deleted",
-  published: "Published",
-  unpublished: "Hidden from guests",
-  reordered: "Changed the order",
-  moved: "Moved",
-  duplicated: "Copied",
-  extras_added: "Added a group of extras",
-  extras_removed: "Removed a group of extras",
-  outlet_price: "Changed the price at one outlet",
-  outlet_reset: "Went back to the restaurant default",
-  hidden_at_outlet: "Hidden at one outlet",
-  shown_at_outlet: "Shown at one outlet",
-  sold_out: "Marked sold out",
-  available_again: "Marked available again",
-  sold_out_everywhere: "Marked sold out everywhere",
-  available_again_everywhere: "Marked available everywhere",
-  daily_reset_on: "Turned on the daily reset of sold out",
-  daily_reset_off: "Turned off the daily reset of sold out",
-  schedule_set: "Set when it is served",
-  schedule_cleared: "Removed the serving times",
-  imported: "Imported from a file",
-  featured_changed: "Changed the featured dishes",
-};
-
 export function labelFor(action: string): string {
-  return LABELS[action] ?? action.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+  return (MENU_CHANGE_LABELS as Record<string, string>)[action] ?? action.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 }
 
 const filterSchema = pageQuerySchema.extend({
@@ -73,18 +46,19 @@ export const listMenuHistory = defineService(
     const reachable = branchesWith(ctx, "menu.view");
     const rows = await forTenant(ctx, async (tx) => {
       const conditions: (SQL | undefined)[] = [
-        afterCursor(menuChangeLog.occurredAt, menuChangeLog.id, filter.cursor),
-        filter.entityType ? eq(menuChangeLog.entityType, filter.entityType) : undefined,
-        filter.entityId ? eq(menuChangeLog.entityId, filter.entityId) : undefined,
+        like(auditLogs.action, "menu.%"),
+        afterCursor(auditLogs.occurredAt, auditLogs.id, filter.cursor),
+        filter.entityType ? eq(auditLogs.entityType, `menu_${filter.entityType}`) : undefined,
+        filter.entityId ? eq(auditLogs.entityId, filter.entityId) : undefined,
         reachable === "*"
           ? undefined
-          : or(isNull(menuChangeLog.branchId), inArray(menuChangeLog.branchId, reachable)),
+          : or(isNull(auditLogs.branchId), inArray(auditLogs.branchId, reachable)),
       ];
       return tx
         .select()
-        .from(menuChangeLog)
+        .from(auditLogs)
         .where(and(...conditions.filter((c): c is SQL => c !== undefined)))
-        .orderBy(...orderByNewest(menuChangeLog.occurredAt, menuChangeLog.id))
+        .orderBy(...orderByNewest(auditLogs.occurredAt, auditLogs.id))
         .limit(filter.limit + 1);
     });
     const people = await getUsersByIds([
@@ -99,11 +73,11 @@ export const listMenuHistory = defineService(
       items: page.items.map((r) => ({
         id: r.id,
         createdAt: r.occurredAt,
-        entityType: r.entityType,
+        entityType: r.entityType.replace(/^menu_/, ""),
         entityId: r.entityId,
-        entityName: r.entityName,
-        action: r.action,
-        label: labelFor(r.action),
+        entityName: r.entityName ?? "",
+        action: r.action.replace(/^menu\./, ""),
+        label: labelFor(r.action.replace(/^menu\./, "")),
         before: r.before,
         after: r.after,
         actorName: r.actorId ? (people.get(r.actorId)?.name ?? null) : null,

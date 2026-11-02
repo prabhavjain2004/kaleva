@@ -9,7 +9,7 @@ import {
   jsonb,
   pgPolicy,
   pgTable,
-  primaryKey,
+  
   text,
   timestamp,
   unique,
@@ -137,28 +137,6 @@ export const sessionParticipants = pgTable(
     ),
     ...branchPolicies("session_participants"),
     ...platformReadPolicies("session_participants"),
-  ],
-);
-
-/** The last order number given out for an outlet on a business day (Tech_4.7.3). */
-export const branchCounters = pgTable(
-  "branch_counters",
-  {
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    branchId: uuid("branch_id").notNull(),
-    businessDate: date("business_date", { mode: "string" }).notNull(),
-    lastNumber: integer("last_number").notNull().default(0),
-    /** The last counter token given out: 1 to 999, then back to 1 (counter-service.md D4). */
-    lastToken: integer("last_token").notNull().default(0),
-  },
-  (t) => [
-    primaryKey({ name: "branch_counters_pk", columns: [t.branchId, t.businessDate] }),
-    foreignKey({
-      name: "branch_counters_branch_org_fk",
-      columns: [t.branchId, t.organizationId],
-      foreignColumns: [branches.id, branches.organizationId],
-    }).onDelete("cascade"),
-    ...branchPolicies("branch_counters"),
   ],
 );
 
@@ -333,38 +311,6 @@ export const orderStatusHistory = pgTable(
       withCheck: sql`organization_id = ${currentOrg}`,
     }),
     ...platformReadPolicies("order_status_history"),
-  ],
-);
-
-/**
- * Order revisions (Tech_5.2.2). Kept whenever staff edit an order before confirming it.
- */
-export const orderRevisions = pgTable(
-  "order_revisions",
-  {
-    id: id(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    branchId: uuid("branch_id").notNull(),
-    orderId: uuid("order_id").notNull(),
-    revisionNumber: integer("revision_number").notNull(),
-    previousLines: jsonb("previous_lines").$type<unknown[]>().notNull(),
-    previousTotals: jsonb("previous_totals").$type<Record<string, unknown>>().notNull(),
-    reason: text("reason").notNull(),
-    noteToCustomer: text("note_to_customer"),
-    revisedBy: uuid("revised_by"),
-    ...createdAtOnly(),
-  },
-  (t) => [
-    unique("order_revisions_id_org_uq").on(t.id, t.organizationId),
-    foreignKey({
-      name: "order_revisions_order_org_fk",
-      columns: [t.orderId, t.organizationId],
-      foreignColumns: [orders.id, orders.organizationId],
-    }).onDelete("cascade"),
-    uniqueIndex("order_revisions_order_num_uq").on(t.orderId, t.revisionNumber),
-    index("order_revisions_order_idx").on(t.orderId),
-    ...branchPolicies("order_revisions"),
-    ...platformReadPolicies("order_revisions"),
   ],
 );
 

@@ -14,7 +14,7 @@ import {
 } from "./catalog";
 import { forTenant } from "./context";
 import { canAdminOnly, type TenantContext } from "./evaluate";
-import { invitations, permissionSetItems, permissionSets, staffAssignments } from "./schema";
+import { invitations, permissionSets, staffAssignments } from "./schema";
 import { PERMISSION_TEMPLATES } from "./templates";
 
 /**
@@ -86,10 +86,6 @@ export function normaliseSetInput(input: SetInput): {
 async function loadSet(tx: Tx, id: string): Promise<PermissionSetView> {
   const [row] = await tx.select().from(permissionSets).where(eq(permissionSets.id, id)).limit(1);
   if (!row) throw AppError.notFound("We could not find that access level.");
-  const items = await tx
-    .select()
-    .from(permissionSetItems)
-    .where(eq(permissionSetItems.permissionSetId, id));
   const [count] = await tx
     .select({ n: sql<number>`count(distinct user_id)::int` })
     .from(staffAssignments)
@@ -99,7 +95,7 @@ async function loadSet(tx: Tx, id: string): Promise<PermissionSetView> {
     id: row.id,
     name: row.name,
     description: row.description,
-    permissions: items.map((i) => i.permission).filter(isPermissionId),
+    permissions: row.permissions.filter(isPermissionId),
     limits: limits.success ? limits.data : {},
     templateKey: row.templateKey,
     memberCount: count?.n ?? 0,
@@ -152,20 +148,10 @@ export async function insertSetRows(
       description: input.description,
       limits: input.limits as Record<string, unknown>,
       templateKey: input.templateKey ?? null,
+      permissions: [...input.permissions],
     })
     .returning({ id: permissionSets.id });
   if (!row) throw new Error("Permission set insert returned no row");
-  if (input.permissions.length > 0) {
-    await tx
-      .insert(permissionSetItems)
-      .values(
-        input.permissions.map((permission) => ({
-          permissionSetId: row.id,
-          permission,
-          organizationId: orgId,
-        })),
-      );
-  }
   return row.id;
 }
 
@@ -269,23 +255,12 @@ export const updatePermissionSet = defineService(
             name: parsed.data.name,
             description: parsed.data.description,
             limits: limits as Record<string, unknown>,
+            permissions: [...permissions],
             updatedAt: new Date(),
           })
           .where(eq(permissionSets.id, id));
       } catch (e) {
         conflictOnName(e);
-      }
-      await tx.delete(permissionSetItems).where(eq(permissionSetItems.permissionSetId, id));
-      if (permissions.length > 0) {
-        await tx
-          .insert(permissionSetItems)
-          .values(
-            permissions.map((permission) => ({
-              permissionSetId: id,
-              permission,
-              organizationId: ctx.orgId,
-            })),
-          );
       }
       const after = await loadSet(tx, id);
       await audit(tx, {

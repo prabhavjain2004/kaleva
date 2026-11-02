@@ -166,23 +166,3 @@ export const recipes = pgTable(
   ],
 );
 
-/**
- * Settings shared by stock, purchasing and expenses (one row per restaurant, created when first saved).
- * A missing row means the defaults: no negative stock by hand, no approval limits.
- */
-export const backOfficeSettings = pgTable(
-  "back_office_settings",
-  {
-    organizationId: organizationId()
-      .primaryKey()
-      .references(() => organizations.id, { onDelete: "cascade" }),
-    /** Manual write-offs and transfers may take stock below zero (Tech_9.1.3). Orders always can. */
-    allowNegativeStock: boolean("allow_negative_stock").notNull().default(false),
-    /** A purchase order above this needs an Admin to send it. Empty means no limit. */
-    purchaseApprovalAbovePaise: paise("purchase_approval_above_paise"),
-    /** An expense above this needs someone else to approve it. Empty means no limit. */
-    expenseApprovalAbovePaise: paise("expense_approval_above_paise"),
-    ...timestamps(),
-  },
-  () => [...tenantPolicies("back_office_settings"), ...platformReadPolicies("back_office_settings")],
-);

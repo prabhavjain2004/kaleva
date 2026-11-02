@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, date, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, date, foreignKey, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { id, organizationId, paise, timestamps } from "../../lib/db/columns";
 import { isTestColumn } from "../../lib/db/test-flag";
 import { branchPolicies, platformReadPolicies, systemPolicies } from "../../lib/db/rls";
@@ -278,32 +278,6 @@ export const refunds = pgTable(
     index("refunds_branch_date_idx").on(t.branchId, t.businessDate),
     ...branchPolicies("refunds"),
     ...platformReadPolicies("refunds"),
-  ],
-);
-
-/**
- * Gapless invoice sequences (Tech_6.6.2).
- * Sequence per outlet per financial year.
- */
-export const invoiceSequences = pgTable(
-  "invoice_sequences",
-  {
-    branchId: uuid("branch_id").notNull(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    financialYear: text("financial_year").notNull(), // e.g. '2026-27'
-    lastSequence: integer("last_sequence").notNull().default(0),
-    ...timestamps(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.branchId, t.financialYear] }),
-    foreignKey({
-      name: "invoice_seq_branch_org_fk",
-      columns: [t.branchId, t.organizationId],
-      foreignColumns: [branches.id, branches.organizationId],
-    }).onDelete("cascade"),
-    index("invoice_seq_org_idx").on(t.organizationId),
-    ...branchPolicies("invoice_sequences"),
-    ...platformReadPolicies("invoice_sequences"),
   ],
 );
 

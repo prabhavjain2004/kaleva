@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
@@ -7,10 +7,11 @@ import { requireUuid } from "@/lib/id";
 import { businessDate } from "@/lib/time";
 import { can, canAdminOnly, forTenant, type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
-import { getOrganizationProfile, updateOrganizationProfile } from "@/modules/tenancy";
+import { getOrganizationProfile, insertBranchSettings, updateOrganizationProfile } from "@/modules/tenancy";
+import { branchSettings } from "@/modules/tenancy/schema";
 import { validateGstin } from "./gstin";
 import { currentRates, type RateRow } from "./rates";
-import { serviceChargeSettings, taxRates } from "./schema";
+import { taxRates } from "./schema";
 
 /**
  * Taxes and service charge (PRD_2.6, Tech_2.6). Rates have effective dates and are never edited: a change is a new row.
@@ -26,16 +27,19 @@ function requireTaxAdmin(ctx: TenantContext): void {
   }
 }
 
+/** Starts an outlet's service charge from the given values (off when none). It lives on the outlet's settings row. */
 export async function insertServiceCharge(tx: Tx, organizationId: string, branchId: string, values?: Omit<ServiceChargeView, "branchId">): Promise<void> {
+  await insertBranchSettings(tx, organizationId, branchId);
+  if (!values) return;
   await tx
-    .insert(serviceChargeSettings)
-    .values({ organizationId, branchId, enabled: values?.enabled ?? false, rateBp: values?.rateBp ?? 0, taxable: values?.taxable ?? false })
-    .onConflictDoNothing();
+    .update(branchSettings)
+    .set({ serviceChargeEnabled: values.enabled, serviceChargeRateBp: values.rateBp, serviceChargeTaxable: values.taxable, updatedAt: new Date() })
+    .where(eq(branchSettings.branchId, branchId));
 }
 
 export async function copyServiceCharge(tx: Tx, organizationId: string, fromBranchId: string, toBranchId: string): Promise<void> {
-  const [row] = await tx.select().from(serviceChargeSettings).where(eq(serviceChargeSettings.branchId, fromBranchId)).limit(1);
-  await insertServiceCharge(tx, organizationId, toBranchId, row ? { enabled: row.enabled, rateBp: row.rateBp, taxable: row.taxable } : undefined);
+  const from = await loadServiceCharge(tx, fromBranchId);
+  await insertServiceCharge(tx, organizationId, toBranchId, from);
 }
 
 /** The standard GST slabs offered to a registered restaurant. Rates are basis points. */
@@ -152,9 +156,9 @@ export const getServiceCharge = defineService("taxes.getServiceCharge", async (c
   if (ctx.kind !== "admin" && !can(ctx, "settings.view", { branchId })) throw AppError.forbidden();
   requireUuid(branchId, "outlet");
   return forTenant(ctx, async (tx) => {
-    const [row] = await tx.select().from(serviceChargeSettings).where(eq(serviceChargeSettings.branchId, branchId)).limit(1);
+    const [row] = await tx.select().from(branchSettings).where(eq(branchSettings.branchId, branchId)).limit(1);
     if (!row) throw AppError.notFound("We could not find that outlet.");
-    return { branchId, enabled: row.enabled, rateBp: row.rateBp, taxable: row.taxable };
+    return { branchId, enabled: row.serviceChargeEnabled, rateBp: row.serviceChargeRateBp, taxable: row.serviceChargeTaxable };
   });
 });
 
@@ -171,10 +175,10 @@ export const saveServiceCharge = defineService("taxes.saveServiceCharge", async 
   const rateBp = Math.round(parsed.data.ratePercent * 100);
   requireUuid(branchId, "outlet");
   return forTenant(ctx, async (tx) => {
-    const [before] = await tx.select().from(serviceChargeSettings).where(eq(serviceChargeSettings.branchId, branchId)).limit(1);
+    const [before] = await tx.select().from(branchSettings).where(eq(branchSettings.branchId, branchId)).limit(1);
     if (!before) throw AppError.notFound("We could not find that outlet.");
-    await tx.update(serviceChargeSettings).set({ enabled: parsed.data.enabled, rateBp, taxable: parsed.data.taxable, updatedAt: new Date() }).where(and(eq(serviceChargeSettings.branchId, branchId)));
-    await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "service_charge.updated", entity: { type: "branch", id: branchId }, before: { enabled: before.enabled, rateBp: before.rateBp, taxable: before.taxable }, after: { enabled: parsed.data.enabled, rateBp, taxable: parsed.data.taxable }, requestId: ctx.requestId ?? null });
+    await tx.update(branchSettings).set({ serviceChargeEnabled: parsed.data.enabled, serviceChargeRateBp: rateBp, serviceChargeTaxable: parsed.data.taxable, updatedAt: new Date() }).where(eq(branchSettings.branchId, branchId));
+    await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "service_charge.updated", entity: { type: "branch", id: branchId }, before: { enabled: before.serviceChargeEnabled, rateBp: before.serviceChargeRateBp, taxable: before.serviceChargeTaxable }, after: { enabled: parsed.data.enabled, rateBp, taxable: parsed.data.taxable }, requestId: ctx.requestId ?? null });
     return { branchId, enabled: parsed.data.enabled, rateBp, taxable: parsed.data.taxable };
   });
 });
@@ -193,6 +197,6 @@ export async function loadRateRows(tx: Tx): Promise<RateRow[]> {
 
 /** The outlet's service charge inside an existing transaction. A missing row means no charge (Tech_2.6.3). */
 export async function loadServiceCharge(tx: Tx, branchId: string): Promise<{ enabled: boolean; rateBp: number; taxable: boolean }> {
-  const [row] = await tx.select().from(serviceChargeSettings).where(eq(serviceChargeSettings.branchId, branchId)).limit(1);
-  return row ? { enabled: row.enabled, rateBp: row.rateBp, taxable: row.taxable } : { enabled: false, rateBp: 0, taxable: false };
+  const [row] = await tx.select().from(branchSettings).where(eq(branchSettings.branchId, branchId)).limit(1);
+  return row ? { enabled: row.serviceChargeEnabled, rateBp: row.serviceChargeRateBp, taxable: row.serviceChargeTaxable } : { enabled: false, rateBp: 0, taxable: false };
 }
