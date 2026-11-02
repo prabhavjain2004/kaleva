@@ -1,5 +1,6 @@
 export * from "./schema";
 export { registerCrmConsumer } from "./consumer";
+export { forgetRecognisedGuest, getRecognisedGuest, type RecognisedGuest } from "./recognition";
 export {
   adjustLoyaltyPoints,
   applyCouponToBill,

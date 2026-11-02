@@ -9,10 +9,11 @@ import { LOCALE_COOKIE, parseLocale } from "@/lib/i18n";
 import { clientIp } from "@/lib/http/request";
 import { themeFor } from "@/lib/public-theme";
 import { enforceRateLimit, RULES } from "@/lib/ratelimit";
+import { getRecognisedGuest } from "@/modules/crm";
 import { customerSignInEnabled, getCustomerFromHeaders } from "@/modules/identity";
 import { loadTableMenu } from "@/modules/publicsite";
 import { resolveQrToken } from "@/modules/tables";
-import { customerGoogleAction, setLocaleAction } from "./actions";
+import { customerGoogleAction, forgetMeAction, setLocaleAction } from "./actions";
 
 /** Table entries are private links: never indexed and never sent on in a referrer (Tech_4.1.5). */
 export const metadata: Metadata = {
@@ -46,6 +47,8 @@ export default async function TablePage({
   if (!scanned || !menu) return <InvalidCode />;
   // The customer realm's own cookie. Browsing never needs it; only the first order does.
   const customer = await getCustomerFromHeaders(await headers());
+  // A returning guest staff have linked to their record here (issue #76). A stranger at this restaurant gets nothing extra.
+  const recognised = customer ? await getRecognisedGuest(scanned, customer.id) : null;
   return (
     <div
       style={themeFor(menu.brand.page)}
@@ -67,6 +70,8 @@ export default async function TablePage({
             enabled: customerSignInEnabled(),
             customerName: customer?.name ?? null,
             action: customerGoogleAction,
+            welcome: recognised ? { name: recognised.name ?? customer?.name ?? "", points: recognised.points } : null,
+            forgetAction: forgetMeAction,
           }}
         />
       </LocaleProvider>

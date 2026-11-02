@@ -3,7 +3,7 @@
 Every table in the Kaleva database and every column in each table, with a one-line description of what it is for.
 
 - **Database:** PostgreSQL on Neon, schema `kaleva`.
-- **Size:** 102 tables, 1155 columns, 199 foreign-key constraints (the `__kaleva_migrations` table is included).
+- **Size:** 103 tables, 1161 columns, 203 foreign-key constraints (the `__kaleva_migrations` table is included).
 - **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file is checked against the migrations by `pnpm db:doc-check` (every table, column, type, required flag and primary key compared). Last checked on 2026-11-02, after migration `0032_wave2_drop_merged_tables`. If a migration changes a table, update the matching section here.
 
 ## How to read this
@@ -31,7 +31,7 @@ Every table in the Kaleva database and every column in each table, with a one-li
 - **Customer ordering and kitchen**: [`table_sessions`](#table_sessions), [`session_participants`](#session_participants), [`orders`](#orders), [`order_lines`](#order_lines), [`order_status_history`](#order_status_history), [`preparation_tickets`](#preparation_tickets), [`ticket_items`](#ticket_items), [`ticket_status_history`](#ticket_status_history), [`service_requests`](#service_requests), [`notifications`](#notifications)
 - **Billing and payments**: [`bills`](#bills), [`bill_lines`](#bill_lines), [`bill_adjustments`](#bill_adjustments), [`payments`](#payments), [`refunds`](#refunds), [`reconciliation_records`](#reconciliation_records), [`online_payment_attempts`](#online_payment_attempts)
 - **Reports and exports**: [`daily_closes`](#daily_closes), [`export_jobs`](#export_jobs)
-- **Customers and loyalty**: [`org_customers`](#org_customers), [`customer_consents`](#customer_consents), [`loyalty_ledgers`](#loyalty_ledgers), [`loyalty_rules`](#loyalty_rules), [`coupons`](#coupons), [`coupon_redemptions`](#coupon_redemptions), [`guest_feedback`](#guest_feedback), [`customer_bill_links`](#customer_bill_links)
+- **Customers and loyalty**: [`org_customers`](#org_customers), [`customer_consents`](#customer_consents), [`loyalty_ledgers`](#loyalty_ledgers), [`loyalty_rules`](#loyalty_rules), [`coupons`](#coupons), [`coupon_redemptions`](#coupon_redemptions), [`guest_feedback`](#guest_feedback), [`customer_bill_links`](#customer_bill_links), [`customer_account_links`](#customer_account_links)
 - **Stock, purchasing and expenses**: [`ingredients`](#ingredients), [`stock_locations`](#stock_locations), [`stock_movements`](#stock_movements), [`recipes`](#recipes), [`suppliers`](#suppliers), [`purchase_orders`](#purchase_orders), [`purchase_order_lines`](#purchase_order_lines), [`supplier_invoices`](#supplier_invoices), [`expense_categories`](#expense_categories), [`expense_entries`](#expense_entries)
 - **Email**: [`email_jobs`](#email_jobs), [`email_unsubscribes`](#email_unsubscribes)
 - **Platform admin and subscriptions**: [`platform_admins`](#platform_admins), [`platform_sessions`](#platform_sessions), [`support_access_grants`](#support_access_grants), [`plans`](#plans), [`plan_prices`](#plan_prices), [`subscriptions`](#subscriptions), [`entitlement_overrides`](#entitlement_overrides), [`feature_flags`](#feature_flags), [`feature_flag_overrides`](#feature_flag_overrides), [`platform_settings`](#platform_settings), [`dashboards`](#dashboards), [`usage_records`](#usage_records), [`subscription_invoices`](#subscription_invoices), [`webhook_events`](#webhook_events), [`tenant_deletions`](#tenant_deletions), [`branch_entitlements`](#branch_entitlements), [`subscription_payments`](#subscription_payments), [`subscription_refunds`](#subscription_refunds), [`promo_codes`](#promo_codes), [`promo_redemptions`](#promo_redemptions), [`staff_pins`](#staff_pins)
@@ -1381,6 +1381,19 @@ A paid bill that staff attached to a guest. Visits, spend and points follow from
 | `linked_by_id` | uuid | Yes |  | The staff member who linked it. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
+### customer_account_links
+
+Which guest record a customer's Google account belongs to at one restaurant. Staff make the link when they attach a paid bill; the guest can remove it with "Forget me".
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
+| `customer_user_id` | uuid | Yes | FK → `customer_users` | The customer's Google account. |
+| `customer_id` | uuid | Yes | FK → `org_customers` | The restaurant's guest record. |
+| `bill_id` | uuid | No | FK → `bills` | The bill staff attached when the link was made. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
 
 ---
 

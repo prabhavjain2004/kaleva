@@ -27,6 +27,7 @@ import {
   orgCustomers,
   type ConsentPurpose,
 } from "./schema";
+import { linkAccountForBillTx } from "./account-links";
 
 /**
  * Guest records, consent, loyalty, coupons and feedback (Tech_9.4, PRD_9.4, UX_9.4).
@@ -99,7 +100,7 @@ export function isMarketingPurpose(purpose: string): boolean {
   return purpose.startsWith("marketing_");
 }
 
-async function latestConsents(tx: Tx, customerIds: string[]): Promise<Map<string, Record<ConsentPurpose, boolean>>> {
+export async function latestConsents(tx: Tx, customerIds: string[]): Promise<Map<string, Record<ConsentPurpose, boolean>>> {
   const out = new Map<string, Record<ConsentPurpose, boolean>>();
   for (const id of customerIds) out.set(id, { ...NO_CONSENT });
   if (customerIds.length === 0) return out;
@@ -462,7 +463,7 @@ export type LoyaltyRulesView = {
 
 const DEFAULT_RULES: LoyaltyRulesView = { enabled: false, pointsPerBlock: 1, blockPaise: 10000, pointValuePaise: 100, minRedeemPoints: 10 };
 
-async function readRules(tx: Tx, organizationId: string): Promise<LoyaltyRulesView> {
+export async function readRules(tx: Tx, organizationId: string): Promise<LoyaltyRulesView> {
   const [r] = await tx.select().from(loyaltyRules).where(eq(loyaltyRules.organizationId, organizationId)).limit(1);
   return r
     ? { enabled: r.enabled, pointsPerBlock: r.pointsPerBlock, blockPaise: r.blockPaise, pointValuePaise: r.pointValuePaise, minRedeemPoints: r.minRedeemPoints }
@@ -570,13 +571,15 @@ export const linkBillToCustomer = defineService(
           createdById: ctx.userId,
         });
       }
+      // Staff have matched this guest to a bill, so the Google account that ordered at the table can now be recognised (issue #76).
+      const accountLinked = await linkAccountForBillTx(tx, ctx.orgId, { id: bill.id, tableSessionId: bill.tableSessionId }, customerId);
       await audit(tx, {
         organizationId: ctx.orgId,
         branchId: bill.branchId,
         actor: { type: "staff", id: ctx.userId },
         action: "customer.updated",
         entity: { type: "customer", id: customerId },
-        after: { billId, spendPaise: keptPaise, pointsAwarded: points },
+        after: { billId, spendPaise: keptPaise, pointsAwarded: points, accountLinked },
         requestId: ctx.requestId ?? null,
       });
       return { pointsAwarded: points };

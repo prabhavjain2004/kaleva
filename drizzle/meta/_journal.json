@@ -232,6 +232,13 @@
       "when": 1793630164301,
       "tag": "0032_wave2_drop_merged_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1793641930149,
+      "tag": "0033_customer_account_links",
+      "breakpoints": true
     }
   ]
 }

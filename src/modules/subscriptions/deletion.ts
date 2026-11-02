@@ -116,6 +116,7 @@ export const DELETION_PURGE = [
   "export_jobs",
   "loyalty_rules",
   "guest_feedback",
+  "customer_account_links",
   // People's credentials and working data: PINs, notice bookkeeping, payment preference and custom dashboards.
   "staff_pins",
   "dashboards",

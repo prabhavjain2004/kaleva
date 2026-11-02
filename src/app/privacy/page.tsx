@@ -67,6 +67,12 @@ export default function PrivacyPage() {
             </li>
             <li>Other people at your table see your name, never your number.</li>
             <li>
+              If the restaurant adds you to its guest list, it can recognise your Google account
+              when you come back and show you a welcome and your points. Only the restaurant can
+              make that link, never a number typed into the form. Tap &ldquo;Forget me&rdquo; on the
+              menu to remove it. The restaurant keeps its bills, as the law requires.
+            </li>
+            <li>
               Your details belong to the restaurant that took the order. No other restaurant can see
               them.
             </li>

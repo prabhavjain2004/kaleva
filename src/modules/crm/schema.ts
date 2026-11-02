@@ -17,6 +17,7 @@ import {
 import { branchId, id, organizationId, paise, timestamps } from "../../lib/db/columns";
 import { branchPolicies, platformReadPolicies, tenantPolicies } from "../../lib/db/rls";
 import { bills } from "../billing/schema";
+import { customerUsers } from "../identity/schema";
 import { branches, organizations } from "../tenancy/schema";
 
 /**
@@ -51,6 +52,39 @@ export const orgCustomers = pgTable(
     check("org_customers_balance_chk", sql`${t.loyaltyBalance} >= 0`),
     ...tenantPolicies("org_customers"),
     ...platformReadPolicies("org_customers"),
+  ],
+);
+
+/**
+ * Which guest record a customer's Google account belongs to at one restaurant (issue #76). It is made only by staff: when they attach a
+ * paid bill to a guest and exactly one Google account ordered at that table, that account is linked to the guest. A phone number the
+ * customer typed never links anything, because it is unverified (HLD_4.5.3). The link lets the guest see "Welcome back" and their
+ * points on the next visit, and the guest can remove it with "Forget me". Removing it never touches the guest record or any bill.
+ */
+export const customerAccountLinks = pgTable(
+  "customer_account_links",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    customerUserId: uuid("customer_user_id")
+      .notNull()
+      .references(() => customerUsers.id, { onDelete: "cascade" }),
+    customerId: uuid("customer_id").notNull(),
+    /** The bill staff attached when the link was made, kept so it can be traced. */
+    billId: uuid("bill_id").references(() => bills.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "customer_account_links_customer_org_fk",
+      columns: [t.customerId, t.organizationId],
+      foreignColumns: [orgCustomers.id, orgCustomers.organizationId],
+    }).onDelete("cascade"),
+    // One guest record per Google account at a restaurant. A cookie or account from another restaurant never matches.
+    uniqueIndex("customer_account_links_org_user_uq").on(t.organizationId, t.customerUserId),
+    index("customer_account_links_customer_idx").on(t.customerId),
+    ...tenantPolicies("customer_account_links"),
+    ...platformReadPolicies("customer_account_links"),
   ],
 );
 

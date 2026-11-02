@@ -27,6 +27,9 @@ export const EN = {
   "status.callingWaiter": "Calling...",
   "status.waiterCalled": "Waiter called",
   "status.billRequested": "Bill requested",
+  "guest.welcomeBack": "Welcome back, {name}",
+  "guest.points": "{points} loyalty points",
+  "guest.forgetMe": "Forget me",
   "status.couldNot": "Could not call",
   "banner.closed": "Ordering is closed right now. You can still look at the menu.",
   "banner.paused":
@@ -113,6 +116,9 @@ const HI: Partial<Record<MessageKey, string>> = {
   "status.callingWaiter": "बुला रहे हैं…",
   "status.waiterCalled": "वेटर को बुलाया गया",
   "status.billRequested": "बिल मँगवाया गया",
+  "guest.welcomeBack": "फिर से स्वागत है, {name}",
+  "guest.points": "{points} लॉयल्टी पॉइंट",
+  "guest.forgetMe": "मुझे भूल जाएँ",
   "status.couldNot": "बुला नहीं सके",
   "banner.closed": "अभी ऑर्डर बंद हैं। आप मेन्यू देख सकते हैं।",
   "banner.paused":

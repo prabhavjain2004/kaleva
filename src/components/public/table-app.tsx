@@ -13,7 +13,7 @@ import { ConnectionBanner, type ConnectionState } from "@/components/shared/conn
 import { DietaryMark } from "@/components/shared/dietary-mark";
 import { MoneyText } from "@/components/shared/money-text";
 import { QtyStepper } from "@/components/shared/qty-stepper";
-import type { ActionState } from "@/lib/http/action";
+import { IDLE, type ActionState } from "@/lib/http/action";
 import { formatInr } from "@/lib/money";
 import { formatInZone } from "@/lib/time";
 import { cn } from "@/lib/cn";
@@ -85,6 +85,9 @@ export function TableApp({
     enabled: boolean;
     customerName: string | null;
     action: (previous: ActionState, formData: FormData) => Promise<ActionState>;
+    /** A returning guest the restaurant knows (issue #76): shown a welcome and their points, with a way to be forgotten. */
+    welcome?: { name: string; points: number | null } | null;
+    forgetAction?: (previous: ActionState, formData: FormData) => Promise<ActionState>;
   };
 }) {
   const router = useRouter();
@@ -430,6 +433,29 @@ export function TableApp({
               {status}
             </span>
           </div>
+          {signIn.welcome ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-base">
+              <p>
+                <span className="font-semibold">{t("guest.welcomeBack", { name: signIn.welcome.name })}</span>
+                {signIn.welcome.points !== null ? (
+                  <span className="ml-2 opacity-90">{t("guest.points", { points: String(signIn.welcome.points) })}</span>
+                ) : null}
+              </p>
+              {signIn.forgetAction ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fd = new FormData();
+                    fd.set("token", token);
+                    void signIn.forgetAction!(IDLE, fd).then(() => router.refresh());
+                  }}
+                  className="min-h-11 rounded-full px-3 text-sm underline underline-offset-2"
+                >
+                  {t("guest.forgetMe")}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           {testMode ? (
             <p className="text-sm font-medium">Test order. It will not count in your reports.</p>
           ) : null}
