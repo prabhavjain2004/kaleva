@@ -56,6 +56,7 @@ export const DELETION_RETAIN = [
   "subscription_invoices",
   "usage_records",
   "tenant_deletions",
+  "ticket_flags",
   "ticket_status_history",
   "preparation_tickets",
   "ticket_items",

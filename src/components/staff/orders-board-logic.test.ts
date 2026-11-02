@@ -25,6 +25,9 @@ const order = (over: Partial<BoardOrderView> = {}): BoardOrderView => ({
   confirmationRequired: false,
   confirmationTimeoutMinutes: 5,
   rejectedReason: null,
+  backInKitchen: false,
+  delayReason: null,
+  cannotMake: [],
   lines: [
     {
       id: "l1",

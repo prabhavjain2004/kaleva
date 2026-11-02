@@ -9,6 +9,8 @@ import { MoneyText } from "@/components/shared/money-text";
 import { StatusChip, type StatusState } from "@/components/shared/status-chip";
 import { TicketSlip } from "@/components/shared/ticket-slip";
 import { cn } from "@/lib/cn";
+import { IDLE } from "@/lib/http/action";
+import { resolveTicketFlagAction } from "@/app/(staff)/app/(shell)/kitchen/actions";
 import type { BoardOrderView } from "@/modules/orders/client";
 import {
   PROGRESS_STEPS,
@@ -117,7 +119,11 @@ export function OrderCard({
                   <span>Late</span>
                 </span>
               ) : null}
-              {!waiting ? (
+              {order.backInKitchen ? (
+                <span className="inline-flex items-center rounded-(--chip-radius) border border-state-late px-2 py-0.5 text-xs font-semibold text-state-late">
+                  Back in the kitchen
+                </span>
+              ) : !waiting ? (
                 <StatusChip state={chipState(order.status)} className="py-0.5 text-xs" />
               ) : null}
             </span>
@@ -190,6 +196,29 @@ export function OrderCard({
               {expanded ? "Show fewer" : `Show ${hidden} more`}
             </button>
           ) : null}
+          {order.delayReason && open && !waiting ? (
+            <p className="text-sm font-medium text-warning">Running late: {order.delayReason}</p>
+          ) : null}
+          {order.cannotMake.map((c) => (
+            <p key={c.flagId} className="flex flex-wrap items-center gap-2 text-sm font-semibold text-state-late">
+              <span>
+                Needs a decision: the kitchen cannot make {c.itemName} ({c.reason})
+              </span>
+              {permissions.canConfirm ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fd = new FormData();
+                    fd.set("flagId", c.flagId);
+                    void resolveTicketFlagAction(IDLE, fd);
+                  }}
+                  className="min-h-11 px-2 text-xs font-normal underline underline-offset-2"
+                >
+                  Decided
+                </button>
+              ) : null}
+            </p>
+          ))}
           {order.stations.length > 1 && open && !waiting ? (
             <ul className="flex flex-wrap gap-1.5 pt-1" aria-label="Counters">
               {order.stations.map((s, i) => (

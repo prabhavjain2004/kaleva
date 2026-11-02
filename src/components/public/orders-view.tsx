@@ -78,6 +78,11 @@ export function OrderSlip({
         {order.status === "rejected" && order.rejectedReason ? (
           <p className="text-base">The restaurant said: {order.rejectedReason}</p>
         ) : null}
+        {order.delayed && (order.status === "confirmed" || order.status === "in_preparation") ? (
+          <p role="status" className="text-base text-text-muted">
+            {t("order.runningLate")}
+          </p>
+        ) : null}
         <ul className="flex flex-col gap-2">
           {order.lines.map((l, i) => (
             <li key={i} className="flex items-start justify-between gap-3">

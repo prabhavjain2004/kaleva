@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { forVerifiedTable } from "@/lib/db/scope";
 import { defineService } from "@/lib/http/pipeline";
 import { issueReceiptToken } from "@/modules/billing";
@@ -7,6 +7,8 @@ import { isParticipantToken, participantTokenHash } from "./participants";
 import {
   orderLines,
   orders,
+  preparationTickets,
+  ticketFlags,
   sessionParticipants,
   tableSessions,
   type SessionStatus,
@@ -91,6 +93,26 @@ export const getSessionTracking = defineService(
                 ),
               )
           : [];
+      // Orders the kitchen says are running late, for "Taking a little longer than usual" (issue #79).
+      const delayedRows =
+        rows.length > 0
+          ? await tx
+              .select({ orderId: preparationTickets.orderId })
+              .from(ticketFlags)
+              .innerJoin(preparationTickets, eq(preparationTickets.id, ticketFlags.ticketId))
+              .where(
+                and(
+                  inArray(
+                    preparationTickets.orderId,
+                    rows.map((r) => r.id),
+                  ),
+                  eq(ticketFlags.kind, "delay"),
+                  isNull(ticketFlags.resolvedAt),
+                  inArray(preparationTickets.status, ["queued", "accepted", "preparing"]),
+                ),
+              )
+          : [];
+      const delayedOrders = new Set(delayedRows.map((d) => d.orderId));
       const people = await tx
         .select({ id: sessionParticipants.id, name: sessionParticipants.displayName })
         .from(sessionParticipants)
@@ -117,6 +139,7 @@ export const getSessionTracking = defineService(
             r,
             lines.filter((l) => l.orderId === r.id),
             { name: names.get(r.participantId) ?? "Guest", mine: r.participantId === me.id },
+            delayedOrders.has(r.id),
           ),
         ),
         closedAt: me.closedAt ? me.closedAt.toISOString() : null,

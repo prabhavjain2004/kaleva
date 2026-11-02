@@ -30,6 +30,8 @@ export type OrderView = {
   totalPaise: number;
   pricesIncludeTax: boolean;
   isTest: boolean;
+  /** The kitchen has said the order is running late (issue #79). Guests are only told it is taking a little longer, never why. */
+  delayed: boolean;
   lines: OrderLineView[];
   /** Who placed it. The person's own orders say "You"; others show a first name only. */
   placedBy: { name: string; mine: boolean };
@@ -51,6 +53,7 @@ export function toOrderView(
   r: typeof orders.$inferSelect,
   lines: (typeof orderLines.$inferSelect)[],
   placedBy: { name: string; mine: boolean },
+  delayed = false,
 ): OrderView {
   return {
     id: r.id,
@@ -67,6 +70,7 @@ export function toOrderView(
     totalPaise: r.totalPaise,
     pricesIncludeTax: r.pricesIncludeTax,
     isTest: r.isTest,
+    delayed,
     lines: [...lines].sort((a, b) => a.lineNo - b.lineNo).map(toLineView),
     placedBy,
   };

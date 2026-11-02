@@ -70,6 +70,10 @@ const BASE_ACTIONS = {
   // Service and tables (Phase 5)
   "session.transferred": "A table in use was moved to another table",
   "session.manual_closed": "A table session was closed manually",
+  "ticket.recalled": "The kitchen took a ready ticket back",
+  "ticket.delay_flagged": "The kitchen said a ticket is running late",
+  "ticket.cannot_make_flagged": "The kitchen said a dish cannot be made",
+  "ticket.flag_resolved": "A kitchen flag was resolved",
   "order.cancelled": "An order was cancelled or voided",
   "order.created_by_staff": "A member of staff placed an order for a guest",
   "order.counter_ready": "A counter order was marked ready",

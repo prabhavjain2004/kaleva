@@ -341,6 +341,9 @@ export const preparationTickets = pgTable(
     servedAt: timestamp("served_at", { withTimezone: true }),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     cancelledReason: text("cancelled_reason"),
+    /** Set when the kitchen took a ready ticket back (issue #79). Cleared when the ticket is ready again. */
+    recalledAt: timestamp("recalled_at", { withTimezone: true }),
+    recallReason: text("recall_reason"),
     ...timestamps(),
   },
   (t) => [
@@ -455,6 +458,54 @@ export const ticketStatusHistory = pgTable(
       withCheck: sql`organization_id = ${currentOrg}`,
     }),
     ...platformReadPolicies("ticket_status_history"),
+  ],
+);
+
+export const TICKET_FLAG_KINDS = ["delay", "cannot_make"] as const;
+export type TicketFlagKind = (typeof TICKET_FLAG_KINDS)[number];
+
+/**
+ * Things the kitchen says about a ticket without moving it (issue #79): it is running late, with a reason and perhaps a new time, or a
+ * dish on it cannot be made, which needs a person to decide. A flag changes nothing on the order by itself. A delay stops counting
+ * once the ticket is ready or cancelled; a "cannot make" stays until someone resolves it, or the ticket or order ends.
+ */
+export const ticketFlags = pgTable(
+  "ticket_flags",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    ticketId: uuid("ticket_id").notNull(),
+    kind: text("kind").notNull(),
+    /** The line that cannot be made, for `cannot_make`. */
+    ticketItemId: uuid("ticket_item_id"),
+    reason: text("reason").notNull(),
+    /** A new estimate the kitchen gave, in minutes, for `delay`. */
+    newEstimateMinutes: integer("new_estimate_minutes"),
+    /** Whether the dish was also switched to sold out at this outlet, for `cannot_make`. */
+    soldOutSet: boolean("sold_out_set").notNull().default(false),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolvedBy: uuid("resolved_by"),
+  },
+  (t) => [
+    foreignKey({
+      name: "ticket_flags_ticket_org_fk",
+      columns: [t.ticketId, t.organizationId],
+      foreignColumns: [preparationTickets.id, preparationTickets.organizationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "ticket_flags_branch_org_fk",
+      columns: [t.branchId, t.organizationId],
+      foreignColumns: [branches.id, branches.organizationId],
+    }).onDelete("cascade"),
+    index("ticket_flags_ticket_idx").on(t.ticketId, t.createdAt),
+    index("ticket_flags_branch_open_idx").on(t.branchId, t.kind).where(sql`${t.resolvedAt} is null`),
+    check("ticket_flags_kind_chk", sql`${t.kind} in ('delay', 'cannot_make')`),
+    check("ticket_flags_estimate_chk", sql`${t.newEstimateMinutes} is null or ${t.newEstimateMinutes} between 1 and 600`),
+    ...branchPolicies("ticket_flags"),
+    ...platformReadPolicies("ticket_flags"),
   ],
 );
 

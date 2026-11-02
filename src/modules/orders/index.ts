@@ -125,3 +125,20 @@ export {
   type ServiceRequestType,
   type ServiceRequestStatus,
 } from "./schema";
+export {
+  flagCannotMake,
+  flagTicketDelay,
+  listOpenKitchenFlags,
+  recallTicket,
+  resolveTicketFlag,
+  type KitchenFlagView,
+} from "./kitchen-flags";
+export { registerKitchenFlagConsumer } from "./kitchen-flag-consumer";
+export {
+  CANNOT_MAKE_REASONS,
+  DELAY_REASONS,
+  RECALL_REASONS,
+  isCannotMakeReason,
+  isDelayReason,
+  isRecallReason,
+} from "./kitchen-reasons";

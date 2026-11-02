@@ -232,6 +232,13 @@
       "when": 1793630164301,
       "tag": "0032_wave2_drop_merged_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1793643668696,
+      "tag": "0033_kitchen_flags_and_recall",
+      "breakpoints": true
     }
   ]
 }

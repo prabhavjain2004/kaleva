@@ -14,7 +14,8 @@ export const ALLOWED_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = 
   pending_confirmation: ["confirmed", "rejected", "cancelled"],
   confirmed: ["in_preparation", "ready", "rejected", "cancelled"],
   in_preparation: ["ready", "cancelled"],
-  ready: ["served", "cancelled"],
+  // A ready order goes back to in_preparation when the kitchen recalls one of its tickets (issue #79). Served and settled never go back.
+  ready: ["served", "cancelled", "in_preparation"],
   served: ["settled"],
   settled: [],
   rejected: [],

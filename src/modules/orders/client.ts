@@ -42,3 +42,9 @@ export type { OrderableTableView, StaffOrderResult } from "./staff-order";
 export type { ServiceType } from "./staff-order-input";
 export type { CounterBoardView, CounterCardView } from "./counter";
 export { STAFF_ORDER_NAME } from "./service-point";
+export type { KitchenFlagView } from "./kitchen-flags";
+export {
+  CANNOT_MAKE_REASONS,
+  DELAY_REASONS,
+  RECALL_REASONS,
+} from "./kitchen-reasons";

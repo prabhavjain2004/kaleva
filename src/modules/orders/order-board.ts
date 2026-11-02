@@ -1,11 +1,11 @@
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { can, forTenant, type TenantContext } from "@/modules/access";
 import { assertBranchVisible, currentBusinessDate } from "@/modules/tenancy";
 import { stations } from "@/modules/stations/schema";
 import { tables } from "@/modules/tables/schema";
-import { orderLines, orders, preparationTickets, sessionParticipants } from "./schema";
+import { orderLines, orders, preparationTickets, sessionParticipants, ticketFlags, ticketItems } from "./schema";
 import type { OrderStatusValue } from "./status";
 
 const ACTIVE_STATUSES = ["pending_confirmation", "confirmed", "in_preparation", "ready"] as const;
@@ -48,6 +48,12 @@ export type BoardOrderView = {
   totalPaise: number;
   /** One entry per counter that makes part of the order, with where that part is. */
   stations: { name: string; status: string }[];
+  /** A ticket the kitchen took back is being made again (issue #79). */
+  backInKitchen: boolean;
+  /** Why the kitchen says the order is running late, while it is (issue #79). */
+  delayReason: string | null;
+  /** Dishes the kitchen cannot make and nobody has decided about yet (issue #79). */
+  cannotMake: { flagId: string; itemName: string; reason: string }[];
   isTest: boolean;
 };
 
@@ -97,6 +103,8 @@ export const listBranchOrders = defineService(
             stationId: preparationTickets.stationId,
             stationKey: preparationTickets.stationKey,
             status: preparationTickets.status,
+            id: preparationTickets.id,
+            recalledAt: preparationTickets.recalledAt,
           })
           .from(preparationTickets)
           .where(inArray(preparationTickets.orderId, orderIds)),
@@ -124,6 +132,17 @@ export const listBranchOrders = defineService(
       };
       const linesByOrder = group(lineRows);
       const ticketsByOrder = group(ticketRows);
+      // What the kitchen has said about these orders' tickets and nobody has settled yet (issue #79).
+      const ticketIds = ticketRows.map((t) => t.id);
+      const flagRows =
+        ticketIds.length > 0
+          ? await tx
+              .select({ flag: ticketFlags, itemName: ticketItems.itemName })
+              .from(ticketFlags)
+              .leftJoin(ticketItems, eq(ticketItems.id, ticketFlags.ticketItemId))
+              .where(and(inArray(ticketFlags.ticketId, ticketIds), isNull(ticketFlags.resolvedAt)))
+          : [];
+      const ticketById = new Map(ticketRows.map((t) => [t.id, t]));
 
       return {
         businessDate: today,
@@ -164,6 +183,17 @@ export const listBranchOrders = defineService(
               name: (t.stationId ? stationName.get(t.stationId) : undefined) ?? t.stationKey,
               status: t.status,
             })),
+            backInKitchen: (ticketsByOrder.get(o.id) ?? []).some((t) => t.recalledAt !== null && t.status === "preparing"),
+            delayReason:
+              flagRows.find(
+                (f) =>
+                  f.flag.kind === "delay" &&
+                  ticketById.get(f.flag.ticketId)?.orderId === o.id &&
+                  ["queued", "accepted", "preparing"].includes(ticketById.get(f.flag.ticketId)?.status ?? ""),
+              )?.flag.reason ?? null,
+            cannotMake: flagRows
+              .filter((f) => f.flag.kind === "cannot_make" && ticketById.get(f.flag.ticketId)?.orderId === o.id && ticketById.get(f.flag.ticketId)?.status !== "cancelled")
+              .map((f) => ({ flagId: f.flag.id, itemName: f.itemName ?? "A dish", reason: f.flag.reason })),
             isTest: o.isTest,
           };
         }),

@@ -30,6 +30,8 @@ const readyTicket: PreparationTicketView = {
   items: [
     { id: "l1", itemName: "Dal Makhani", variantName: "Regular", dietaryMark: "veg", quantity: 1, modifiers: [], note: null },
   ],
+  recalledAt: null,
+  recallReason: null,
   siblingTickets: [],
   orderStatus: "ready",
   isTest: false,
