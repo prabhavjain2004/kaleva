@@ -1,6 +1,8 @@
 name: ci
 
 # Runs on every push to dev and every pull request into main (Tech_0.4.1).
+# Nothing here needs a secret or a database. The Neon suites (integration, isolation, e2e) run locally
+# with `pnpm test:integration`, `pnpm test:isolation` and `pnpm e2e` before a release.
 on:
   push:
     branches: [dev]
@@ -15,17 +17,25 @@ permissions:
   contents: read
 
 env:
-  # Tests run on the Neon development database, each file in its own schema.
-  NEON_DB: ${{ secrets.NEON_DB }}
-  KALEVA_APP_PASSWORD: ${{ secrets.KALEVA_APP_PASSWORD }}
-  KALEVA_OWNER_PASSWORD: ${{ secrets.KALEVA_OWNER_PASSWORD }}
-  NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
   LOG_LEVEL: silent
 
 jobs:
   checks:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: lint
+            script: lint
+          - name: typecheck
+            script: typecheck
+          - name: unit tests
+            script: test:unit
+          - name: migration check
+            script: db:verify
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -34,52 +44,12 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # Optional: with a Neon API key the run uses a throwaway branch instead of per-run schemas
-      # in the shared development database. Not verified without a key (docs/deployment.md).
-      - name: Temporary Neon branch
-        if: env.NEON_API_KEY != ''
-        id: neon
-        uses: neondatabase/create-branch-action@v6
-        with:
-          project_id: ${{ vars.NEON_PROJECT_ID }}
-          api_key: ${{ env.NEON_API_KEY }}
-          branch_name: ci-${{ github.run_id }}
-          role: neondb_owner
-      - name: Point tests at the temporary branch
-        if: steps.neon.outputs.db_url != ''
-        run: echo "NEON_DB=${{ steps.neon.outputs.db_url }}" >> "$GITHUB_ENV"
-      - name: Roles and main schema (idempotent)
-        run: pnpm db:setup
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - name: Migration check
-        run: pnpm db:verify
-      - name: Unit tests
-        run: pnpm test:unit
-      - name: Integration tests
-        run: pnpm test:integration
-      - name: Tenant-isolation suite
-        run: pnpm test:isolation
-      - name: Audit dependencies
-        run: pnpm audit --audit-level=high
-      - name: Build
-        run: pnpm build
-      - name: Clean up stale test schemas
-        if: always()
-        run: pnpm db:clean-test-schemas
-      - name: Delete the temporary Neon branch
-        if: always() && steps.neon.outputs.branch_id != ''
-        uses: neondatabase/delete-branch-action@v3
-        with:
-          project_id: ${{ vars.NEON_PROJECT_ID }}
-          api_key: ${{ env.NEON_API_KEY }}
-          branch: ${{ steps.neon.outputs.branch_id }}
+      - run: pnpm ${{ matrix.script }}
 
-  e2e:
-    # Smoke test against the dev deployment, or a local production build when no URL is configured.
-    needs: checks
+  build:
+    # A production build catches errors that lint and tsc miss (route config, env validation, bundling).
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -87,14 +57,56 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm build
-      - run: pnpm e2e
-        env:
-          E2E_BASE_URL: ${{ vars.E2E_BASE_URL }}
-      - uses: actions/upload-artifact@v7
-        if: failure()
+      - uses: actions/cache@v5
         with:
-          name: playwright-report
-          path: playwright-report
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('src/**') }}
+          restore-keys: |
+            next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+
+  hygiene:
+    # Cheap guards for rules in CLAUDE.md that a reviewer can easily miss.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: No secret files are committed
+        run: |
+          bad=$(git ls-files | grep -E '(^|/)\.env($|\.)|client_secret.*\.json$|\.pem$|\.key$' | grep -v '\.env\.example$' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::Secret-looking files are committed:"
+            echo "$bad"
+            exit 1
+          fi
+      - name: Components use colour tokens, not raw hex
+        run: |
+          hits=$(grep -rEn '#[0-9a-fA-F]{3,8}\b' src/components --include='*.tsx' || true)
+          if [ -n "$hits" ]; then
+            echo "::error::Raw hex colours in components (use tokens):"
+            echo "$hits"
+            exit 1
+          fi
+      - name: No pilot wording
+        run: |
+          hits=$(grep -rniw 'pilot' src --include='*.ts' --include='*.tsx' || true)
+          if [ -n "$hits" ]; then
+            echo "::error::The word 'pilot' is not allowed in user-facing code:"
+            echo "$hits"
+            exit 1
+          fi
+
+  audit:
+    # Advisories appear without any code change, so this reports but never blocks a push.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm audit --audit-level=high

@@ -11,7 +11,7 @@ Two permanent branches: `dev` (development) and `main` (production). Work is com
 `main` ruleset:
 
 - Require a pull request before merging. Only `dev` may be the head branch.
-- Require these status checks: `checks` and `e2e` (from `.github/workflows/ci.yml`). Together they run lint, typecheck, migration check, unit, integration, tenant-isolation, dependency audit, build and the Playwright smoke test.
+- Require these status checks: `lint`, `typecheck`, `unit tests`, `migration check`, `build` and `hygiene` (from `.github/workflows/ci.yml`). `audit` reports but does not block.
 - Allow merge commits only. Disable squash and rebase merging.
 - Block force pushes and deletion. Block direct pushes.
 
@@ -21,7 +21,7 @@ Also turn on in repository settings: Dependabot alerts and security updates, sec
 
 ## Required checks for `main` (task 0.4.6)
 
-lint · typecheck · unit · integration · isolation suite · migration check · build · e2e smoke. Coverage is enforced as a high threshold on the critical modules (pricing, billing, state machines, permissions), not as one global number (`Tech_0.4.3`).
+lint · typecheck · unit · migration check · build · hygiene (no committed secret files, no raw hex colours in components, no "pilot" wording). CI uses no secrets and no database. The integration, isolation and e2e suites run on Neon locally (`pnpm test:integration`, `pnpm test:isolation`, `pnpm e2e`) before a release. Coverage is enforced as a high threshold on the critical modules (pricing, billing, state machines, permissions), not as one global number (`Tech_0.4.3`).
 
 ## Vercel (H.2, task 0.2.3)
 
@@ -37,7 +37,6 @@ lint · typecheck · unit · integration · isolation suite · migration check �
 - The database in `.env` is used for development and tests. Before release, confirm it is the **development** database and create a separate **production branch** with its own connection settings.
 - Run `pnpm db:setup` once per database (it is idempotent). It creates the roles `kaleva_owner` (runs migrations, owns the tables) and `kaleva_app` (runtime role: owns nothing, no `BYPASSRLS`) and the application schema `kaleva`. Passwords are generated into `.env.local` locally; for production create them in a password manager and set them in Vercel.
 - Production: choose a region close to India (Mumbai if the plan offers it) and turn off scale-to-zero.
-- **Optional, needs a human:** a Neon API key lets CI use a throwaway branch per run instead of per-run schemas in the shared development database. Add the secret `NEON_API_KEY` and the variable `NEON_PROJECT_ID` in GitHub. The workflow steps exist and skip themselves when the key is missing. They are **not verified** without a key.
 
 ## Sign in with Google (staff and customers)
 
@@ -61,7 +60,7 @@ A staff Google sign-in attaches itself to an existing account only when that acc
 
 ## GitHub secrets for CI
 
-`NEON_DB`, `KALEVA_APP_PASSWORD`, `KALEVA_OWNER_PASSWORD` (for the development database). Optional: `NEON_API_KEY`, and the variables `NEON_PROJECT_ID` and `E2E_BASE_URL` (the dev deployment URL for the smoke test).
+None. CI needs no secrets and never connects to a database.
 
 ## Accounts to create when their phase starts (H.4)
 
