@@ -188,6 +188,7 @@ function validateLine(
     variantName: variant.name,
     dietaryMark: item.dietaryMark,
     stationKey: item.stationKey,
+    prepMinutes: item.prepMinutes ?? null,
     unitPricePaise: variant.pricePaise,
     modifiers,
     unitTotalPaise: unitTotal,

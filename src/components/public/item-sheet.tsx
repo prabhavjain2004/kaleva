@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "@/components/public/locale-context";
 import * as React from "react";
 import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -68,6 +69,7 @@ function ItemSheetBody({
   onDone: () => void;
 }) {
   const id = useId();
+  const t = useT();
   const firstAvailable = item.variants.find((v) => v.available) ?? item.variants[0];
   const [variantId, setVariantId] = useState(firstAvailable?.id ?? "");
   const [picked, setPicked] = useState<Record<string, string[]>>({});
@@ -136,6 +138,9 @@ function ItemSheetBody({
         <SheetDescription className="text-base text-text-muted">
           {item.description ?? "No description yet."}
         </SheetDescription>
+        {item.prepMinutes ? (
+          <p className="text-sm text-text-muted">{t("menu.aboutMinutes", { minutes: item.prepMinutes })}</p>
+        ) : null}
         {item.allergens ? (
           <p className="text-sm text-text-muted">Contains: {item.allergens}</p>
         ) : null}

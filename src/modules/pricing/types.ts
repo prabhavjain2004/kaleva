@@ -65,6 +65,8 @@ export type MenuItem = {
   schedules: readonly ScheduleSet[];
   taxRateBps: Bps;
   stationKey: string;
+  /** Minutes the dish usually takes, from the menu. Null or missing when the owner gave none (issue #78). */
+  prepMinutes?: number | null;
   dietaryMark: DietaryMark;
   variants: readonly MenuVariant[];
   modifierGroups: readonly MenuModifierGroup[];
@@ -163,6 +165,8 @@ export type PricedLine = {
   variantName: string;
   dietaryMark: DietaryMark;
   stationKey: string;
+  /** The dish's preparation minutes when it was ordered, or null. A copy, so changing the menu later changes nothing (issue #78). */
+  prepMinutes: number | null;
   /** Variant price. */
   unitPricePaise: Paise;
   modifiers: readonly PricedModifier[];

@@ -28,8 +28,9 @@ const readyTicket: PreparationTicketView = {
   stationKey: "kitchen",
   status: "ready",
   items: [
-    { id: "l1", itemName: "Dal Makhani", variantName: "Regular", dietaryMark: "veg", quantity: 1, modifiers: [], note: null },
+    { id: "l1", itemName: "Dal Makhani", variantName: "Regular", dietaryMark: "veg", quantity: 1, modifiers: [], note: null, prepMinutes: null },
   ],
+  estimateMinutes: null,
   siblingTickets: [],
   orderStatus: "ready",
   isTest: false,

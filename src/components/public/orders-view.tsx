@@ -13,6 +13,7 @@ import type { MessageKey } from "@/lib/i18n";
 import {
   counterStatusWord,
   customerStatusWord,
+  readyHint,
   STAFF_ORDER_NAME,
   type OrderView,
   type SessionTracking,
@@ -43,12 +44,25 @@ export function OrderSlip({
   order,
   timezone,
   tableLabel,
+  nowMs,
 }: {
   order: OrderView;
   timezone: string;
   tableLabel?: string;
+  /** The time of the last refresh. With it, an order being made says about how long is left (issue #78). */
+  nowMs?: number;
 }) {
   const t = useT();
+  // "Usually ready in about N minutes", counted from when the restaurant confirmed it. Past the estimate it just says Almost ready.
+  const hint =
+    nowMs === undefined
+      ? null
+      : readyHint({
+          status: order.status,
+          estimateMinutes: order.estimateMinutes,
+          confirmedAt: order.confirmedAt ? new Date(order.confirmedAt) : null,
+          now: new Date(nowMs),
+        });
   const time = formatInZone(new Date(order.placedAt), timezone, {
     hour: "numeric",
     minute: "2-digit",
@@ -77,6 +91,11 @@ export function OrderSlip({
       <TicketSlip.Body>
         {order.status === "rejected" && order.rejectedReason ? (
           <p className="text-base">The restaurant said: {order.rejectedReason}</p>
+        ) : null}
+        {hint ? (
+          <p role="status" className="text-base text-text-muted">
+            {hint.kind === "usually" ? t("order.usuallyReady", { minutes: hint.minutes }) : t("order.almostReady")}
+          </p>
         ) : null}
         <ul className="flex flex-col gap-2">
           {order.lines.map((l, i) => (

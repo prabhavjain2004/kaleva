@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, min } from "drizzle-orm";
 import { forVerifiedTable } from "@/lib/db/scope";
 import { defineService } from "@/lib/http/pipeline";
 import { issueReceiptToken } from "@/modules/billing";
@@ -6,6 +6,7 @@ import { bills } from "@/modules/billing/schema";
 import { isParticipantToken, participantTokenHash } from "./participants";
 import {
   orderLines,
+  orderStatusHistory,
   orders,
   sessionParticipants,
   tableSessions,
@@ -91,6 +92,24 @@ export const getSessionTracking = defineService(
                 ),
               )
           : [];
+      // When each order was confirmed, which the guest's "usually ready in about N minutes" is counted from (issue #78).
+      const confirmed =
+        rows.length > 0
+          ? await tx
+              .select({ orderId: orderStatusHistory.orderId, at: min(orderStatusHistory.occurredAt) })
+              .from(orderStatusHistory)
+              .where(
+                and(
+                  inArray(
+                    orderStatusHistory.orderId,
+                    rows.map((r) => r.id),
+                  ),
+                  eq(orderStatusHistory.toStatus, "confirmed"),
+                ),
+              )
+              .groupBy(orderStatusHistory.orderId)
+          : [];
+      const confirmedAt = new Map(confirmed.map((c) => [c.orderId, c.at]));
       const people = await tx
         .select({ id: sessionParticipants.id, name: sessionParticipants.displayName })
         .from(sessionParticipants)
@@ -117,6 +136,7 @@ export const getSessionTracking = defineService(
             r,
             lines.filter((l) => l.orderId === r.id),
             { name: names.get(r.participantId) ?? "Guest", mine: r.participantId === me.id },
+            confirmedAt.get(r.id) ?? null,
           ),
         ),
         closedAt: me.closedAt ? me.closedAt.toISOString() : null,
