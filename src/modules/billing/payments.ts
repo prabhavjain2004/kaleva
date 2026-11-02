@@ -9,6 +9,7 @@ import { audit } from "@/modules/audit";
 import { orders, tableSessions } from "@/modules/orders/schema";
 import { resolveOpenBusinessDate } from "./day-lock";
 import { nextInvoiceNumber } from "./invoice";
+import { waitingOrdersMessage } from "./waiting-orders-message";
 import { billLines, bills, payments, type PaymentMethod } from "./schema";
 import {
   addLateOrdersToFrozenBillTx,
@@ -273,9 +274,7 @@ export async function recordPaymentTx(
         );
 
       if (pendingOrders.length > 0) {
-        throw AppError.rule(
-          `${pendingOrders.length} order is still waiting for confirmation. Confirm or decline it before closing this table.`,
-        );
+        throw AppError.rule(waitingOrdersMessage(pendingOrders.length));
       }
 
       // Every order that should be charged is on the bill by now. If one is not, refuse to close the table rather than settle

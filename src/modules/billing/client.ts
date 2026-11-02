@@ -34,3 +34,5 @@ export type {
 } from "./receipt";
 
 export { taxDisplayLines, type TaxDisplayLine } from "./tax-split";
+
+export { waitingOrdersMessage } from "./waiting-orders-message";

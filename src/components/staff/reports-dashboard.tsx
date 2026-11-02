@@ -42,6 +42,7 @@ import {
   type ExportType,
 } from "@/modules/reports/client";
 import { DailyCloseWizard } from "./daily-close-wizard";
+import { plural } from "@/lib/plural";
 
 export type ReportsDashboardProps = {
   branchId: string;
@@ -803,7 +804,7 @@ export function ReportsDashboard({
                   {formatRupees(initialDiscounts.summary.compsPaise)}
                 </p>
                 <span className="text-[11px] text-text-muted">
-                  {initialDiscounts.summary.compsCount} comp items
+                  {plural(initialDiscounts.summary.compsCount, "comp item")}
                 </span>
               </CardContent>
             </Card>
@@ -815,7 +816,7 @@ export function ReportsDashboard({
                   {formatRupees(initialDiscounts.summary.voidsPaise)}
                 </p>
                 <span className="text-[11px] text-danger font-medium">
-                  {initialDiscounts.summary.voidsCount} voids logged
+                  {plural(initialDiscounts.summary.voidsCount, "void")} logged
                 </span>
               </CardContent>
             </Card>

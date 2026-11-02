@@ -32,7 +32,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { MoneyText } from "@/components/shared/money-text";
 import { IDLE } from "@/lib/http/action";
-import type { BillDetailView } from "@/modules/billing/client";
+import { waitingOrdersMessage, type BillDetailView } from "@/modules/billing/client";
 import {
   applyDiscountAction,
   compBillLineAction,
@@ -397,10 +397,7 @@ export function BillScreen({
       {pendingOrdersCount > 0 ? (
         <div className="flex items-center gap-3 rounded-(--card-radius) border border-warning/30 bg-warning/10 p-4 text-warning">
           <AlertCircle className="h-5 w-5 shrink-0" />
-          <p className="text-sm font-medium">
-            {pendingOrdersCount} order is still waiting for confirmation. Confirm or decline it
-            before closing this table.
-          </p>
+          <p className="text-sm font-medium">{waitingOrdersMessage(pendingOrdersCount)}</p>
         </div>
       ) : null}
 
