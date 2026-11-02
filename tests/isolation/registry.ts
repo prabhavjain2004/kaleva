@@ -246,6 +246,7 @@ import {
   getBusinessView,
   getDailyCloseStatus,
   getDiscountsAndVoidsReport,
+  getUnpaidClosuresReport,
   getItemPerformanceReport,
   getOverviewReport,
   getPaymentMethodsReport,
@@ -1489,6 +1490,11 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "reports.getDiscountsAndVoidsReport": {
     negative: async (f) => {
       await refused(getDiscountsAndVoidsReport(f.bCtx, { branchId: f.A.branchId }));
+    },
+  },
+  "reports.getUnpaidClosuresReport": {
+    negative: async (f) => {
+      await refused(getUnpaidClosuresReport(f.bCtx, { branchId: f.A.branchId }));
     },
   },
   "reports.getDailyCloseStatus": {

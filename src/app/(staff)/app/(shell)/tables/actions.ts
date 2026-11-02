@@ -6,6 +6,7 @@ import { staffFormAction } from "@/modules/access";
 import { bulkCreateTables, createArea, createTable, deleteArea, revokeQr, rotateQr, updateTable } from "@/modules/tables";
 import {
   acknowledgeServiceRequest,
+  isTableCloseReason,
   manualCloseTableSession,
   resolveServiceRequest,
   transferTableSession,
@@ -99,6 +100,10 @@ export const manualCloseTableAction = staffFormAction(
     const sessionId = formText(fd, "sessionId");
     const reason = formText(fd, "reason");
     const note = formText(fd, "note") || undefined;
+    // The reason must be one of the short list the screen offers, so closes can be counted and grouped (issue #74).
+    if (!isTableCloseReason(reason)) {
+      return { status: "error", message: "Choose why the table is being closed." };
+    }
 
     const result = await manualCloseTableSession(ctx, sessionId, reason, note);
     revalidatePath("/app/tables");

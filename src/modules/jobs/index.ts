@@ -1,6 +1,7 @@
 import { registerCrmConsumer } from "@/modules/crm";
 import { registerInventoryConsumer } from "@/modules/inventory";
 import { registerMailConsumers } from "@/modules/mail";
+import { registerUnpaidCloseConsumer } from "@/modules/orders";
 import { registerUsageConsumer } from "@/modules/subscriptions";
 
 /**
@@ -12,4 +13,5 @@ export function registerAllOutboxConsumers(): void {
   registerCrmConsumer();
   registerUsageConsumer();
   registerInventoryConsumer();
+  registerUnpaidCloseConsumer();
 }

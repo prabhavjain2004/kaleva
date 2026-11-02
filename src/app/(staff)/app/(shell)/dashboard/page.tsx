@@ -19,7 +19,10 @@ import {
   listServiceRequests,
   listTickets,
 } from "@/modules/orders";
+import { getUnpaidClosuresReport } from "@/modules/reports";
 import { listBranchesInScope, readOrganization } from "@/modules/tenancy";
+import { businessDate as businessDateAt } from "@/lib/time";
+import { UnpaidClosures } from "@/components/staff/unpaid-closures";
 import { publicPageUrl } from "@/lib/public-url";
 import { setOpenNowAction } from "../settings/actions";
 import { resolveActiveOutlet } from "../../active-outlet";
@@ -61,6 +64,16 @@ export default async function DashboardPage() {
   const tablesInUse = tableBoard.filter((t) => t.status !== "free").length;
   const unroutedTickets = tickets.filter((t) => !t.stationId);
   const lateOrders = pendingOrders.filter((o) => o.isLate);
+
+  // Managers are told when a table was closed with money unpaid today (issue #74): people who may see reports and close tables.
+  const unpaidToday =
+    active && can(ctx, "reports.view", { branchId: active.id }) && can(ctx, "sessions.close", { branchId: active.id })
+      ? await getUnpaidClosuresReport(ctx, {
+          branchId: active.id,
+          from: businessDateAt(new Date(), active.timezone, active.businessDayCutoff),
+          to: businessDateAt(new Date(), active.timezone, active.businessDayCutoff),
+        })
+      : null;
 
   const hasOperations = active && (canViewOrders || canViewTickets || canViewSessions || canViewRequests);
 
@@ -175,6 +188,14 @@ export default async function DashboardPage() {
             </CardContent>
           </Card>
         </div>
+      ) : null}
+
+      {unpaidToday && unpaidToday.count > 0 ? (
+        <Card className="border-state-late/40 bg-state-late/5">
+          <CardContent className="p-4">
+            <UnpaidClosures report={unpaidToday} heading="Closed with money unpaid today" />
+          </CardContent>
+        </Card>
       ) : null}
 
       {/* Exceptions Queue (UX_5.4.2) */}

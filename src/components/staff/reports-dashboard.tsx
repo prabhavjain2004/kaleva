@@ -35,6 +35,7 @@ import {
   REPORT_GLOSSARY,
   type DailyCloseView,
   type DiscountsVoidsReport,
+  type UnpaidClosuresReport,
   type ItemPerformanceItem,
   type CategoryPerformanceItem,
   type OverviewReport,
@@ -42,6 +43,7 @@ import {
   type ExportType,
 } from "@/modules/reports/client";
 import { DailyCloseWizard } from "./daily-close-wizard";
+import { UnpaidClosures } from "./unpaid-closures";
 
 export type ReportsDashboardProps = {
   branchId: string;
@@ -52,6 +54,9 @@ export type ReportsDashboardProps = {
   initialItems: { items: ItemPerformanceItem[]; categories: CategoryPerformanceItem[] };
   initialPayments: { methods: PaymentMethodSummaryItem[]; totalCollectedPaise: number };
   initialDiscounts: DiscountsVoidsReport;
+  /** Tables closed with money unpaid in the chosen range, and on the business day picked for the daily close (issue #74). */
+  initialUnpaid: UnpaidClosuresReport;
+  initialUnpaidDay: UnpaidClosuresReport;
   initialDailyClose: DailyCloseView;
   initialDate: string;
   initialFrom: string;
@@ -75,6 +80,8 @@ export function ReportsDashboard({
   initialItems,
   initialPayments,
   initialDiscounts,
+  initialUnpaid,
+  initialUnpaidDay,
   initialDailyClose,
   initialDate,
   initialFrom,
@@ -883,10 +890,23 @@ export function ReportsDashboard({
               )}
             </CardContent>
           </Card>
+
+          <Card>
+            <CardContent className="p-4">
+              <UnpaidClosures report={initialUnpaid} />
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* TAB 5: DAILY CLOSE */}
-        <TabsContent value="daily-close" className="pt-4">
+        <TabsContent value="daily-close" className="flex flex-col gap-6 pt-4">
+          {initialUnpaidDay.count > 0 ? (
+            <Card>
+              <CardContent className="p-4">
+                <UnpaidClosures report={initialUnpaidDay} heading="Closed with money unpaid today" />
+              </CardContent>
+            </Card>
+          ) : null}
           <DailyCloseWizard
             branchId={branchId}
             businessDate={businessDate}
