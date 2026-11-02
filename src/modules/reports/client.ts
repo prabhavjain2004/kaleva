@@ -17,6 +17,8 @@ export type {
   CategoryPerformanceItem,
   PaymentMethodSummaryItem,
   DiscountsVoidsReport,
+  UnpaidClosureRow,
+  UnpaidClosuresReport,
   DailyCloseView,
 } from "./service";
 

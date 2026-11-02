@@ -125,3 +125,5 @@ export {
   type ServiceRequestType,
   type ServiceRequestStatus,
 } from "./schema";
+export { TABLE_CLOSE_REASONS, isTableCloseReason, splitCloseNote, type TableCloseReason } from "./close-reasons";
+export { registerUnpaidCloseConsumer } from "./unpaid-close-consumer";

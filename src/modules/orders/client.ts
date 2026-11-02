@@ -17,6 +17,7 @@ export {
   type OrderStatusValue,
 } from "./status";
 export { CANCELLATION_REASONS } from "./cancellation-reasons";
+export { TABLE_CLOSE_REASONS, isTableCloseReason, splitCloseNote, type TableCloseReason } from "./close-reasons";
 export {
   TICKET_STATUSES,
   SERVICE_REQUEST_TYPES,

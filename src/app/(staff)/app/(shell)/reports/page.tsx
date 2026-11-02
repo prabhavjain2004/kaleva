@@ -9,6 +9,7 @@ import {
   getItemPerformanceReport,
   getOverviewReport,
   getPaymentMethodsReport,
+  getUnpaidClosuresReport,
 } from "@/modules/reports";
 import { resolveActiveOutlet } from "../../active-outlet";
 
@@ -35,11 +36,13 @@ export default async function ReportsPage({
   const from = fromQuery ?? today;
   const to = toQuery ?? today;
 
-  const [overview, items, payments, discounts, dailyClose] = await Promise.all([
+  const [overview, items, payments, discounts, unpaid, unpaidDay, dailyClose] = await Promise.all([
     getOverviewReport(ctx, { branchId: active.id, from, to }),
     getItemPerformanceReport(ctx, { branchId: active.id, from, to }),
     getPaymentMethodsReport(ctx, { branchId: active.id, from, to }),
     getDiscountsAndVoidsReport(ctx, { branchId: active.id, from, to }),
+    getUnpaidClosuresReport(ctx, { branchId: active.id, from, to }),
+    getUnpaidClosuresReport(ctx, { branchId: active.id, from: businessDate, to: businessDate }),
     getDailyCloseStatus(ctx, active.id, businessDate),
   ]);
 
@@ -62,6 +65,8 @@ export default async function ReportsPage({
         initialItems={items}
         initialPayments={payments}
         initialDiscounts={discounts}
+        initialUnpaid={unpaid}
+        initialUnpaidDay={unpaidDay}
         initialDailyClose={dailyClose}
         initialDate={businessDate}
         initialFrom={from}

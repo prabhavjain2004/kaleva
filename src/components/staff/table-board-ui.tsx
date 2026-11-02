@@ -18,14 +18,13 @@ import {
 import { MoneyText } from "@/components/shared/money-text";
 import { IDLE } from "@/lib/http/action";
 import { cn } from "@/lib/cn";
-import type { TableBoardItemView } from "@/modules/orders/client";
+import { TABLE_CLOSE_REASONS, type TableBoardItemView } from "@/modules/orders/client";
 import {
   manualCloseTableAction,
   transferTableAction,
   unlockTableOrderingAction,
 } from "@/app/(staff)/app/(shell)/tables/actions";
 
-const CLOSE_REASONS = ["Walked out", "Complimentary", "Entered by mistake", "Other"] as const;
 
 export function TableBoardView({
   branchId,
@@ -47,7 +46,7 @@ export function TableBoardView({
   const [transferSource, setTransferSource] = useState<TableBoardItemView | null>(null);
   const [transferTargetId, setTransferTargetId] = useState<string>("");
   const [closeTarget, setCloseTarget] = useState<TableBoardItemView | null>(null);
-  const [closeReason, setCloseReason] = useState<string>(CLOSE_REASONS[0]);
+  const [closeReason, setCloseReason] = useState<string>(TABLE_CLOSE_REASONS[0]);
   const [closeNote, setCloseNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -352,7 +351,7 @@ export function TableBoardView({
             <div className="flex flex-col gap-2">
               <label className="text-sm font-medium">Reason for closing</label>
               <div className="flex flex-col gap-1.5">
-                {CLOSE_REASONS.map((r) => (
+                {TABLE_CLOSE_REASONS.map((r) => (
                   <label
                     key={r}
                     className="flex cursor-pointer items-center gap-2 rounded-(--button-radius) border border-border p-2.5 hover:bg-surface-sunken"

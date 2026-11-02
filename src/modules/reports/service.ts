@@ -17,7 +17,10 @@ import {
   payments,
   refunds,
 } from "@/modules/billing";
+import { getUsersByIds } from "@/modules/identity";
+import { splitCloseNote } from "@/modules/orders";
 import { orders, orderLines, tableSessions } from "@/modules/orders/schema";
+import { tables } from "@/modules/tables/schema";
 import { menuCategories, menuItems } from "@/modules/menu/schema";
 import { assertBusinessDate, assertReportRange, billNetSalesPaise } from "./figures";
 import { dailyCloses, type TenderSummaryItem } from "./schema";
@@ -587,6 +590,103 @@ export const getDiscountsAndVoidsReport = defineService(
         }),
       };
     });
+  },
+);
+
+export type UnpaidClosureRow = {
+  sessionId: string;
+  tableLabel: string;
+  closedByName: string;
+  reason: string;
+  note: string | null;
+  unpaidPaise: number;
+  closedAt: string;
+};
+
+/** Tables staff closed with money unpaid (issue #74). Kept apart from sales: the total is never part of revenue. */
+export type UnpaidClosuresReport = {
+  count: number;
+  totalPaise: number;
+  rows: UnpaidClosureRow[];
+};
+
+/**
+ * Tables closed by hand with money still owed, with who closed them, why, how much and when. It needs the same access as the
+ * reports. The amount is what the restaurant gave up, not a sale, and is not added to any sales figure. Practice tables are left out.
+ */
+export const getUnpaidClosuresReport = defineService(
+  "reports.getUnpaidClosuresReport",
+  async (ctx: TenantContext, filter: ReportFilter = {}): Promise<UnpaidClosuresReport> => {
+    if (!can(ctx, "reports.view", { branchId: filter.branchId })) {
+      throw AppError.forbidden("You do not have access to view reports.");
+    }
+    assertReportRange(filter);
+
+    const found = await forTenant(ctx, async (tx: Tx) => {
+      if (filter.branchId) await assertBranchVisible(tx, filter.branchId);
+
+      // A close has a time, not a business date. Fetch a window wide enough for every outlet's days, then keep the ones whose
+      // business date is in range, as the adjustments report does (issue #47).
+      const conditions: SQL[] = [
+        eq(tableSessions.status, "closed"),
+        gt(tableSessions.unpaidPaise, 0),
+        excludeTestRows(tableSessions.isTest),
+      ];
+      if (filter.branchId) conditions.push(eq(tableSessions.branchId, filter.branchId));
+      if (filter.from) {
+        conditions.push(gte(tableSessions.closedAt, new Date(Date.parse(`${filter.from}T00:00:00Z`) - 2 * DAY_MS)));
+      }
+      if (filter.to) {
+        conditions.push(lte(tableSessions.closedAt, new Date(Date.parse(`${filter.to}T00:00:00Z`) + 3 * DAY_MS)));
+      }
+
+      const candidates = await tx
+        .select({
+          sessionId: tableSessions.id,
+          branchId: tableSessions.branchId,
+          tableLabel: tables.label,
+          closeNote: tableSessions.closeNote,
+          closedBy: tableSessions.closedBy,
+          closedAt: tableSessions.closedAt,
+          unpaidPaise: tableSessions.unpaidPaise,
+        })
+        .from(tableSessions)
+        .innerJoin(tables, eq(tables.id, tableSessions.tableId))
+        .where(and(...conditions));
+
+      const clocks = new Map<string, { timezone: string; cutoff: string }>();
+      for (const branchId of new Set(candidates.map((r) => r.branchId))) {
+        const details = await getBranchDetails(tx, branchId);
+        clocks.set(branchId, {
+          timezone: details?.timezone ?? DEFAULT_TIMEZONE,
+          cutoff: details?.businessDayCutoff ?? DEFAULT_CUTOFF,
+        });
+      }
+      return candidates.filter((r) => {
+        if (!r.closedAt) return false;
+        const clock = clocks.get(r.branchId)!;
+        const day = businessDateAt(r.closedAt, clock.timezone, clock.cutoff);
+        return (!filter.from || day >= filter.from) && (!filter.to || day <= filter.to);
+      });
+    });
+
+    const names = await getUsersByIds(found.flatMap((r) => (r.closedBy ? [r.closedBy] : [])));
+    const rows = found
+      .map((r): UnpaidClosureRow => {
+        const { reason, note } = splitCloseNote(r.closeNote);
+        return {
+          sessionId: r.sessionId,
+          tableLabel: r.tableLabel,
+          closedByName: (r.closedBy ? names.get(r.closedBy)?.name : null) ?? "Unknown",
+          reason,
+          note,
+          unpaidPaise: r.unpaidPaise,
+          closedAt: r.closedAt!.toISOString(),
+        };
+      })
+      .sort((a, b) => b.closedAt.localeCompare(a.closedAt));
+
+    return { count: rows.length, totalPaise: rows.reduce((sum, r) => sum + r.unpaidPaise, 0), rows };
   },
 );
 
