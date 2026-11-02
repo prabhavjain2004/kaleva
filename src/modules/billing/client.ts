@@ -36,3 +36,5 @@ export type {
 export { taxDisplayLines, type TaxDisplayLine } from "./tax-split";
 
 export type { BillPermissions } from "./bill-permissions";
+
+export { waitingOrdersMessage } from "./waiting-orders-message";
