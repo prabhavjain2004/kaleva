@@ -32,6 +32,7 @@ function order(over: Partial<OrderView>): OrderView {
     isTest: false,
     estimateMinutes: 20,
     confirmedAt: CONFIRMED.toISOString(),
+    delayed: false,
     lines: [
       { itemName: "Paneer Tikka", variantName: "Regular", dietaryMark: "veg", quantity: 1, modifiers: [], note: null, lineAmountPaise: 40000 },
     ],

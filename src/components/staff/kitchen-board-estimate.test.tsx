@@ -51,6 +51,8 @@ function ticket(over: Partial<PreparationTicketView>): PreparationTicketView {
     preparingAt: STARTED.toISOString(),
     readyAt: null,
     servedAt: null,
+    recalledAt: null,
+    recallReason: null,
     createdAt: STARTED.toISOString(),
     ...over,
   };
@@ -58,7 +60,7 @@ function ticket(over: Partial<PreparationTicketView>): PreparationTicketView {
 
 function show(t: PreparationTicketView) {
   render(
-    <KitchenBoard initialTickets={[t]} stations={[]} canUpdate canReassign={false} canCancel={false} />,
+    <KitchenBoard branchId="branch-1" initialTickets={[t]} stations={[]} canUpdate canReassign={false} canCancel={false} />,
   );
 }
 

@@ -3,7 +3,7 @@
 Every table in the Kaleva database and every column in each table, with a one-line description of what it is for.
 
 - **Database:** PostgreSQL on Neon, schema `kaleva`.
-- **Size:** 99 tables, 1133 columns, 191 foreign-key constraints (the `__kaleva_migrations` table is included).
+- **Size:** 102 tables, 1161 columns, 203 foreign-key constraints (the `__kaleva_migrations` table is included).
 - **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file is checked against the migrations by `pnpm db:doc-check` (every table, column, type, required flag and primary key compared). Last checked on 2026-11-02, after migration `0033_wave3_assignment_arrays_and_reconciliation`. If a migration changes a table, update the matching section here.
 
 ## How to read this
