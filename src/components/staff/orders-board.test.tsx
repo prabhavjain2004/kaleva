@@ -46,6 +46,9 @@ const order = (
   confirmationRequired: true,
   confirmationTimeoutMinutes: 5,
   rejectedReason: null,
+  backInKitchen: false,
+  delayReason: null,
+  cannotMake: [],
   lines: [
     {
       id: `l-${id}`,

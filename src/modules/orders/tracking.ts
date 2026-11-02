@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, min } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, min } from "drizzle-orm";
 import { forVerifiedTable } from "@/lib/db/scope";
 import { defineService } from "@/lib/http/pipeline";
 import { issueReceiptToken } from "@/modules/billing";
@@ -8,6 +8,8 @@ import {
   orderLines,
   orderStatusHistory,
   orders,
+  preparationTickets,
+  ticketFlags,
   sessionParticipants,
   tableSessions,
   type SessionStatus,
@@ -110,6 +112,26 @@ export const getSessionTracking = defineService(
               .groupBy(orderStatusHistory.orderId)
           : [];
       const confirmedAt = new Map(confirmed.map((c) => [c.orderId, c.at]));
+      // Orders the kitchen says are running late, for "Taking a little longer than usual" (issue #79).
+      const delayedRows =
+        rows.length > 0
+          ? await tx
+              .select({ orderId: preparationTickets.orderId })
+              .from(ticketFlags)
+              .innerJoin(preparationTickets, eq(preparationTickets.id, ticketFlags.ticketId))
+              .where(
+                and(
+                  inArray(
+                    preparationTickets.orderId,
+                    rows.map((r) => r.id),
+                  ),
+                  eq(ticketFlags.kind, "delay"),
+                  isNull(ticketFlags.resolvedAt),
+                  inArray(preparationTickets.status, ["queued", "accepted", "preparing"]),
+                ),
+              )
+          : [];
+      const delayedOrders = new Set(delayedRows.map((d) => d.orderId));
       const people = await tx
         .select({ id: sessionParticipants.id, name: sessionParticipants.displayName })
         .from(sessionParticipants)
@@ -137,6 +159,7 @@ export const getSessionTracking = defineService(
             lines.filter((l) => l.orderId === r.id),
             { name: names.get(r.participantId) ?? "Guest", mine: r.participantId === me.id },
             confirmedAt.get(r.id) ?? null,
+            delayedOrders.has(r.id),
           ),
         ),
         closedAt: me.closedAt ? me.closedAt.toISOString() : null,

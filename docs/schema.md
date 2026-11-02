@@ -28,7 +28,7 @@ Every table in the Kaleva database and every column in each table, with a one-li
 - **Roles and access**: [`permission_sets`](#permission_sets), [`staff_assignments`](#staff_assignments), [`table_waiter_assignments`](#table_waiter_assignments), [`invitations`](#invitations)
 - **Tables, QR codes, kitchen counters and tax setup**: [`areas`](#areas), [`tables`](#tables), [`qr_credentials`](#qr_credentials), [`stations`](#stations), [`tax_rates`](#tax_rates), [`handles`](#handles), [`public_page_settings`](#public_page_settings), [`media_assets`](#media_assets), [`private_files`](#private_files)
 - **Menu**: [`menu_categories`](#menu_categories), [`menu_items`](#menu_items), [`item_variants`](#item_variants), [`modifier_groups`](#modifier_groups), [`modifiers`](#modifiers), [`item_modifier_groups`](#item_modifier_groups), [`branch_item_overrides`](#branch_item_overrides), [`branch_modifier_overrides`](#branch_modifier_overrides), [`menu_schedules`](#menu_schedules), [`featured_items`](#featured_items)
-- **Customer ordering and kitchen**: [`table_sessions`](#table_sessions), [`session_participants`](#session_participants), [`orders`](#orders), [`order_lines`](#order_lines), [`order_status_history`](#order_status_history), [`preparation_tickets`](#preparation_tickets), [`ticket_items`](#ticket_items), [`ticket_status_history`](#ticket_status_history), [`service_requests`](#service_requests), [`notifications`](#notifications)
+- **Customer ordering and kitchen**: [`table_sessions`](#table_sessions), [`session_participants`](#session_participants), [`orders`](#orders), [`order_lines`](#order_lines), [`order_status_history`](#order_status_history), [`preparation_tickets`](#preparation_tickets), [`ticket_items`](#ticket_items), [`ticket_status_history`](#ticket_status_history), [`ticket_flags`](#ticket_flags), [`service_requests`](#service_requests), [`notifications`](#notifications)
 - **Billing and payments**: [`bills`](#bills), [`bill_lines`](#bill_lines), [`bill_adjustments`](#bill_adjustments), [`payments`](#payments), [`refunds`](#refunds), [`online_payment_attempts`](#online_payment_attempts)
 - **Reports and exports**: [`daily_closes`](#daily_closes), [`export_jobs`](#export_jobs)
 - **Customers and loyalty**: [`org_customers`](#org_customers), [`customer_consents`](#customer_consents), [`loyalty_ledgers`](#loyalty_ledgers), [`loyalty_rules`](#loyalty_rules), [`coupons`](#coupons), [`coupon_redemptions`](#coupon_redemptions), [`guest_feedback`](#guest_feedback), [`customer_bill_links`](#customer_bill_links), [`customer_account_links`](#customer_account_links)
@@ -908,6 +908,8 @@ A kitchen ticket: one per kitchen counter for an order.
 | `served_at` | timestamptz | No |  | When it was served. |
 | `cancelled_at` | timestamptz | No |  | When it was cancelled. |
 | `cancelled_reason` | text | No |  | Why it was cancelled. |
+| `recalled_at` | timestamptz | No |  | When the kitchen took this ready ticket back. Empty once it is ready again. |
+| `recall_reason` | text | No |  | Why the kitchen took it back. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
@@ -947,6 +949,26 @@ Append-only history of every kitchen ticket status change.
 | `actor_id` | text | No |  | The person or system that changed it. |
 | `reason` | text | No |  | Reason, when one was given. |
 | `occurred_at` | timestamptz | Yes |  | When it changed. |
+
+### ticket_flags
+
+What the kitchen has said about a ticket without moving it: it is running late, or a dish on it cannot be made. A flag changes nothing on the order by itself.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
+| `branch_id` | uuid | Yes | FK → `branches` | The outlet. |
+| `ticket_id` | uuid | Yes | FK → `preparation_tickets` | The ticket. |
+| `kind` | text | Yes |  | delay or cannot_make. |
+| `ticket_item_id` | uuid | No |  | The dish that cannot be made, for cannot_make. |
+| `reason` | text | Yes |  | The reason picked from the kitchen's list. |
+| `new_estimate_minutes` | integer | No |  | A new time in minutes the kitchen gave, for delay. |
+| `sold_out_set` | boolean | Yes |  | Whether the dish was also marked sold out at this outlet. |
+| `created_by` | uuid | No |  | The person who raised it. |
+| `created_at` | timestamptz | Yes |  | When it was raised. |
+| `resolved_at` | timestamptz | No |  | When someone decided what to do about it. |
+| `resolved_by` | uuid | No |  | The person who resolved it. |
 
 ### service_requests
 

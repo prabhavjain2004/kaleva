@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { NoAccess } from "@/components/shared/page";
 import { KitchenBoard } from "@/components/staff/kitchen-board";
 import { can, requireTenantContext } from "@/modules/access";
-import { listTickets } from "@/modules/orders";
+import { listOpenKitchenFlags, listTickets } from "@/modules/orders";
 import { listStations } from "@/modules/stations";
 import { resolveActiveOutlet } from "../../active-outlet";
 
@@ -22,9 +22,10 @@ export default async function KitchenPage() {
   const canCancel = can(ctx, "orders.cancel", { branchId: active.id }) || can(ctx, "voids.issue", { branchId: active.id });
   const canDecline = can(ctx, "orders.confirm", { branchId: active.id });
 
-  const [stations, tickets] = await Promise.all([
+  const [stations, tickets, flags] = await Promise.all([
     listStations(ctx, active.id),
     listTickets(ctx, active.id),
+    listOpenKitchenFlags(ctx, active.id),
   ]);
 
   return (
@@ -36,6 +37,9 @@ export default async function KitchenPage() {
       canReassign={canReassign}
       canCancel={canCancel}
       canDecline={canDecline}
+      flags={flags}
+      canMarkSoldOut={can(ctx, "menu.availability", { branchId: active.id })}
+      canResolve={canDecline}
     />
   );
 }

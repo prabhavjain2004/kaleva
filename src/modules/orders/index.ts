@@ -127,3 +127,20 @@ export {
 } from "./schema";
 export { TABLE_CLOSE_REASONS, isTableCloseReason, splitCloseNote, type TableCloseReason } from "./close-reasons";
 export { registerUnpaidCloseConsumer } from "./unpaid-close-consumer";
+export {
+  flagCannotMake,
+  flagTicketDelay,
+  listOpenKitchenFlags,
+  recallTicket,
+  resolveTicketFlag,
+  type KitchenFlagView,
+} from "./kitchen-flags";
+export { registerKitchenFlagConsumer } from "./kitchen-flag-consumer";
+export {
+  CANNOT_MAKE_REASONS,
+  DELAY_REASONS,
+  RECALL_REASONS,
+  isCannotMakeReason,
+  isDelayReason,
+  isRecallReason,
+} from "./kitchen-reasons";

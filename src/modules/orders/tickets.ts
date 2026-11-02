@@ -20,7 +20,8 @@ export const ALLOWED_TICKET_TRANSITIONS: Record<TicketStatus, readonly TicketSta
   queued: ["accepted", "preparing", "ready", "cancelled"],
   accepted: ["preparing", "ready", "cancelled"],
   preparing: ["ready", "cancelled"],
-  ready: ["cancelled"],
+  // Ready back to preparing is a recall, which needs a reason and has its own service (issue #79).
+  ready: ["preparing", "cancelled"],
   cancelled: [],
 };
 
@@ -69,6 +70,9 @@ export type PreparationTicketView = {
   preparingAt: string | null;
   readyAt: string | null;
   servedAt: string | null;
+  /** Set while a ticket the kitchen took back is being made again (issue #79). */
+  recalledAt: string | null;
+  recallReason: string | null;
   createdAt: string;
 };
 
@@ -256,6 +260,9 @@ export const transitionTicket = defineService(
       if (!allowed.includes(toStatus)) {
         throw AppError.rule(`Cannot transition ticket from ${currentStatus} to ${toStatus}.`);
       }
+      if (currentStatus === "ready" && toStatus === "preparing") {
+        throw AppError.rule("To take a ready ticket back, use Recall and say why.");
+      }
 
       const now = new Date();
       const updates: Partial<typeof preparationTickets.$inferInsert> = {
@@ -265,7 +272,12 @@ export const transitionTicket = defineService(
 
       if (toStatus === "accepted") updates.acceptedAt = now;
       if (toStatus === "preparing") updates.preparingAt = now;
-      if (toStatus === "ready") updates.readyAt = now;
+      if (toStatus === "ready") {
+        updates.readyAt = now;
+        // Ready again: it is no longer "back in the kitchen" (issue #79).
+        updates.recalledAt = null;
+        updates.recallReason = null;
+      }
       if (toStatus === "cancelled") {
         updates.cancelledAt = now;
         updates.cancelledReason = reason ?? null;
@@ -589,6 +601,8 @@ export const listTickets = defineService(
           preparingAt: t.preparingAt ? t.preparingAt.toISOString() : null,
           readyAt: t.readyAt ? t.readyAt.toISOString() : null,
           servedAt: t.servedAt ? t.servedAt.toISOString() : null,
+          recalledAt: t.recalledAt ? t.recalledAt.toISOString() : null,
+          recallReason: t.recallReason,
           createdAt: t.createdAt.toISOString(),
         };
       });

@@ -63,6 +63,8 @@ export function OrderSlip({
           confirmedAt: order.confirmedAt ? new Date(order.confirmedAt) : null,
           now: new Date(nowMs),
         });
+  // The kitchen said it is running late (issue #79): that replaces the estimate, which is no longer true.
+  const runningLate = order.delayed && (order.status === "confirmed" || order.status === "in_preparation");
   const time = formatInZone(new Date(order.placedAt), timezone, {
     hour: "numeric",
     minute: "2-digit",
@@ -92,9 +94,13 @@ export function OrderSlip({
         {order.status === "rejected" && order.rejectedReason ? (
           <p className="text-base">The restaurant said: {order.rejectedReason}</p>
         ) : null}
-        {hint ? (
+        {runningLate || hint ? (
           <p role="status" className="text-base text-text-muted">
-            {hint.kind === "usually" ? t("order.usuallyReady", { minutes: hint.minutes }) : t("order.almostReady")}
+            {runningLate
+              ? t("order.runningLate")
+              : hint?.kind === "usually"
+                ? t("order.usuallyReady", { minutes: hint.minutes })
+                : t("order.almostReady")}
           </p>
         ) : null}
         <ul className="flex flex-col gap-2">

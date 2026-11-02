@@ -42,8 +42,8 @@ describe("Phase 5 Order State Machine (Tech_5.1.1, HLD_5.1.1)", () => {
     ]);
   });
 
-  it("allows ready to transition to served or cancelled", () => {
-    expect(ALLOWED_TRANSITIONS.ready).toEqual(["served", "cancelled"]);
+  it("allows ready to transition to served or cancelled, or back to in_preparation when the kitchen recalls a ticket (issue #79)", () => {
+    expect(ALLOWED_TRANSITIONS.ready).toEqual(["served", "cancelled", "in_preparation"]);
   });
 
   it("allows served to transition to settled", () => {

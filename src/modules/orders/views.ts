@@ -35,6 +35,8 @@ export type OrderView = {
   estimateMinutes: number | null;
   /** ISO time the restaurant confirmed it, which the guest's "usually ready" is counted from. Null until then. */
   confirmedAt: string | null;
+  /** The kitchen has said the order is running late (issue #79). Guests are only told it is taking a little longer, never why. */
+  delayed: boolean;
   lines: OrderLineView[];
   /** Who placed it. The person's own orders say "You"; others show a first name only. */
   placedBy: { name: string; mine: boolean };
@@ -57,6 +59,7 @@ export function toOrderView(
   lines: (typeof orderLines.$inferSelect)[],
   placedBy: { name: string; mine: boolean },
   confirmedAt: Date | null = null,
+  delayed = false,
 ): OrderView {
   return {
     id: r.id,
@@ -75,6 +78,7 @@ export function toOrderView(
     isTest: r.isTest,
     estimateMinutes: orderEstimateMinutes(lines),
     confirmedAt: confirmedAt ? confirmedAt.toISOString() : null,
+    delayed,
     lines: [...lines].sort((a, b) => a.lineNo - b.lineNo).map(toLineView),
     placedBy,
   };

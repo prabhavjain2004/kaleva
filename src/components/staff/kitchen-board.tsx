@@ -19,7 +19,8 @@ import { useConnectionState } from "@/components/shared/use-connection-state";
 import { DietaryMark, type DietaryKind } from "@/components/shared/dietary-mark";
 import { IDLE } from "@/lib/http/action";
 import { cn } from "@/lib/cn";
-import { isTicketLate, type PreparationTicketView, type TicketStatus } from "@/modules/orders/client";
+import { isTicketLate, type KitchenFlagView, type PreparationTicketView, type TicketStatus } from "@/modules/orders/client";
+import { KitchenFlagControls } from "./kitchen-flag-controls";
 import type { StationView } from "@/modules/stations";
 import {
   reassignTicketAction,
@@ -44,8 +45,17 @@ export function KitchenBoard({
   canReassign,
   canCancel,
   canDecline = false,
+  flags = [],
+  canMarkSoldOut = false,
+  canResolve = false,
 }: {
   branchId: string;
+  /** Kitchen flags in force at the outlet: running late, and dishes that cannot be made (issue #79). */
+  flags?: KitchenFlagView[];
+  /** May also switch a dish to sold out when saying it cannot be made. */
+  canMarkSoldOut?: boolean;
+  /** May say a "cannot make" has been decided. */
+  canResolve?: boolean;
   initialTickets: PreparationTicketView[];
   stations: StationView[];
   selectedStationId?: string;
@@ -57,6 +67,15 @@ export function KitchenBoard({
 }) {
   const router = useRouter();
   const tickets = initialTickets;
+  const flagControls = (ticket: PreparationTicketView) => (
+    <KitchenFlagControls
+      ticket={ticket}
+      flags={flags.filter((f) => f.ticketId === ticket.id)}
+      canUpdate={canUpdate}
+      canMarkSoldOut={canMarkSoldOut}
+      canResolve={canResolve}
+    />
+  );
   const [activeStationId, setActiveStationId] = useState<string | undefined>(selectedStationId);
   const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [wakeLocked, setWakeLocked] = useState(false);
@@ -356,6 +375,7 @@ export function KitchenBoard({
                   }}
                   onOpenCancel={() => setCancelTarget(ticket)}
                   onOpenDetail={() => setDetailTarget(ticket)}
+                  controls={flagControls(ticket)}
                 />
               ))
             )}
@@ -393,6 +413,7 @@ export function KitchenBoard({
                   }}
                   onOpenCancel={() => setCancelTarget(ticket)}
                   onOpenDetail={() => setDetailTarget(ticket)}
+                  controls={flagControls(ticket)}
                 />
               ))
             )}
@@ -432,6 +453,7 @@ export function KitchenBoard({
                   }}
                   onOpenCancel={() => setCancelTarget(ticket)}
                   onOpenDetail={() => setDetailTarget(ticket)}
+                  controls={flagControls(ticket)}
                 />
               ))
             )}
@@ -627,7 +649,10 @@ function KitchenTicketCard({
   onOpenReassign,
   onOpenCancel,
   onOpenDetail,
+  controls,
 }: {
+  /** What the kitchen can say about this ticket besides moving it (issue #79). */
+  controls?: React.ReactNode;
   ticket: PreparationTicketView;
   now: number;
   canUpdate: boolean;
@@ -742,6 +767,8 @@ function KitchenTicketCard({
           </div>
         ) : null}
       </div>
+
+      {controls}
 
       {/* 48px touch target action button (UX_5.3.1) */}
       <div className="flex items-center gap-2 border-t border-border bg-surface-sunken/40 p-2.5">

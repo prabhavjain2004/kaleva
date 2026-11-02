@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 import { createDashboard, deleteDashboard, getDashboard, listDashboards, updateDashboard } from "@/modules/dashboards";
 import {
@@ -221,11 +222,16 @@ import {
   markCounterOrderCollected,
   markCounterOrderReady,
   markOrderServed,
+  flagCannotMake,
+  flagTicketDelay,
+  listOpenKitchenFlags,
   placeOrder,
   placeStaffOrder,
   reassignTicket,
+  recallTicket,
   requestBill,
   resolveServiceRequest,
+  resolveTicketFlag,
   transferTableSession,
   transitionTicket,
   unlockTableOrdering,
@@ -1223,6 +1229,36 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
       await refused(transitionTicket(f.bCtx, f.aTicketId, "preparing"));
     },
   },
+  // The kitchen's recall, delay and cannot-make flags (issue #79).
+  "tickets.recallTicket": {
+    negative: async (f) => {
+      await refused(recallTicket(f.bCtx, f.aTicketId, "Needs re-making"));
+    },
+  },
+  "tickets.flagTicketDelay": {
+    negative: async (f) => {
+      await refused(flagTicketDelay(f.bCtx, f.aTicketId, { reason: "Oven or stove is full" }));
+    },
+  },
+  "tickets.flagCannotMake": {
+    negative: async (f) => {
+      await refused(flagCannotMake(f.bCtx, f.aTicketId, { ticketItemId: randomUUID(), reason: "Equipment problem" }));
+    },
+  },
+  "tickets.resolveTicketFlag": {
+    negative: async (f) => {
+      await refused(resolveTicketFlag(f.bCtx, randomUUID()));
+    },
+  },
+  "tickets.listOpenKitchenFlags": {
+    negative: async (f) => {
+      await refused(listOpenKitchenFlags(f.bCtx, f.A.branchId));
+    },
+  },
+  "kitchen.recallTicketAction": { coveredBy: "tickets.recallTicket" },
+  "kitchen.flagTicketDelayAction": { coveredBy: "tickets.flagTicketDelay" },
+  "kitchen.flagCannotMakeAction": { coveredBy: "tickets.flagCannotMake" },
+  "kitchen.resolveTicketFlagAction": { coveredBy: "tickets.resolveTicketFlag" },
   "tickets.reassignTicket": {
     negative: async (f) => {
       await refused(reassignTicket(f.bCtx, f.aTicketId, f.aStationId));

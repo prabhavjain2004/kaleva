@@ -44,3 +44,9 @@ export type { ServiceType } from "./staff-order-input";
 export type { CounterBoardView, CounterCardView } from "./counter";
 export { STAFF_ORDER_NAME } from "./service-point";
 export { isTicketLate, orderEstimateMinutes, readyHint, type ReadyHint } from "./prep-estimate";
+export type { KitchenFlagView } from "./kitchen-flags";
+export {
+  CANNOT_MAKE_REASONS,
+  DELAY_REASONS,
+  RECALL_REASONS,
+} from "./kitchen-reasons";

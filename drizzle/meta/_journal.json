@@ -260,6 +260,13 @@
       "when": 1793662412804,
       "tag": "0036_order_line_prep_minutes",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1793662478575,
+      "tag": "0037_kitchen_flags_and_recall",
+      "breakpoints": true
     }
   ]
 }
