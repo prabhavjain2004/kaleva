@@ -5,10 +5,13 @@ import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { emitEvent } from "@/lib/outbox";
 import { can, forTenant, type TenantContext } from "@/modules/access";
+import { tableWaiterAssignments } from "@/modules/access/schema";
+import { getUsersByIds } from "@/modules/identity";
 import { assertBranchVisible } from "@/modules/tenancy";
 import { readTableRow } from "@/modules/tables";
 import { tables } from "@/modules/tables/schema";
 import { findParticipant } from "./sessions";
+import { requestEmphasis, sortByEmphasis, type RequestEmphasis } from "./service-request-routing";
 import {
   notifications,
   serviceRequests,
@@ -28,6 +31,10 @@ export type ServiceRequestView = {
   createdAt: string;
   ageMinutes: number;
   acknowledgedAt: string | null;
+  /** The waiter who looks after this table, if one is assigned (issue #75). */
+  assignedWaiterName: string | null;
+  /** How strongly to show it to the person looking (issue #75). `normal` when the table has no waiter. */
+  emphasis: RequestEmphasis;
 };
 
 /**
@@ -266,9 +273,16 @@ export const listServiceRequests = defineService(
         .where(inArray(tables.id, tableIds));
 
       const tableMap = new Map(tableRows.map((t) => [t.id, t.label]));
-      const now = Date.now();
+      const assigned = await tx
+        .select({ tableId: tableWaiterAssignments.tableId, userId: tableWaiterAssignments.userId })
+        .from(tableWaiterAssignments)
+        .where(inArray(tableWaiterAssignments.tableId, tableIds));
+      const waiterByTable = new Map(assigned.map((a) => [a.tableId, a.userId]));
+      const waiterNames = await getUsersByIds([...new Set(assigned.map((a) => a.userId))]);
+      const nowDate = new Date();
+      const now = nowDate.getTime();
 
-      return rows.map((r) => ({
+      const views = rows.map((r) => ({
         id: r.id,
         tableSessionId: r.tableSessionId,
         tableId: r.tableId,
@@ -278,7 +292,17 @@ export const listServiceRequests = defineService(
         createdAt: r.createdAt.toISOString(),
         ageMinutes: Math.floor((now - r.createdAt.getTime()) / (60 * 1000)),
         acknowledgedAt: r.acknowledgedAt ? r.acknowledgedAt.toISOString() : null,
+        assignedWaiterName: waiterByTable.has(r.tableId) ? (waiterNames.get(waiterByTable.get(r.tableId)!)?.name ?? null) : null,
+        // The viewer is the acting person, so on a shared tablet "yours" follows whoever entered their PIN.
+        emphasis: requestEmphasis({
+          assignedUserId: waiterByTable.get(r.tableId) ?? null,
+          viewerUserId: ctx.userId,
+          status: r.status as "open" | "acknowledged",
+          createdAt: r.createdAt,
+          now: nowDate,
+        }),
       }));
+      return sortByEmphasis(views);
     });
   },
 );

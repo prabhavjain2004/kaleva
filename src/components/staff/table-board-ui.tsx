@@ -28,6 +28,7 @@ import {
 
 export function TableBoardView({
   branchId,
+  waiterByTable = {},
   tables,
   canTransfer,
   canClose,
@@ -35,6 +36,8 @@ export function TableBoardView({
   canCreateOrder,
 }: {
   branchId: string;
+  /** Table id to the first name or full name of the waiter who looks after it (issue #75). */
+  waiterByTable?: Record<string, string>;
   tables: TableBoardItemView[];
   canTransfer: boolean;
   canClose: boolean;
@@ -142,6 +145,11 @@ export function TableBoardView({
                             </span>
                           ) : t.guestName ? (
                             <span className="ml-2 text-sm text-text-muted">{t.guestName}</span>
+                          ) : null}
+                          {t.kind === "table" && waiterByTable[t.tableId] ? (
+                            <span className="block text-xs text-text-muted">
+                              Waiter: {waiterByTable[t.tableId]!.split(" ")[0]}
+                            </span>
                           ) : null}
                         </div>
 

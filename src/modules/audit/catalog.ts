@@ -70,6 +70,8 @@ const BASE_ACTIONS = {
   // Service and tables (Phase 5)
   "session.transferred": "A table in use was moved to another table",
   "session.manual_closed": "A table session was closed manually",
+  "table.waiter_assigned": "A waiter was assigned to a table",
+  "table.waiter_unassigned": "A waiter was taken off a table",
   "order.cancelled": "An order was cancelled or voided",
   "order.created_by_staff": "A member of staff placed an order for a guest",
   "order.counter_ready": "A counter order was marked ready",

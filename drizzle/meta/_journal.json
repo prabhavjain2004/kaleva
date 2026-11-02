@@ -239,6 +239,13 @@
       "when": 1793634594135,
       "tag": "0033_wave3_assignment_arrays_and_reconciliation",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1793662332753,
+      "tag": "0034_table_waiter_assignments",
+      "breakpoints": true
     }
   ]
 }

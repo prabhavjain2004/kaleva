@@ -25,7 +25,7 @@ Every table in the Kaleva database and every column in each table, with a one-li
 - **Platform plumbing**: [`__kaleva_migrations`](#__kaleva_migrations), [`idempotency_records`](#idempotency_records), [`counters`](#counters), [`outbox_events`](#outbox_events), [`audit_logs`](#audit_logs)
 - **Staff identity (sign-in)**: [`users`](#users), [`sessions`](#sessions), [`accounts`](#accounts), [`customer_users`](#customer_users), [`customer_sessions`](#customer_sessions), [`customer_accounts`](#customer_accounts), [`customer_verifications`](#customer_verifications), [`verifications`](#verifications)
 - **Restaurants, outlets and team**: [`organizations`](#organizations), [`branches`](#branches), [`branch_settings`](#branch_settings), [`organization_memberships`](#organization_memberships), [`session_organizations`](#session_organizations)
-- **Roles and access**: [`permission_sets`](#permission_sets), [`staff_assignments`](#staff_assignments), [`invitations`](#invitations)
+- **Roles and access**: [`permission_sets`](#permission_sets), [`staff_assignments`](#staff_assignments), [`table_waiter_assignments`](#table_waiter_assignments), [`invitations`](#invitations)
 - **Tables, QR codes, kitchen counters and tax setup**: [`areas`](#areas), [`tables`](#tables), [`qr_credentials`](#qr_credentials), [`stations`](#stations), [`tax_rates`](#tax_rates), [`handles`](#handles), [`public_page_settings`](#public_page_settings), [`media_assets`](#media_assets), [`private_files`](#private_files)
 - **Menu**: [`menu_categories`](#menu_categories), [`menu_items`](#menu_items), [`item_variants`](#item_variants), [`modifier_groups`](#modifier_groups), [`modifiers`](#modifiers), [`item_modifier_groups`](#item_modifier_groups), [`branch_item_overrides`](#branch_item_overrides), [`branch_modifier_overrides`](#branch_modifier_overrides), [`menu_schedules`](#menu_schedules), [`featured_items`](#featured_items)
 - **Customer ordering and kitchen**: [`table_sessions`](#table_sessions), [`session_participants`](#session_participants), [`orders`](#orders), [`order_lines`](#order_lines), [`order_status_history`](#order_status_history), [`preparation_tickets`](#preparation_tickets), [`ticket_items`](#ticket_items), [`ticket_status_history`](#ticket_status_history), [`service_requests`](#service_requests), [`notifications`](#notifications)
@@ -395,6 +395,19 @@ Gives a staff member a permission set.
 | `station_ids` | _uuid[] | Yes |  | The kitchen counters the person may see and update, so a cook sees only their own tickets. Empty means all of the outlet's counters. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
+### table_waiter_assignments
+
+The waiter who looks after a table. A call or bill request from the table is shown first to this waiter.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `table_id` | uuid | Yes | PK, FK → `tables` | The table. A table has at most one waiter. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
+| `branch_id` | uuid | Yes | FK → `branches` | The outlet the table is in. |
+| `user_id` | uuid | Yes | FK → `users` | The waiter. |
+| `created_by` | uuid | No | FK → `users` | The manager who set it. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
 
 ### invitations
 

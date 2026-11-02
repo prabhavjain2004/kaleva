@@ -8,7 +8,7 @@ import { EmptyState } from "@/components/shared/state-panels";
 import { NoAccess, PageHeader } from "@/components/shared/page";
 import { AddTablesDialog, TableTile } from "@/components/staff/tables-ui";
 import { TableBoardView } from "@/components/staff/table-board-ui";
-import { can, requireTenantContext } from "@/modules/access";
+import { can, listAssignmentsForBranch, listWaiterCandidates, requireTenantContext } from "@/modules/access";
 import { getTableBoard } from "@/modules/orders";
 import { compareTableLabels, listAreas, listTables } from "@/modules/tables";
 import { resolveActiveOutlet } from "../../active-outlet";
@@ -18,6 +18,7 @@ import {
   deleteAreaAction,
   revokeQrAction,
   rotateQrAction,
+  setTableWaiterAction,
   updateTableAction,
 } from "./actions";
 
@@ -40,11 +41,14 @@ export default async function TablesPage() {
   const canUnlock = can(ctx, "sessions.unlock_ordering", { branchId: active.id });
   const canCreateOrder = can(ctx, "orders.create", { branchId: active.id });
 
-  const [areas, tables, boardItems] = await Promise.all([
+  const [areas, tables, boardItems, assignments, waiterChoices] = await Promise.all([
     listAreas(ctx, active.id),
     listTables(ctx, active.id),
     canViewSessions || canViewTables ? getTableBoard(ctx, active.id) : Promise.resolve([]),
+    listAssignmentsForBranch(ctx, active.id),
+    canManage ? listWaiterCandidates(ctx, active.id) : Promise.resolve(null),
   ]);
+  const waiterByTable = new Map(assignments.map((a) => [a.tableId, a]));
 
   const areaChoices = areas.map((a) => ({ id: a.id, name: a.name }));
   const groups = [
@@ -124,6 +128,7 @@ export default async function TablesPage() {
           ) : (
             <TableBoardView
               branchId={active.id}
+              waiterByTable={Object.fromEntries(assignments.map((a) => [a.tableId, a.waiterName]))}
               tables={boardItems}
               canTransfer={canTransfer}
               canClose={canClose}
@@ -181,6 +186,13 @@ export default async function TablesPage() {
                         editAction={updateTableAction}
                         rotateAction={rotateQrAction}
                         revokeAction={revokeQrAction}
+                        {...(waiterChoices
+                          ? {
+                              waiters: waiterChoices,
+                              waiterAction: setTableWaiterAction,
+                              assignedWaiterId: waiterByTable.get(t.id)?.userId ?? null,
+                            }
+                          : {})}
                       />
                     ))}
                   </ul>

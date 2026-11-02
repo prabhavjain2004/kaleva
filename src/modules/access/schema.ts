@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
-  
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -14,9 +14,10 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { id, organizationId, timestamps } from "../../lib/db/columns";
-import { kalevaApp, platformReadPolicies, tenantPolicies } from "../../lib/db/rls";
-import { organizations } from "../tenancy/schema";
+import { branchPolicies, kalevaApp, platformReadPolicies, tenantPolicies } from "../../lib/db/rls";
+import { branches, organizations } from "../tenancy/schema";
 import { users } from "../identity/schema";
+import { tables } from "../tables/schema";
 
 /**
  * Access (Tech_1.4.2, Tech_1.5.1): permission sets, their items, staff assignments and
@@ -68,6 +69,34 @@ export const staffAssignments = pgTable(
     index("staff_assignments_set_idx").on(t.permissionSetId),
     ...tenantPolicies("staff_assignments"),
     ...platformReadPolicies("staff_assignments"),
+  ],
+);
+
+/**
+ * The waiter who looks after a table (issue #75). A table has at most one, so the table is the key. A call or bill request from it
+ * is shown first to that waiter, and still to everyone else who can answer (the rule is in `orders/service-request-routing.ts`).
+ * Cleared when the person leaves the outlet or loses the right to answer requests there.
+ */
+export const tableWaiterAssignments = pgTable(
+  "table_waiter_assignments",
+  {
+    tableId: uuid("table_id").primaryKey(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    branchId: uuid("branch_id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // The table and the outlet must belong to the same restaurant: a row can never point at another restaurant's.
+    foreignKey({ name: "table_waiter_assignments_table_org_fk", columns: [t.tableId, t.organizationId], foreignColumns: [tables.id, tables.organizationId] }).onDelete("cascade"),
+    foreignKey({ name: "table_waiter_assignments_branch_org_fk", columns: [t.branchId, t.organizationId], foreignColumns: [branches.id, branches.organizationId] }).onDelete("cascade"),
+    index("table_waiter_assignments_user_idx").on(t.userId, t.branchId),
+    index("table_waiter_assignments_branch_idx").on(t.branchId),
+    ...branchPolicies("table_waiter_assignments"),
+    ...platformReadPolicies("table_waiter_assignments"),
   ],
 );
 

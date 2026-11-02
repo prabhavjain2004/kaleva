@@ -17,6 +17,7 @@ import { isPermissionId, type PermissionId } from "./catalog";
 import { forTenant } from "./context";
 import { can, holdsAll, reachableBranchIds, type TenantContext } from "./evaluate";
 import { flatten } from "./sets";
+import { reconcileWaiterAssignmentsTx } from "./waiters";
 import {
   invitations,
   permissionSets,
@@ -208,6 +209,8 @@ export const updateAssignment = defineService(
         })
         .where(eq(staffAssignments.id, assignmentId));
       await writeAssignmentScope(tx, ctx.orgId, assignmentId, parsed.data);
+      // A waiter who no longer covers an outlet comes off its tables (issue #75).
+      await reconcileWaiterAssignmentsTx(tx, { orgId: ctx.orgId, userId: ctx.userId, requestId: ctx.requestId ?? null });
       await audit(tx, {
         organizationId: ctx.orgId,
         actor: { type: "staff", id: ctx.userId },
@@ -239,6 +242,7 @@ export const removeAssignment = defineService(
         stationIds: [],
       });
       await tx.delete(staffAssignments).where(eq(staffAssignments.id, assignmentId));
+      await reconcileWaiterAssignmentsTx(tx, { orgId: ctx.orgId, userId: ctx.userId, requestId: ctx.requestId ?? null });
       await audit(tx, {
         organizationId: ctx.orgId,
         actor: { type: "staff", id: ctx.userId },
@@ -273,6 +277,7 @@ export const deactivateMember = defineService(
           throw AppError.rule(LAST_ADMIN_MESSAGE);
       }
       await updateMembership(tx, member.id, { status: "inactive" });
+      await reconcileWaiterAssignmentsTx(tx, { orgId: ctx.orgId, userId: ctx.userId, requestId: ctx.requestId ?? null });
       await audit(tx, {
         organizationId: ctx.orgId,
         actor: { type: "staff", id: ctx.userId },

@@ -84,11 +84,15 @@ import {
   inviteTeamMember,
   listPermissionSets,
   listTeam,
+  assignWaiterToTable,
+  listAssignmentsForBranch,
+  listWaiterCandidates,
   previewInvitation,
   reactivateMember,
   removeAssignment,
   revokeInvitation,
   setMemberKind,
+  unassignWaiterFromTable,
   updateAssignment,
   updatePermissionSet,
   type TenantContext,
@@ -452,6 +456,19 @@ export const REGISTRY: Record<string, Entry> = {
   "access.removeAssignment": {
     negative: async (f) => refused(removeAssignment(f.bCtx, f.aAssignmentId)),
   },
+  "access.assignWaiterToTable": {
+    negative: async (f) => refused(assignWaiterToTable(f.bCtx, f.aTableId, f.A.cashier.id)),
+  },
+  "access.unassignWaiterFromTable": {
+    negative: async (f) => refused(unassignWaiterFromTable(f.bCtx, f.aTableId)),
+  },
+  "access.listAssignmentsForBranch": {
+    negative: async (f) => refused(listAssignmentsForBranch(f.bCtx, f.A.branchId)),
+  },
+  "access.listWaiterCandidates": {
+    negative: async (f) => refused(listWaiterCandidates(f.bCtx, f.A.branchId)),
+  },
+  "tables.setTableWaiterAction": { coveredBy: "access.assignWaiterToTable" },
   "access.deactivateMember": {
     negative: async (f) => refused(deactivateMember(f.bCtx, f.A.cashier.id)),
   },

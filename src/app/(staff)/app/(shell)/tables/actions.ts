@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { formNumber, formNumberOr, formText } from "@/lib/http/form";
-import { staffFormAction } from "@/modules/access";
+import { assignWaiterToTable, staffFormAction, unassignWaiterFromTable } from "@/modules/access";
 import { bulkCreateTables, createArea, createTable, deleteArea, revokeQr, rotateQr, updateTable } from "@/modules/tables";
 import {
   acknowledgeServiceRequest,
@@ -121,6 +121,21 @@ export const manualCloseTableAction = staffFormAction(
         .filter(Boolean)
         .join(" "),
     };
+  },
+  { sensitive: true },
+);
+
+/** Sets or clears the waiter who looks after a table (issue #75). An empty choice takes the waiter off. */
+export const setTableWaiterAction = staffFormAction(
+  "tables.setTableWaiterAction",
+  async (ctx, fd) => {
+    const tableId = formText(fd, "tableId");
+    const userId = formText(fd, "userId");
+    if (userId) await assignWaiterToTable(ctx, tableId, userId);
+    else await unassignWaiterFromTable(ctx, tableId);
+    revalidatePath("/app/tables");
+    revalidatePath("/app/dashboard");
+    return { status: "ok", message: userId ? "Waiter assigned." : "Waiter removed from the table." };
   },
   { sensitive: true },
 );
