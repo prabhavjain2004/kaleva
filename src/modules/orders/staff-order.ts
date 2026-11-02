@@ -30,6 +30,8 @@ import { getOrCreateOpenSession, openSoloSession, type LiveSession } from "./ses
  */
 export type StaffOrderResult = {
   orderId: string;
+  /** The table's or the guest's session, so the screen can go straight to its bill. */
+  sessionId: string;
   orderNumber: number;
   /** The small number to call out for a walk-up or takeaway order. Null for a table order. */
   tokenNumber: number | null;
@@ -277,6 +279,7 @@ export const placeStaffOrder = defineService(
 
           return {
             orderId,
+            sessionId: session.id,
             orderNumber,
             tokenNumber,
             totalPaise: terms.priced.totals.totalPaise,

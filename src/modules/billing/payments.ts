@@ -79,17 +79,24 @@ export const recordPayment = defineService(
   },
 );
 
+export type CollectPayment = {
+  method: Exclude<PaymentMethod, "online">;
+  /** Cash handed over, in paise. Only used for cash, to work out the change. */
+  tenderedPaise?: number;
+};
+
 /**
  * Collects everything still due on one session's bill in a single step, for the counter where the guest pays when they pick up
  * (counter-service.md D7). Makes the bill if there is none, records the payment, and so closes the session and gives the invoice
- * number, exactly as a payment at the billing desk does. The method is recorded as "other" because the counter does not ask
- * whether it was cash or UPI. Returns null when nothing is due (an order of zero rupees), so the caller can close the session itself.
- * The permission check is the caller's.
+ * number, exactly as a payment at the billing desk does. The method is recorded as "other" unless the person said how the guest
+ * paid, and cash change is worked out from what was handed over. Returns null when nothing is due (an order of zero rupees), so
+ * the caller can close the session itself. The permission check is the caller's.
  */
 export async function collectSessionBillTx(
   tx: Tx,
   actor: PaymentActor,
   sessionId: string,
+  how: CollectPayment = { method: "other" },
 ): Promise<{ billId: string; paidPaise: number; invoiceNumber: string | null } | null> {
   const billId = await ensureBillTx(tx, sessionId);
   const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).limit(1);
@@ -99,8 +106,9 @@ export async function collectSessionBillTx(
   }
   if (bill.duePaise <= 0) return null;
   const result = await recordPaymentTx(tx, actor, billId, {
-    method: "other",
+    method: how.method,
     amountPaise: bill.duePaise,
+    ...(how.method === "cash" && how.tenderedPaise ? { tenderedPaise: how.tenderedPaise } : {}),
     reference: "Collected at the counter",
     idempotencyKey: `counter-collect:${sessionId}`,
   });

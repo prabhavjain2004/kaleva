@@ -69,6 +69,7 @@ export const linkBillAction = staffFormAction("crm.linkBillAction", async (ctx, 
 export const redeemPointsAction = staffFormAction("crm.redeemPointsAction", async (ctx, fd) => {
   const result = await redeemLoyaltyPoints(ctx, formText(fd, "customerId"), formText(fd, "billId"), formNumber(fd, "points", "the points"));
   revalidatePath("/app/billing");
+  revalidatePath("/app/pos");
   return { status: "ok", message: `Discount of ₹${(result.discountPaise / 100).toFixed(2)} added to the bill.` };
 });
 
@@ -109,5 +110,6 @@ export const setCouponActiveAction = staffFormAction("crm.setCouponActiveAction"
 export const applyCouponAction = staffFormAction("crm.applyCouponAction", async (ctx, fd) => {
   const result = await applyCouponToBill(ctx, formText(fd, "billId"), formText(fd, "code"));
   revalidatePath("/app/billing");
+  revalidatePath("/app/pos");
   return { status: "ok", message: `Coupon applied. Discount ₹${(result.discountPaise / 100).toFixed(2)}.` };
 });

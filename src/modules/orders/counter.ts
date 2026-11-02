@@ -4,7 +4,7 @@ import { defineService } from "@/lib/http/pipeline";
 import { emitEvent } from "@/lib/outbox";
 import { can, forTenant, type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
-import { collectSessionBillTx } from "@/modules/billing";
+import { collectSessionBillTx, type CollectPayment } from "@/modules/billing";
 import { tables } from "@/modules/tables/schema";
 import { assertBranchVisible } from "@/modules/tenancy";
 import { STAFF_ORDER_NAME } from "./service-point";
@@ -213,7 +213,7 @@ export type CollectedView = {
 
 export const markCounterOrderCollected = defineService(
   "orders.markCounterOrderCollected",
-  async (ctx: TenantContext, orderId: string): Promise<CollectedView> => {
+  async (ctx: TenantContext, orderId: string, how?: CollectPayment): Promise<CollectedView> => {
     return forTenant(ctx, async (tx) => {
       const order = await lockCounterOrder(tx, ctx, orderId);
       // Taking the money is part of handing the order over, so the person needs to be allowed to do either.
@@ -232,7 +232,7 @@ export const markCounterOrderCollected = defineService(
         .set({ servedAt: now, updatedAt: now })
         .where(eq(preparationTickets.orderId, orderId));
 
-      const paid = await collectSessionBillTx(tx, { type: "staff", userId: ctx.userId }, order.tableSessionId);
+      const paid = await collectSessionBillTx(tx, { type: "staff", userId: ctx.userId }, order.tableSessionId, how);
       if (!paid) {
         // Nothing to pay (an order of zero rupees): the guest's session simply closes.
         await tx
@@ -247,7 +247,12 @@ export const markCounterOrderCollected = defineService(
         actor: { type: "staff", id: ctx.userId },
         action: "order.counter_collected",
         entity: { type: "order", id: orderId },
-        after: { token: order.tokenNumber, totalPaise: order.totalPaise, invoiceNumber: paid?.invoiceNumber ?? null },
+        after: {
+          token: order.tokenNumber,
+          totalPaise: order.totalPaise,
+          invoiceNumber: paid?.invoiceNumber ?? null,
+          method: how?.method ?? "other",
+        },
         requestId: ctx.requestId ?? null,
       });
       return {

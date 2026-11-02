@@ -342,6 +342,44 @@ describe("collecting an order", () => {
     expect(tracking.state).toBe("closed");
   });
 
+  it("records how the guest paid, and the change for cash", async () => {
+    const guest = await guestOrders("Divya");
+    await markCounterOrderReady(A.ownerCtx, guest.order.id);
+    const done = await markCounterOrderCollected(cashierCtx, guest.order.id, { method: "cash", tenderedPaise: 5000 });
+    expect(done).toMatchObject({ status: "collected", paidPaise: 2800 });
+    const row = await orderRow(guest.order.id);
+    const taken = await inOrg<{ method: string; changePaise: number | null }[]>((tx) =>
+      tx
+        .select({ method: payments.method, changePaise: payments.changePaise })
+        .from(payments)
+        .innerJoin(bills, eq(bills.id, payments.billId))
+        .where(eq(bills.tableSessionId, row.tableSessionId)),
+    );
+    expect(taken).toEqual([{ method: "cash", changePaise: 2200 }]);
+  });
+
+  it("records UPI as UPI, and still records \"other\" when nothing is said", async () => {
+    const upi = await guestOrders("Eshan");
+    await markCounterOrderReady(A.ownerCtx, upi.order.id);
+    await markCounterOrderCollected(cashierCtx, upi.order.id, { method: "upi_manual" });
+    const plain = await guestOrders("Farah");
+    await markCounterOrderReady(A.ownerCtx, plain.order.id);
+    await markCounterOrderCollected(cashierCtx, plain.order.id);
+    const methodOf = async (orderId: string) => {
+      const row = await orderRow(orderId);
+      const [p] = await inOrg<{ method: string }[]>((tx) =>
+        tx
+          .select({ method: payments.method })
+          .from(payments)
+          .innerJoin(bills, eq(bills.id, payments.billId))
+          .where(eq(bills.tableSessionId, row.tableSessionId)),
+      );
+      return p?.method;
+    };
+    expect(await methodOf(upi.order.id)).toBe("upi_manual");
+    expect(await methodOf(plain.order.id)).toBe("other");
+  });
+
   it("is safe to tap twice", async () => {
     const guest = await guestOrders("Chirag");
     await markCounterOrderReady(A.ownerCtx, guest.order.id);

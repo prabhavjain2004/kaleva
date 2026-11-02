@@ -7,19 +7,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MoneyText } from "@/components/shared/money-text";
 import { NoAccess, PageHeader } from "@/components/shared/page";
-import { BillScreen } from "@/components/staff/bill-screen";
-import { OpenBillPanel } from "@/components/staff/open-bill-panel";
-import { can, decide, requireTenantContext } from "@/modules/access";
-import { listCustomers } from "@/modules/crm";
+import { SessionBill } from "@/components/staff/session-bill";
+import { can, requireTenantContext } from "@/modules/access";
 import { getTableBoard } from "@/modules/orders";
-import {
-  getDailyReconciliation,
-  getOnlinePaymentSetup,
-  issueReceiptToken,
-  previewSessionBill,
-  type OnlineSetupView,
-  type SessionBillPreview,
-} from "@/modules/billing";
+import { getDailyReconciliation } from "@/modules/billing";
 import { resolveActiveOutlet } from "../../active-outlet";
 
 export const metadata: Metadata = { title: "Billing & Cashier" };
@@ -55,50 +46,6 @@ export default async function BillingPage({
   // Determine active selected session
   const selectedSessionId =
     sessionIdQuery || (activeSessions.length > 0 ? activeSessions[0]!.sessionId : null);
-
-  let activeBillData = null;
-  let billPreview: SessionBillPreview | null = null;
-  let billStale = false;
-  let receiptToken: string | null = null;
-  let onlineSetup: OnlineSetupView = { available: false, attempts: [] };
-  let guests: { id: string; name: string; maskedPhone: string }[] = [];
-  let selectedTableLabel = "Table";
-
-  if (selectedSessionId) {
-    try {
-      const selectedTable = boardItems.find((t) => t.sessionId === selectedSessionId);
-      if (selectedTable) {
-        selectedTableLabel =
-          selectedTable.kind === "table"
-            ? `Table ${selectedTable.tableLabel}`
-            : selectedTable.tableLabel;
-      }
-      // Reading only: viewing a table must not create a bill. The bill is opened from the "Open bill" button (issue #12).
-      const screen = await previewSessionBill(ctx, selectedSessionId);
-      activeBillData = screen.bill;
-      billPreview = screen.preview;
-      billStale = screen.stale;
-      if (activeBillData) {
-        onlineSetup = await getOnlinePaymentSetup(ctx, activeBillData.id).catch(() => onlineSetup);
-      }
-      if (activeBillData?.status === "paid") {
-        receiptToken = issueReceiptToken(activeBillData.id, active.id, ctx.orgId);
-        if (can(ctx, "customers.manage")) {
-          guests = (await listCustomers(ctx, { limit: 100 }).catch(() => [])).map((g) => ({
-            id: g.id,
-            name: g.name ?? "Guest",
-            maskedPhone: g.maskedPhone,
-          }));
-        }
-      }
-    } catch {
-      activeBillData = null;
-    }
-  }
-
-  const decision = decide(ctx, "discounts.apply");
-  const discountLimit =
-    ctx.kind === "admin" ? 100 : (decision.limits["discounts.apply"]?.maxPercent ?? 10);
 
   return (
     <div className="flex flex-col gap-6">
@@ -176,41 +123,13 @@ export default async function BillingPage({
           </div>
 
           {/* Active Bill Screen */}
-          {billPreview && selectedSessionId ? (
-            <OpenBillPanel
+          {selectedSessionId ? (
+            <SessionBill
+              ctx={ctx}
+              branchId={active.id}
               sessionId={selectedSessionId}
-              tableLabel={selectedTableLabel}
-              preview={billPreview}
+              boardItems={boardItems}
             />
-          ) : activeBillData ? (
-            <>
-              {billStale && selectedSessionId ? (
-                <OpenBillPanel
-                  sessionId={selectedSessionId}
-                  tableLabel={selectedTableLabel}
-                  stale
-                />
-              ) : null}
-              <BillScreen
-                bill={activeBillData}
-                tableLabel={selectedTableLabel}
-                pendingOrdersCount={
-                  boardItems.find((t) => t.sessionId === selectedSessionId)?.openOrderCount ?? 0
-                }
-                userDiscountLimitPercent={discountLimit}
-                receiptToken={receiptToken}
-                guests={guests}
-                online={{
-                  available: onlineSetup.available,
-                  attempts: onlineSetup.attempts.map((a) => ({
-                    id: a.id,
-                    status: a.status,
-                    amountPaise: a.amountPaise,
-                    failureReason: a.failureReason,
-                  })),
-                }}
-              />
-            </>
           ) : (
             <div className="rounded-(--card-radius) border border-border bg-surface p-12 text-center text-text-muted">
               <Receipt className="mx-auto mb-3 h-10 w-10 text-text-muted/50" />

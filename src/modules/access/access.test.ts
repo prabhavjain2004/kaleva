@@ -228,6 +228,7 @@ describe("can()", () => {
 const EVERYTHING = new Set([
   "/app/business",
   "/app/dashboard",
+  "/app/pos",
   "/app/orders",
   "/app/kitchen",
   "/app/tables",
@@ -253,6 +254,19 @@ describe("home route and navigation", () => {
     ).toBe("/app/billing");
     expect(home(staff([assignment({ permissions: ["orders.view", "orders.confirm"] })]))).toBe("/app/orders");
     expect(home(admin())).toBe("/app/dashboard");
+  });
+  it("starts a cashier who also takes orders at the POS, and shows it to anyone who can place orders", () => {
+    const template = (key: string) => PERMISSION_TEMPLATES.find((t) => t.key === key)!.permissions as PermissionId[];
+    const cashier = staff([assignment({ permissions: template("cashier") })]);
+    const waiter = staff([assignment({ permissions: template("waiter") })]);
+    const kitchen = staff([assignment({ permissions: template("kitchen_station") })]);
+    expect(homeRouteFor(cashier, EVERYTHING)).toBe("/app/pos");
+    // A waiter confirms orders, so the inbox stays their start; the POS is one tap away.
+    expect(homeRouteFor(waiter, EVERYTHING)).toBe("/app/orders");
+    const keys = (c: TenantContext) => navigationFor(c, EVERYTHING).map((i) => i.key);
+    expect(keys(cashier)).toContain("pos");
+    expect(keys(waiter)).toContain("pos");
+    expect(keys(kitchen)).not.toContain("pos");
   });
   it("starts people who look over several outlets from the whole business, but only when there are several", () => {
     const several = { multiOutlet: true };

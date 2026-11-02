@@ -134,6 +134,7 @@ export function holdsAll(
  */
 export const SHIPPED_ROUTES: ReadonlySet<string> = new Set([
   "/app/dashboard",
+  "/app/pos",
   "/app/orders",
   "/app/counter",
   "/app/kitchen",
@@ -200,8 +201,10 @@ function preferredHomeRoute(ctx: TenantContext, multiOutlet: boolean, view: stri
   ) {
     return "/app/kitchen";
   }
-  if (canAny(ctx, ["payments.record", "billing.manage"]) && !can(ctx, "orders.confirm"))
-    return "/app/billing";
+  // A cashier who also takes orders works from the POS; one who only takes money starts at the bill desk.
+  if (canAny(ctx, ["payments.record", "billing.manage"]) && !can(ctx, "orders.confirm")) {
+    return can(ctx, "orders.create") ? "/app/pos" : "/app/billing";
+  }
   if (can(ctx, "orders.confirm")) return "/app/orders";
   if (canAny(ctx, ["tickets.update", "tickets.view"])) return "/app/kitchen";
   // Someone who looks over several outlets and runs none of them (an owner or area manager).
@@ -229,6 +232,13 @@ const NAV: Array<NavItem & { anyOf: PermissionId[]; admin?: boolean; addon?: Add
     href: "/app/dashboard",
     group: "Today",
     anyOf: ["orders.view", "reports.view", "sessions.view"],
+  },
+  {
+    key: "pos",
+    label: "POS",
+    href: "/app/pos",
+    group: "Today",
+    anyOf: ["orders.create"],
   },
   {
     key: "orders",

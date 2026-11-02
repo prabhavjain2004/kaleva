@@ -23,6 +23,7 @@ export const openBillAction = staffFormAction(
   async (ctx, fd) => {
     await getOrCreateBillForSession(ctx, formText(fd, "sessionId"));
     revalidatePath("/app/billing");
+    revalidatePath("/app/pos");
     revalidatePath("/app/tables");
     return { status: "ok", message: "Bill opened." };
   },
@@ -33,6 +34,7 @@ export const createPayLinkAction = staffFormAction(
   async (ctx, fd) => {
     const link = await createPayLink(ctx, formText(fd, "billId"));
     revalidatePath("/app/billing");
+    revalidatePath("/app/pos");
     return { status: "ok", message: "Payment link ready.", data: { url: link.url } };
   },
 );
@@ -57,6 +59,7 @@ export const applyDiscountAction = staffFormAction(
     });
 
     revalidatePath("/app/billing");
+    revalidatePath("/app/pos");
     revalidatePath("/app/tables");
     return { status: "ok", message: "Discount applied to bill." };
   },
@@ -72,6 +75,7 @@ export const compBillLineAction = staffFormAction(
     await compBillLine(ctx, billId, lineId, reason);
 
     revalidatePath("/app/billing");
+    revalidatePath("/app/pos");
     revalidatePath("/app/tables");
     return { status: "ok", message: "Dish marked as complimentary." };
   },
@@ -87,6 +91,7 @@ export const voidBillLineAction = staffFormAction(
     await voidBillLine(ctx, billId, lineId, reason);
 
     revalidatePath("/app/billing");
+    revalidatePath("/app/pos");
     revalidatePath("/app/tables");
     return { status: "ok", message: "Dish voided from bill." };
   },
@@ -103,6 +108,7 @@ export const voidBillAction = staffFormAction(
     await releaseCouponForVoidedBill(ctx, billId);
 
     revalidatePath("/app/billing");
+    revalidatePath("/app/pos");
     revalidatePath("/app/tables");
     return { status: "ok", message: "Bill voided." };
   },
@@ -127,6 +133,7 @@ export const recordPaymentAction = staffFormAction(
     });
 
     revalidatePath("/app/billing");
+    revalidatePath("/app/pos");
     revalidatePath("/app/tables");
     revalidatePath("/app/dashboard");
 
@@ -161,6 +168,7 @@ export const issueRefundAction = staffFormAction(
     });
 
     revalidatePath("/app/billing");
+    revalidatePath("/app/pos");
     return {
       status: "ok",
       message: `Refund of ₹${(amountPaise / 100).toFixed(2)} issued.`,
@@ -186,6 +194,7 @@ export const recordReconciliationAction = staffFormAction(
     );
 
     revalidatePath("/app/billing");
+    revalidatePath("/app/pos");
     return {
       status: "ok",
       message: "Daily reconciliation recorded.",

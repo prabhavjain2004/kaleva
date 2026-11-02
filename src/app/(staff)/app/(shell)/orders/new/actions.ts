@@ -25,6 +25,7 @@ export const placeStaffOrderAction = staffFormAction<StaffOrderResult>(
     revalidatePath("/app/dashboard");
     revalidatePath("/app/tables");
     revalidatePath("/app/billing");
+    revalidatePath("/app/pos");
     return { status: "ok", data: result };
   },
 );

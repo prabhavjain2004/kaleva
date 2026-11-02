@@ -7,11 +7,21 @@ import { Check, Hand, UtensilsCrossed } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { ConnectionBanner } from "@/components/shared/connection-banner";
 import { DietaryMark } from "@/components/shared/dietary-mark";
 import { EmptyState } from "@/components/shared/state-panels";
 import { useConnectionState } from "@/components/shared/use-connection-state";
 import { IDLE, type ActionState } from "@/lib/http/action";
+import { cn } from "@/lib/cn";
 import { formatInr } from "@/lib/money";
 import type { CounterBoardView, CounterCardView } from "@/modules/orders/client";
 import {
@@ -20,6 +30,15 @@ import {
 } from "@/app/(staff)/app/(shell)/counter/actions";
 
 const POLL_MS = 5000;
+
+/** How a guest can pay at handover. The word on screen is what the guest says, the value is what the server records. */
+export const COLLECT_METHODS = [
+  { value: "cash", label: "Cash" },
+  { value: "upi_manual", label: "UPI" },
+  { value: "card_manual", label: "Card" },
+  { value: "other", label: "Other" },
+] as const;
+export type CollectMethod = (typeof COLLECT_METHODS)[number]["value"];
 
 function minutesSince(iso: string, now: number): number {
   return Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
@@ -35,6 +54,7 @@ export function CounterBoard({ initial }: { initial: CounterBoardView }) {
   const connection = useConnectionState();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [collecting, setCollecting] = useState<CounterCardView | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -52,12 +72,14 @@ export function CounterBoard({ initial }: { initial: CounterBoardView }) {
   async function run(
     card: CounterCardView,
     action: (previous: ActionState, formData: FormData) => Promise<ActionState>,
+    extra: Record<string, string> = {},
   ) {
     if (busyId) return;
     setBusyId(card.orderId);
     setError(null);
     const fd = new FormData();
     fd.set("orderId", card.orderId);
+    for (const [key, value] of Object.entries(extra)) fd.set(key, value);
     try {
       const result = await action(IDLE, fd);
       if (result.status === "error") setError(result.message);
@@ -123,12 +145,116 @@ export function CounterBoard({ initial }: { initial: CounterBoardView }) {
               disabled={busyId !== null}
               label="Collected"
               icon={<Hand aria-hidden="true" />}
-              onTap={() => void run(card, markCounterCollectedAction)}
+              onTap={() => setCollecting(card)}
             />
           ))}
         </Column>
       </div>
+      <CollectDialog
+        key={collecting?.orderId ?? "none"}
+        card={collecting}
+        onCancel={() => setCollecting(null)}
+        onConfirm={(extra) => {
+          const card = collecting;
+          setCollecting(null);
+          if (card) void run(card, markCounterCollectedAction, extra);
+        }}
+      />
     </div>
+  );
+}
+
+/**
+ * Asked when a guest collects: how did they pay? Cash can say what was handed over, so the change is worked out here and not in
+ * the head. The answer is what the day's payment report and the cash count are built from.
+ */
+function CollectDialog({
+  card,
+  onCancel,
+  onConfirm,
+}: {
+  card: CounterCardView | null;
+  onCancel: () => void;
+  onConfirm: (extra: Record<string, string>) => void;
+}) {
+  const [method, setMethod] = useState<CollectMethod>("cash");
+  const [received, setReceived] = useState("");
+  const total = card?.totalPaise ?? 0;
+  const receivedPaise = Math.round((parseFloat(received) || 0) * 100);
+  const changePaise = method === "cash" && receivedPaise > total ? receivedPaise - total : 0;
+  const tooLittle = method === "cash" && receivedPaise > 0 && receivedPaise < total;
+
+  return (
+    <Dialog open={card !== null} onOpenChange={(open) => !open && onCancel()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Token {card?.token} collected</DialogTitle>
+          <DialogDescription>
+            {formatInr(total, { trimZeroDecimals: true })} to take. How did the guest pay?
+          </DialogDescription>
+        </DialogHeader>
+        <div role="group" aria-label="Payment method" className="grid grid-cols-4 gap-2">
+          {COLLECT_METHODS.map((m) => (
+            <button
+              key={m.value}
+              type="button"
+              aria-pressed={method === m.value}
+              onClick={() => setMethod(m.value)}
+              className={cn(
+                "min-h-12 rounded-(--card-radius) border px-2 text-sm font-semibold transition-colors",
+                method === m.value
+                  ? "border-primary bg-primary-soft"
+                  : "border-border-strong bg-surface hover:bg-surface-sunken",
+              )}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        {method === "cash" ? (
+          <div className="flex flex-col gap-2">
+            <label htmlFor="collect-received" className="text-sm font-medium">
+              Cash received (optional)
+            </label>
+            <Input
+              id="collect-received"
+              inputMode="decimal"
+              value={received}
+              onChange={(e) => setReceived(e.target.value)}
+              aria-invalid={tooLittle ? true : undefined}
+            />
+            {changePaise > 0 ? (
+              <p role="status" className="text-lg font-semibold">
+                Change to give back: {formatInr(changePaise, { trimZeroDecimals: true })}
+              </p>
+            ) : null}
+            {tooLittle ? (
+              <p role="alert" className="text-sm text-danger">
+                That is less than the total.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        <DialogFooter>
+          <Button variant="outline" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            disabled={tooLittle}
+            onClick={() =>
+              onConfirm({
+                method,
+                ...(method === "cash" && receivedPaise >= total && receivedPaise > 0
+                  ? { tenderedPaise: String(receivedPaise) }
+                  : {}),
+              })
+            }
+          >
+            Take payment
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

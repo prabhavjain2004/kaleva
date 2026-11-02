@@ -49,10 +49,19 @@ const newKey = () =>
     ? crypto.randomUUID()
     : `k-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
+/** An unsent order kept for one table or ticket while staff look after another. */
+type Draft = { entries: CartEntry[]; guestName: string; guestPhone: string };
+
+/** Where an order goes, when the screen around this one decides (the POS floor list). */
+export type OrderTarget = { serviceType: ServiceType; tableId: string | null };
+
 /**
  * The staff "New order" screen. Left: the live menu, the same one guests see. Right (or the bottom sheet on a phone): who the order
  * is for, what is in it and the button. The totals shown are an estimate from the shared pricing function; the server prices
  * the order again and its answer is final. A retry after a bad connection sends the same request key, so it can never place two.
+ *
+ * On its own page it asks for the table or ticket itself and shows a dialog when the order is sent. Inside the POS the floor list
+ * decides the target (`target`), each target keeps its own unsent order, and the POS is told when an order is sent (`onPlaced`).
  */
 export function StaffOrderScreen({
   branchId,
@@ -60,15 +69,22 @@ export function StaffOrderScreen({
   tables,
   initialType,
   initialTableId,
+  target,
+  onPlaced,
 }: {
   branchId: string;
   menu: PublicMenu;
   tables: OrderableTableView[];
   initialType: ServiceType;
   initialTableId: string | null;
+  target?: OrderTarget;
+  onPlaced?: (result: StaffOrderResult) => void;
 }) {
-  const [serviceType, setServiceType] = useState<ServiceType>(initialType);
-  const [tableId, setTableId] = useState<string | null>(initialTableId);
+  const controlled = target !== undefined;
+  const [ownType, setServiceType] = useState<ServiceType>(initialType);
+  const [ownTableId, setTableId] = useState<string | null>(initialTableId);
+  const serviceType = target?.serviceType ?? ownType;
+  const tableId = target ? target.tableId : ownTableId;
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [entries, dispatch] = useReducer(cartReducer, [] as CartEntry[]);
@@ -79,6 +95,21 @@ export function StaffOrderScreen({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [placed, setPlaced] = useState<StaffOrderResult | null>(null);
   const attemptKey = useRef<string | null>(null);
+
+  // Moving to another table or ticket sets the unsent order aside and brings back the one that was there.
+  const draftKey = serviceType === "dine_in" ? `dine_in:${tableId ?? ""}` : serviceType;
+  const [seenDraftKey, setSeenDraftKey] = useState(draftKey);
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  if (controlled && draftKey !== seenDraftKey) {
+    setDrafts({ ...drafts, [seenDraftKey]: { entries, guestName, guestPhone } });
+    setSeenDraftKey(draftKey);
+    const back = drafts[draftKey];
+    dispatch({ type: "replace", entries: back?.entries ?? [] });
+    setGuestName(back?.guestName ?? "");
+    setGuestPhone(back?.guestPhone ?? "");
+    setError(null);
+    setFieldErrors({});
+  }
 
   // Any change to the order makes it a different request, so it gets a fresh key. A plain retry keeps the key.
   useEffect(() => {
@@ -158,8 +189,13 @@ export function StaffOrderScreen({
     try {
       const result = await placeStaffOrderAction({ status: "idle" }, fd);
       if (result.status === "ok" && result.data) {
-        setPlaced(result.data);
         setPanelOpen(false);
+        if (onPlaced) {
+          startNext();
+          onPlaced(result.data);
+        } else {
+          setPlaced(result.data);
+        }
       } else if (result.status === "error") {
         setError(result.message);
         setFieldErrors(result.fields ?? {});
@@ -183,16 +219,44 @@ export function StaffOrderScreen({
 
   const panel = (
     <div className="flex flex-col gap-5">
-      <ChoiceCards
-        name="serviceType"
-        legend="Order for"
-        columns={3}
-        options={TYPE_OPTIONS}
-        defaultValue={serviceType}
-        onValueChange={(v) => setServiceType(v as ServiceType)}
-      />
+      {controlled ? (
+        <div className="flex flex-col gap-1">
+          <p className="text-sm text-text-muted">Order for</p>
+          <p className="text-lg font-semibold">
+            {serviceType === "dine_in"
+              ? (chosenTable?.label ?? "Choose a table on the left")
+              : serviceType === "walk_up"
+                ? "Walk-up guest"
+                : "Takeaway"}
+          </p>
+          {fieldErrors["tableId"]?.[0] ? (
+            <p role="alert" className="text-sm text-danger">
+              {fieldErrors["tableId"][0]}
+            </p>
+          ) : null}
+          {chosenTable?.occupied && !billAsked ? (
+            <p className="text-sm text-text-muted">
+              Guests are already at this table. The order is added to the same bill.
+            </p>
+          ) : null}
+          {billAsked ? (
+            <Alert tone="warning">
+              The bill has been asked for at this table. Unlock ordering on the Tables screen first.
+            </Alert>
+          ) : null}
+        </div>
+      ) : (
+        <ChoiceCards
+          name="serviceType"
+          legend="Order for"
+          columns={3}
+          options={TYPE_OPTIONS}
+          defaultValue={serviceType}
+          onValueChange={(v) => setServiceType(v as ServiceType)}
+        />
+      )}
 
-      {needsTable ? (
+      {needsTable && !controlled ? (
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-medium">Table</legend>
           {tables.length === 0 ? (
