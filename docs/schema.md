@@ -3,7 +3,7 @@
 Every table in the Kaleva database and every column in each table, with a one-line description of what it is for.
 
 - **Database:** PostgreSQL on Neon, schema `kaleva`.
-- **Size:** 102 tables, 1155 columns, 199 foreign-key constraints (the `__kaleva_migrations` table is included).
+- **Size:** 103 tables, 1161 columns, 204 foreign-key constraints (the `__kaleva_migrations` table is included).
 - **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file is checked against the migrations by `pnpm db:doc-check` (every table, column, type, required flag and primary key compared). Last checked on 2026-11-02, after migration `0032_wave2_drop_merged_tables`. If a migration changes a table, update the matching section here.
 
 ## How to read this
@@ -25,7 +25,7 @@ Every table in the Kaleva database and every column in each table, with a one-li
 - **Platform plumbing**: [`__kaleva_migrations`](#__kaleva_migrations), [`idempotency_records`](#idempotency_records), [`counters`](#counters), [`outbox_events`](#outbox_events), [`audit_logs`](#audit_logs)
 - **Staff identity (sign-in)**: [`users`](#users), [`sessions`](#sessions), [`accounts`](#accounts), [`customer_users`](#customer_users), [`customer_sessions`](#customer_sessions), [`customer_accounts`](#customer_accounts), [`customer_verifications`](#customer_verifications), [`verifications`](#verifications)
 - **Restaurants, outlets and team**: [`organizations`](#organizations), [`branches`](#branches), [`branch_settings`](#branch_settings), [`organization_memberships`](#organization_memberships), [`session_organizations`](#session_organizations)
-- **Roles and access**: [`permission_sets`](#permission_sets), [`staff_assignments`](#staff_assignments), [`staff_assignment_branches`](#staff_assignment_branches), [`staff_assignment_stations`](#staff_assignment_stations), [`invitations`](#invitations)
+- **Roles and access**: [`permission_sets`](#permission_sets), [`staff_assignments`](#staff_assignments), [`staff_assignment_branches`](#staff_assignment_branches), [`staff_assignment_stations`](#staff_assignment_stations), [`table_waiter_assignments`](#table_waiter_assignments), [`invitations`](#invitations)
 - **Tables, QR codes, kitchen counters and tax setup**: [`areas`](#areas), [`tables`](#tables), [`qr_credentials`](#qr_credentials), [`stations`](#stations), [`tax_rates`](#tax_rates), [`handles`](#handles), [`public_page_settings`](#public_page_settings), [`media_assets`](#media_assets), [`private_files`](#private_files)
 - **Menu**: [`menu_categories`](#menu_categories), [`menu_items`](#menu_items), [`item_variants`](#item_variants), [`modifier_groups`](#modifier_groups), [`modifiers`](#modifiers), [`item_modifier_groups`](#item_modifier_groups), [`branch_item_overrides`](#branch_item_overrides), [`branch_modifier_overrides`](#branch_modifier_overrides), [`menu_schedules`](#menu_schedules), [`featured_items`](#featured_items)
 - **Customer ordering and kitchen**: [`table_sessions`](#table_sessions), [`session_participants`](#session_participants), [`orders`](#orders), [`order_lines`](#order_lines), [`order_status_history`](#order_status_history), [`preparation_tickets`](#preparation_tickets), [`ticket_items`](#ticket_items), [`ticket_status_history`](#ticket_status_history), [`service_requests`](#service_requests), [`notifications`](#notifications)
@@ -413,6 +413,19 @@ The kitchen counters a staff assignment is limited to, so a cook sees only their
 | `assignment_id` | uuid | Yes | PK, FK → `staff_assignments` | The staff assignment. |
 | `station_id` | uuid | Yes | PK, FK → `stations` | A kitchen counter the person may see and update. |
 | `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
+
+### table_waiter_assignments
+
+The waiter who looks after a table. A call or bill request from the table is shown first to this waiter.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `table_id` | uuid | Yes | PK, FK → `tables` | The table. A table has at most one waiter. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
+| `branch_id` | uuid | Yes | FK → `branches` | The outlet the table is in. |
+| `user_id` | uuid | Yes | FK → `users` | The waiter. |
+| `created_by` | uuid | No | FK → `users` | The manager who set it. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
 
 ### invitations
 

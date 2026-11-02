@@ -37,19 +37,25 @@ export async function loadTenantContext(args: {
   orgId: string;
   requestId?: string;
 }): Promise<TenantContext | null> {
-  return withScope({ userId: args.userId, orgId: args.orgId }, async (tx) => {
-    const membership = await findMembership(tx, args.userId, args.orgId);
-    if (!membership || membership.status !== "active") return null;
-    const base = {
-      userId: args.userId,
-      orgId: args.orgId,
-      kind: membership.kind,
-      isOwner: membership.isOwner,
-      ...(args.requestId ? { requestId: args.requestId } : {}),
-    } as const;
-    if (membership.kind === "admin") return { ...base, assignments: [] };
-    return { ...base, assignments: await loadAssignments(tx, args.userId) };
-  });
+  return withScope({ userId: args.userId, orgId: args.orgId }, (tx) => loadTenantContextIn(tx, args));
+}
+
+/** The same, inside a transaction that is already open (to check what another person may do while a change is made). */
+export async function loadTenantContextIn(
+  tx: Tx,
+  args: { userId: string; orgId: string; requestId?: string },
+): Promise<TenantContext | null> {
+  const membership = await findMembership(tx, args.userId, args.orgId);
+  if (!membership || membership.status !== "active") return null;
+  const base = {
+    userId: args.userId,
+    orgId: args.orgId,
+    kind: membership.kind,
+    isOwner: membership.isOwner,
+    ...(args.requestId ? { requestId: args.requestId } : {}),
+  } as const;
+  if (membership.kind === "admin") return { ...base, assignments: [] };
+  return { ...base, assignments: await loadAssignments(tx, args.userId) };
 }
 
 async function loadAssignments(tx: Tx, userId: string): Promise<AssignmentScope[]> {

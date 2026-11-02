@@ -104,6 +104,7 @@ export const DELETION_PURGE = [
   "media_assets",
   "private_files",
   "notifications",
+  "table_waiter_assignments",
   "service_requests",
   "recipes",
   "menu_categories",

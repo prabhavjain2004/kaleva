@@ -16,6 +16,7 @@ import { forTenant } from "./context";
 import { canAdminOnly, type TenantContext } from "./evaluate";
 import { invitations, permissionSets, staffAssignments } from "./schema";
 import { PERMISSION_TEMPLATES } from "./templates";
+import { reconcileWaiterAssignmentsTx } from "./waiters";
 
 /**
  * Permission sets, shown to people as access levels (Tech_1.4.2, UX_1.4). Only Admins manage
@@ -263,6 +264,8 @@ export const updatePermissionSet = defineService(
         conflictOnName(e);
       }
       const after = await loadSet(tx, id);
+      // A waiter whose access level no longer lets them answer calls comes off their tables (issue #75).
+      await reconcileWaiterAssignmentsTx(tx, { orgId: ctx.orgId, userId: ctx.userId, requestId: ctx.requestId ?? null });
       await audit(tx, {
         organizationId: ctx.orgId,
         actor: { type: "staff", id: ctx.userId },

@@ -67,9 +67,14 @@ export function ServiceAlertsStrip({
           return (
             <div
               key={req.id}
+              data-emphasis={req.emphasis}
               className={cn(
                 "flex flex-wrap items-center justify-between gap-3 rounded-(--card-radius) border bg-surface p-3 transition-colors",
                 isBill ? "border-state-late/30" : "border-warning/30",
+                // Shown first to the waiter who looks after the table, dimmed for the rest, then for everyone after two minutes (issue #75).
+                req.emphasis === "yours" && "border-primary ring-2 ring-primary/30",
+                req.emphasis === "everyone" && "border-state-late ring-2 ring-state-late/30",
+                req.emphasis === "dimmed" && "opacity-60",
               )}
             >
               <div className="flex items-center gap-2.5">
@@ -95,9 +100,16 @@ export function ServiceAlertsStrip({
                     >
                       {isAck ? "On the way" : "Waiting"}
                     </span>
+                    {req.emphasis === "yours" ? (
+                      <span className="rounded bg-primary px-1.5 py-0.5 text-xs font-semibold text-primary-foreground">Yours</span>
+                    ) : null}
+                    {req.emphasis === "everyone" ? (
+                      <span className="rounded bg-state-late px-1.5 py-0.5 text-xs font-semibold text-primary-foreground">Needs anyone</span>
+                    ) : null}
                   </div>
                   <p className="text-xs text-text-muted">
                     {isBill ? "Requested bill" : "Called for waiter"} · {req.ageMinutes}m ago
+                    {req.assignedWaiterName ? ` · Waiter: ${req.assignedWaiterName.split(" ")[0]}` : ""}
                   </p>
                 </div>
               </div>

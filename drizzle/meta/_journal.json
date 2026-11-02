@@ -232,6 +232,13 @@
       "when": 1793630164301,
       "tag": "0032_wave2_drop_merged_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1793640231934,
+      "tag": "0033_table_waiter_assignments",
+      "breakpoints": true
     }
   ]
 }

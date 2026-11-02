@@ -20,6 +20,8 @@ import { cn } from "@/lib/cn";
 type Action = (previous: ActionState, formData: FormData) => Promise<ActionState>;
 type Area = { id: string; name: string };
 
+export type WaiterChoice = { userId: string; name: string };
+
 export type TableTileData = {
   id: string;
   label: string;
@@ -160,12 +162,19 @@ export function TableTile({
   editAction,
   rotateAction,
   revokeAction,
+  waiters,
+  assignedWaiterId,
+  waiterAction,
 }: {
   table: TableTileData;
   areas: Area[];
   editAction: Action;
   rotateAction: Action;
   revokeAction: Action;
+  /** People a manager can choose from, and the Server Action that saves the choice. Left out for people who cannot assign (issue #75). */
+  waiters?: WaiterChoice[];
+  assignedWaiterId?: string | null;
+  waiterAction?: Action;
 }) {
   const disabled = table.status === "disabled";
   return (
@@ -194,6 +203,18 @@ export function TableTile({
         <QrDialog table={table} rotateAction={rotateAction} revokeAction={revokeAction} />
         <EditDialog table={table} areas={areas} action={editAction} />
       </div>
+      {waiters && waiterAction ? (
+        <ActionForm action={waiterAction} submit="Save waiter" pending="Saving" submitVariant="outline" className="border-t border-border pt-3">
+          <input type="hidden" name="tableId" value={table.id} />
+          <SelectField
+            name="userId"
+            label="Waiter"
+            hint="Calls and bill requests from this table reach this waiter first. Everyone else can still answer."
+            defaultValue={assignedWaiterId ?? ""}
+            options={[{ value: "", label: "No one in particular" }, ...waiters.map((w) => ({ value: w.userId, label: w.name }))]}
+          />
+        </ActionForm>
+      ) : null}
     </li>
   );
 }

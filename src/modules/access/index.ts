@@ -75,3 +75,11 @@ export {
   type SwitchableStaff,
 } from "./pin";
 export { staffPins } from "./schema";
+export {
+  assignWaiterToTable,
+  listAssignmentsForBranch,
+  listWaiterCandidates,
+  unassignWaiterFromTable,
+  type WaiterAssignmentView,
+  type WaiterCandidate,
+} from "./waiters";
