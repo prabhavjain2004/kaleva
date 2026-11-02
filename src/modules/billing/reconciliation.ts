@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { excludeTestRows } from "@/lib/db/test-flag";
 import { AppError } from "@/lib/errors";
@@ -6,7 +6,8 @@ import { defineService } from "@/lib/http/pipeline";
 import { can, forTenant, type TenantContext } from "@/modules/access";
 import { assertBranchVisible } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
-import { bills, payments, refunds, reconciliationRecords } from "./schema";
+import { auditLogs } from "@/modules/audit/schema";
+import { bills, payments, refunds } from "./schema";
 
 export type DailyReconciliationReport = {
   branchId: string;
@@ -97,17 +98,21 @@ export const getDailyReconciliation = defineService(
 
       const expectedCashPaise = byMethod.cash?.amountPaise ?? 0;
 
-      // Check existing reconciliation record
+      // The counted cash is the latest entry the cashier recorded for this day. It lives in the audit log, so there is no
+      // second copy to keep in step: recording again simply adds a newer entry.
       const [existingRecord] = await tx
-        .select()
-        .from(reconciliationRecords)
+        .select({ after: auditLogs.after, occurredAt: auditLogs.occurredAt })
+        .from(auditLogs)
         .where(
           and(
-            eq(reconciliationRecords.branchId, branchId),
-            eq(reconciliationRecords.businessDate, businessDate),
+            eq(auditLogs.action, "billing.reconciliation_recorded"),
+            eq(auditLogs.entityId, branchId),
+            sql`${auditLogs.after} ->> 'businessDate' = ${businessDate}`,
           ),
         )
+        .orderBy(desc(auditLogs.occurredAt), desc(auditLogs.id))
         .limit(1);
+      const recorded = (existingRecord?.after ?? null) as { countedCashPaise?: number; variancePaise?: number; notes?: string | null } | null;
 
       return {
         branchId,
@@ -119,10 +124,10 @@ export const getDailyReconciliation = defineService(
         netCollectedPaise,
         byMethod,
         expectedCashPaise,
-        countedCashPaise: existingRecord?.countedCashPaise ?? null,
-        variancePaise: existingRecord?.variancePaise ?? null,
-        notes: existingRecord?.notes ?? null,
-        closedAt: existingRecord?.closedAt ? existingRecord.closedAt.toISOString() : null,
+        countedCashPaise: recorded?.countedCashPaise ?? null,
+        variancePaise: recorded?.variancePaise ?? null,
+        notes: recorded?.notes ?? null,
+        closedAt: existingRecord ? existingRecord.occurredAt.toISOString() : null,
       };
     });
   },
@@ -149,58 +154,6 @@ export const recordDailyReconciliation = defineService(
 
       const report = await getDailyReconciliation(ctx, branchId, businessDate);
       const variancePaise = countedCashPaise - report.expectedCashPaise;
-      const now = new Date();
-
-      const [existing] = await tx
-        .select()
-        .from(reconciliationRecords)
-        .where(
-          and(
-            eq(reconciliationRecords.branchId, branchId),
-            eq(reconciliationRecords.businessDate, businessDate),
-          ),
-        )
-        .limit(1);
-
-      if (existing) {
-        await tx
-          .update(reconciliationRecords)
-          .set({
-            totalBillsCount: report.totalBillsCount,
-            totalBilledPaise: report.totalBilledPaise,
-            totalPaidPaise: report.totalPaidPaise,
-            totalRefundedPaise: report.totalRefundedPaise,
-            netCollectedPaise: report.netCollectedPaise,
-            byMethod: report.byMethod,
-            countedCashPaise,
-            variancePaise,
-            notes: notes?.trim() || null,
-            closedById: ctx.userId ?? null,
-            closedAt: now,
-            updatedAt: now,
-          })
-          .where(eq(reconciliationRecords.id, existing.id));
-      } else {
-        await tx.insert(reconciliationRecords).values({
-          organizationId: ctx.orgId,
-          branchId,
-          businessDate,
-          totalBillsCount: report.totalBillsCount,
-          totalBilledPaise: report.totalBilledPaise,
-          totalPaidPaise: report.totalPaidPaise,
-          totalRefundedPaise: report.totalRefundedPaise,
-          netCollectedPaise: report.netCollectedPaise,
-          byMethod: report.byMethod,
-          countedCashPaise,
-          variancePaise,
-          notes: notes?.trim() || null,
-          closedById: ctx.userId ?? null,
-          closedAt: now,
-          createdAt: now,
-          updatedAt: now,
-        });
-      }
-
       await audit(tx, {
         organizationId: ctx.orgId,
         branchId,
@@ -212,6 +165,7 @@ export const recordDailyReconciliation = defineService(
           expectedCashPaise: report.expectedCashPaise,
           countedCashPaise,
           variancePaise,
+          notes: notes?.trim() || null,
         },
       });
 

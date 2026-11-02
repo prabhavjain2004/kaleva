@@ -5,8 +5,6 @@ import { audit } from "@/modules/audit";
 import { createMembership, findMembership, updateMembership } from "@/modules/tenancy";
 import {
   invitations,
-  staffAssignmentBranches,
-  staffAssignmentStations,
   staffAssignments,
 } from "./schema";
 
@@ -50,27 +48,11 @@ export async function joinFromInvitation(
         userId,
         permissionSetId: inv.permissionSetId,
         allBranches: inv.allBranches,
+        branchIds: inv.allBranches ? [] : inv.branchIds,
+        stationIds: inv.stationIds,
       })
       .returning({ id: staffAssignments.id });
     if (!a) throw new Error("Assignment insert returned no row");
-    if (!inv.allBranches && inv.branchIds.length > 0) {
-      await tx.insert(staffAssignmentBranches).values(
-        inv.branchIds.map((branchId) => ({
-          assignmentId: a.id,
-          branchId,
-          organizationId: inv.organizationId,
-        })),
-      );
-    }
-    if (inv.stationIds.length > 0) {
-      await tx.insert(staffAssignmentStations).values(
-        inv.stationIds.map((stationId) => ({
-          assignmentId: a.id,
-          stationId,
-          organizationId: inv.organizationId,
-        })),
-      );
-    }
   }
   await audit(tx, {
     organizationId: inv.organizationId,

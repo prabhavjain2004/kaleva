@@ -1,6 +1,18 @@
 # Plan: fewer database tables
 
-Written 2026-11-02. Status: **proposal, nothing has been changed yet.** The owner decides the open questions in Wave 0 before any table is touched.
+Written 2026-11-02. Status: **done on `dev`, migrations not yet run on the main schema** (issue #88). 129 tables became 99. The decisions taken are A168 to A176 in [braindump.md](./braindump.md).
+
+## Outcome
+
+| Wave | Migration | Tables | What changed |
+|---|---|---|---|
+| 1 | 0030 | 129 to 120 | Printing, integrations, Split Bill and UPI AutoPay removed (9 tables). |
+| 2 | 0031, 0032 | 120 to 102 | 19 tables merged into the tables they describe, plus one new `counters` table. |
+| 3 | 0033 | 102 to 99 | Staff outlet and counter lists became columns; counted cash is read from the audit log. |
+
+Kept on purpose and why: A176. Not cut because the owner has not decided: loyalty and coupons, promo codes, Purchases (A171). Cutting those would take the count to about 88 to 90. Going well below that means removing features, not tidying tables.
+
+The sections below are the original proposal, kept for the reasoning.
 
 ## Why
 

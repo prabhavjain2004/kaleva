@@ -19,8 +19,6 @@ import { claimAtSignIn } from "./claim";
 import { homeRouteFor, reachableBranchIds, type AssignmentScope, type TenantContext } from "./evaluate";
 import {
   permissionSets,
-  staffAssignmentBranches,
-  staffAssignmentStations,
   staffAssignments,
   staffPins,
 } from "./schema";
@@ -55,17 +53,8 @@ export async function loadTenantContext(args: {
 async function loadAssignments(tx: Tx, userId: string): Promise<AssignmentScope[]> {
   const rows = await tx.select().from(staffAssignments).where(eq(staffAssignments.userId, userId));
   if (rows.length === 0) return [];
-  const assignmentIds = rows.map((r) => r.id);
   const setIds = [...new Set(rows.map((r) => r.permissionSetId))];
-  const [branchRows, stationRows, setRows] = await Promise.all([
-    tx
-      .select()
-      .from(staffAssignmentBranches)
-      .where(inArray(staffAssignmentBranches.assignmentId, assignmentIds)),
-    tx
-      .select()
-      .from(staffAssignmentStations)
-      .where(inArray(staffAssignmentStations.assignmentId, assignmentIds)),
+  const [setRows] = await Promise.all([
     tx.select().from(permissionSets).where(inArray(permissionSets.id, setIds)),
   ]);
   const unknown = new Set<string>();
@@ -88,8 +77,8 @@ async function loadAssignments(tx: Tx, userId: string): Promise<AssignmentScope[
       permissions: permsBySet.get(r.permissionSetId) ?? new Set<PermissionId>(),
       limits: parsed?.success ? parsed.data : {},
       allBranches: r.allBranches,
-      branchIds: branchRows.filter((b) => b.assignmentId === r.id).map((b) => b.branchId),
-      stationIds: stationRows.filter((s) => s.assignmentId === r.id).map((s) => s.stationId),
+      branchIds: r.branchIds,
+      stationIds: r.stationIds,
     };
   });
 }

@@ -3,8 +3,8 @@
 Every table in the Kaleva database and every column in each table, with a one-line description of what it is for.
 
 - **Database:** PostgreSQL on Neon, schema `kaleva`.
-- **Size:** 102 tables, 1155 columns, 199 foreign-key constraints (the `__kaleva_migrations` table is included).
-- **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file is checked against the migrations by `pnpm db:doc-check` (every table, column, type, required flag and primary key compared). Last checked on 2026-11-02, after migration `0032_wave2_drop_merged_tables`. If a migration changes a table, update the matching section here.
+- **Size:** 99 tables, 1133 columns, 191 foreign-key constraints (the `__kaleva_migrations` table is included).
+- **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file is checked against the migrations by `pnpm db:doc-check` (every table, column, type, required flag and primary key compared). Last checked on 2026-11-02, after migration `0033_wave3_assignment_arrays_and_reconciliation`. If a migration changes a table, update the matching section here.
 
 ## How to read this
 
@@ -25,11 +25,11 @@ Every table in the Kaleva database and every column in each table, with a one-li
 - **Platform plumbing**: [`__kaleva_migrations`](#__kaleva_migrations), [`idempotency_records`](#idempotency_records), [`counters`](#counters), [`outbox_events`](#outbox_events), [`audit_logs`](#audit_logs)
 - **Staff identity (sign-in)**: [`users`](#users), [`sessions`](#sessions), [`accounts`](#accounts), [`customer_users`](#customer_users), [`customer_sessions`](#customer_sessions), [`customer_accounts`](#customer_accounts), [`customer_verifications`](#customer_verifications), [`verifications`](#verifications)
 - **Restaurants, outlets and team**: [`organizations`](#organizations), [`branches`](#branches), [`branch_settings`](#branch_settings), [`organization_memberships`](#organization_memberships), [`session_organizations`](#session_organizations)
-- **Roles and access**: [`permission_sets`](#permission_sets), [`staff_assignments`](#staff_assignments), [`staff_assignment_branches`](#staff_assignment_branches), [`staff_assignment_stations`](#staff_assignment_stations), [`invitations`](#invitations)
+- **Roles and access**: [`permission_sets`](#permission_sets), [`staff_assignments`](#staff_assignments), [`invitations`](#invitations)
 - **Tables, QR codes, kitchen counters and tax setup**: [`areas`](#areas), [`tables`](#tables), [`qr_credentials`](#qr_credentials), [`stations`](#stations), [`tax_rates`](#tax_rates), [`handles`](#handles), [`public_page_settings`](#public_page_settings), [`media_assets`](#media_assets), [`private_files`](#private_files)
 - **Menu**: [`menu_categories`](#menu_categories), [`menu_items`](#menu_items), [`item_variants`](#item_variants), [`modifier_groups`](#modifier_groups), [`modifiers`](#modifiers), [`item_modifier_groups`](#item_modifier_groups), [`branch_item_overrides`](#branch_item_overrides), [`branch_modifier_overrides`](#branch_modifier_overrides), [`menu_schedules`](#menu_schedules), [`featured_items`](#featured_items)
 - **Customer ordering and kitchen**: [`table_sessions`](#table_sessions), [`session_participants`](#session_participants), [`orders`](#orders), [`order_lines`](#order_lines), [`order_status_history`](#order_status_history), [`preparation_tickets`](#preparation_tickets), [`ticket_items`](#ticket_items), [`ticket_status_history`](#ticket_status_history), [`service_requests`](#service_requests), [`notifications`](#notifications)
-- **Billing and payments**: [`bills`](#bills), [`bill_lines`](#bill_lines), [`bill_adjustments`](#bill_adjustments), [`payments`](#payments), [`refunds`](#refunds), [`reconciliation_records`](#reconciliation_records), [`online_payment_attempts`](#online_payment_attempts)
+- **Billing and payments**: [`bills`](#bills), [`bill_lines`](#bill_lines), [`bill_adjustments`](#bill_adjustments), [`payments`](#payments), [`refunds`](#refunds), [`online_payment_attempts`](#online_payment_attempts)
 - **Reports and exports**: [`daily_closes`](#daily_closes), [`export_jobs`](#export_jobs)
 - **Customers and loyalty**: [`org_customers`](#org_customers), [`customer_consents`](#customer_consents), [`loyalty_ledgers`](#loyalty_ledgers), [`loyalty_rules`](#loyalty_rules), [`coupons`](#coupons), [`coupon_redemptions`](#coupon_redemptions), [`guest_feedback`](#guest_feedback), [`customer_bill_links`](#customer_bill_links)
 - **Stock, purchasing and expenses**: [`ingredients`](#ingredients), [`stock_locations`](#stock_locations), [`stock_movements`](#stock_movements), [`recipes`](#recipes), [`suppliers`](#suppliers), [`purchase_orders`](#purchase_orders), [`purchase_order_lines`](#purchase_order_lines), [`supplier_invoices`](#supplier_invoices), [`expense_categories`](#expense_categories), [`expense_entries`](#expense_entries)
@@ -390,29 +390,11 @@ Gives a staff member a permission set.
 | `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
 | `user_id` | uuid | Yes | FK → `users` | The staff member. |
 | `permission_set_id` | uuid | Yes | FK → `permission_sets` | The role they hold. |
-| `all_branches` | boolean | Yes |  | Whether the role applies at every outlet (true) or only at the outlets listed in staff_assignment_branches. |
+| `all_branches` | boolean | Yes |  | Whether the role applies at every outlet (true) or only at the outlets listed in `branch_ids`. |
+| `branch_ids` | _uuid[] | Yes |  | The outlets the role applies to when it is not all of them. Empty when `all_branches` is true. |
+| `station_ids` | _uuid[] | Yes |  | The kitchen counters the person may see and update, so a cook sees only their own tickets. Empty means all of the outlet's counters. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### staff_assignment_branches
-
-The outlets a staff assignment is limited to.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `assignment_id` | uuid | Yes | PK, FK → `staff_assignments` | The staff assignment. |
-| `branch_id` | uuid | Yes | PK, FK → `branches` | An outlet the person may work at. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-
-### staff_assignment_stations
-
-The kitchen counters a staff assignment is limited to, so a cook sees only their own tickets.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `assignment_id` | uuid | Yes | PK, FK → `staff_assignments` | The staff assignment. |
-| `station_id` | uuid | Yes | PK, FK → `stations` | A kitchen counter the person may see and update. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
 
 ### invitations
 
@@ -1121,31 +1103,6 @@ A refund against a closed bill. The original bill is never changed; a refund add
 | `notes` | text | No |  | Extra notes. |
 | `issued_by_id` | uuid | Yes |  | The staff member who issued it. |
 | `business_date` | text | Yes |  | The business day of the refund. |
-| `is_test` | boolean | Yes |  | True for a test order made during setup. Test rows are left out of reports, billing totals and stock. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### reconciliation_records
-
-End-of-day check of expected payments against counted cash for an outlet.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `branch_id` | uuid | Yes | FK → `branches` | The outlet. |
-| `business_date` | text | Yes |  | The business day. |
-| `total_bills_count` | integer | Yes |  | Number of bills that day. |
-| `total_billed_paise` | bigint (paise) | Yes |  | Total billed, in paise. |
-| `total_paid_paise` | bigint (paise) | Yes |  | Total paid, in paise. |
-| `total_refunded_paise` | bigint (paise) | Yes |  | Total refunded, in paise. |
-| `net_collected_paise` | bigint (paise) | Yes |  | Paid minus refunded, in paise. |
-| `by_method` | jsonb | Yes |  | Totals per payment method, as JSON. |
-| `counted_cash_paise` | bigint (paise) | No |  | Cash actually counted, in paise. |
-| `variance_paise` | bigint (paise) | No |  | Counted cash minus expected cash, in paise. |
-| `notes` | text | No |  | Notes about the day. |
-| `closed_by_id` | uuid | No |  | The staff member who closed the day. |
-| `closed_at` | timestamptz | No |  | When it was closed. |
 | `is_test` | boolean | Yes |  | True for a test order made during setup. Test rows are left out of reports, billing totals and stock. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |

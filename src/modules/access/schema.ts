@@ -1,13 +1,13 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
-  foreignKey,
+  
   index,
   integer,
   jsonb,
   pgPolicy,
   pgTable,
-  primaryKey,
+  
   text,
   timestamp,
   uniqueIndex,
@@ -15,8 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { id, organizationId, timestamps } from "../../lib/db/columns";
 import { kalevaApp, platformReadPolicies, tenantPolicies } from "../../lib/db/rls";
-import { branches, organizations } from "../tenancy/schema";
-import { stations } from "../stations/schema";
+import { organizations } from "../tenancy/schema";
 import { users } from "../identity/schema";
 
 /**
@@ -58,6 +57,10 @@ export const staffAssignments = pgTable(
       .notNull()
       .references(() => permissionSets.id, { onDelete: "restrict" }),
     allBranches: boolean("all_branches").notNull().default(false),
+    /** The outlets the role applies to when it is not all of them. Empty when `all_branches` is true. */
+    branchIds: uuid("branch_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    /** The kitchen counters the person may see and update. Empty means all of the outlet's counters. */
+    stationIds: uuid("station_ids").array().notNull().default(sql`'{}'::uuid[]`),
     ...timestamps(),
   },
   (t) => [
@@ -65,42 +68,6 @@ export const staffAssignments = pgTable(
     index("staff_assignments_set_idx").on(t.permissionSetId),
     ...tenantPolicies("staff_assignments"),
     ...platformReadPolicies("staff_assignments"),
-  ],
-);
-
-export const staffAssignmentBranches = pgTable(
-  "staff_assignment_branches",
-  {
-    assignmentId: uuid("assignment_id")
-      .notNull()
-      .references(() => staffAssignments.id, { onDelete: "cascade" }),
-    branchId: uuid("branch_id").notNull(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-  },
-  (t) => [
-    primaryKey({ columns: [t.assignmentId, t.branchId] }),
-    // The outlet must belong to the same restaurant as the assignment.
-    foreignKey({ name: "staff_assignment_branches_branch_org_fk", columns: [t.branchId, t.organizationId], foreignColumns: [branches.id, branches.organizationId] }).onDelete("cascade"),
-    index("staff_assignment_branches_org_idx").on(t.organizationId),
-    ...tenantPolicies("staff_assignment_branches"),
-  ],
-);
-
-/** Kitchen counter scope: limits which tickets a person sees and updates (Tech_2.5.2). */
-export const staffAssignmentStations = pgTable(
-  "staff_assignment_stations",
-  {
-    assignmentId: uuid("assignment_id")
-      .notNull()
-      .references(() => staffAssignments.id, { onDelete: "cascade" }),
-    stationId: uuid("station_id").notNull(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-  },
-  (t) => [
-    primaryKey({ columns: [t.assignmentId, t.stationId] }),
-    foreignKey({ name: "staff_assignment_stations_station_org_fk", columns: [t.stationId, t.organizationId], foreignColumns: [stations.id, stations.organizationId] }).onDelete("cascade"),
-    index("staff_assignment_stations_org_idx").on(t.organizationId),
-    ...tenantPolicies("staff_assignment_stations"),
   ],
 );
 

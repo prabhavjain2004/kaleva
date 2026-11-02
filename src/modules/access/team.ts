@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/lib/db";
 import { AppError } from "@/lib/errors";
@@ -20,8 +20,6 @@ import { flatten } from "./sets";
 import {
   invitations,
   permissionSets,
-  staffAssignmentBranches,
-  staffAssignmentStations,
   staffAssignments,
 } from "./schema";
 
@@ -112,25 +110,13 @@ async function writeAssignmentScope(
   input: AssignmentInput,
 ): Promise<void> {
   await tx
-    .delete(staffAssignmentBranches)
-    .where(eq(staffAssignmentBranches.assignmentId, assignmentId));
-  await tx
-    .delete(staffAssignmentStations)
-    .where(eq(staffAssignmentStations.assignmentId, assignmentId));
-  if (!input.allBranches && input.branchIds.length > 0) {
-    await tx
-      .insert(staffAssignmentBranches)
-      .values(
-        input.branchIds.map((branchId) => ({ assignmentId, branchId, organizationId: orgId })),
-      );
-  }
-  if (input.stationIds.length > 0) {
-    await tx
-      .insert(staffAssignmentStations)
-      .values(
-        input.stationIds.map((stationId) => ({ assignmentId, stationId, organizationId: orgId })),
-      );
-  }
+    .update(staffAssignments)
+    .set({
+      branchIds: input.allBranches ? [] : input.branchIds,
+      stationIds: input.stationIds,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(staffAssignments.id, assignmentId), eq(staffAssignments.organizationId, orgId)));
 }
 
 async function requireStaffMember(tx: Tx, orgId: string, userId: string) {
@@ -401,31 +387,18 @@ export const listTeam = defineService(
         "You do not have access to Team. Ask an Admin to update your access level.",
       );
     }
-    const { memberships, assignmentRows, branchRows, stationRows, setRows, inviteRows } =
+    const { memberships, assignmentRows, setRows, inviteRows } =
       await forTenant(ctx, async (tx) => {
         const memberships = await listMemberships(tx);
         const assignmentRows = await tx.select().from(staffAssignments);
-        const ids = assignmentRows.map((a) => a.id);
-        const [branchRows, stationRows, setRows, inviteRows] = await Promise.all([
-          ids.length
-            ? tx
-                .select()
-                .from(staffAssignmentBranches)
-                .where(inArray(staffAssignmentBranches.assignmentId, ids))
-            : [],
-          ids.length
-            ? tx
-                .select()
-                .from(staffAssignmentStations)
-                .where(inArray(staffAssignmentStations.assignmentId, ids))
-            : [],
+        const [setRows, inviteRows] = await Promise.all([
           tx.select({ id: permissionSets.id, name: permissionSets.name }).from(permissionSets),
           tx
             .select()
             .from(invitations)
             .where(and(isNull(invitations.usedAt), isNull(invitations.revokedAt))),
         ]);
-        return { memberships, assignmentRows, branchRows, stationRows, setRows, inviteRows };
+        return { memberships, assignmentRows, setRows, inviteRows };
       });
     const users = await getUsersByIds(memberships.map((m) => m.userId));
     const setName = new Map(setRows.map((s) => [s.id, s.name]));
@@ -445,8 +418,8 @@ export const listTeam = defineService(
             permissionSetId: a.permissionSetId,
             permissionSetName: setName.get(a.permissionSetId) ?? "Unknown",
             allBranches: a.allBranches,
-            branchIds: branchRows.filter((b) => b.assignmentId === a.id).map((b) => b.branchId),
-            stationIds: stationRows.filter((s) => s.assignmentId === a.id).map((s) => s.stationId),
+            branchIds: a.branchIds,
+            stationIds: a.stationIds,
           })),
       })),
       invitations: inviteRows.map((i) => ({

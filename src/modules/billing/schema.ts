@@ -281,51 +281,6 @@ export const refunds = pgTable(
   ],
 );
 
-/**
- * Daily reconciliation records (Tech_6.8.1).
- * Compares expected payments with counted cash and records variance.
- */
-export const reconciliationRecords = pgTable(
-  "reconciliation_records",
-  {
-    id: id(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    branchId: uuid("branch_id").notNull(),
-    businessDate: text("business_date").notNull(),
-
-    totalBillsCount: integer("total_bills_count").notNull().default(0),
-    totalBilledPaise: paise("total_billed_paise").notNull().default(0),
-    totalPaidPaise: paise("total_paid_paise").notNull().default(0),
-    totalRefundedPaise: paise("total_refunded_paise").notNull().default(0),
-    netCollectedPaise: paise("net_collected_paise").notNull().default(0),
-
-    byMethod: jsonb("by_method")
-      .$type<Record<string, { count: number; amountPaise: number }>>()
-      .notNull()
-      .default({}),
-
-    countedCashPaise: paise("counted_cash_paise"),
-    variancePaise: paise("variance_paise"),
-    notes: text("notes"),
-    closedById: uuid("closed_by_id"),
-    closedAt: timestamp("closed_at", { withTimezone: true }),
-
-    isTest: isTestColumn(),
-    ...timestamps(),
-  },
-  (t) => [
-    foreignKey({
-      name: "reconciliation_branch_org_fk",
-      columns: [t.branchId, t.organizationId],
-      foreignColumns: [branches.id, branches.organizationId],
-    }).onDelete("cascade"),
-    unique("reconciliation_id_org_uq").on(t.id, t.organizationId),
-    uniqueIndex("reconciliation_branch_date_uq").on(t.branchId, t.businessDate),
-    ...branchPolicies("reconciliation_records"),
-    ...platformReadPolicies("reconciliation_records"),
-  ],
-);
-
 export const ONLINE_ATTEMPT_STATUSES = ["created", "paid", "failed", "expired", "refund_needed"] as const;
 export type OnlineAttemptStatus = (typeof ONLINE_ATTEMPT_STATUSES)[number];
 
