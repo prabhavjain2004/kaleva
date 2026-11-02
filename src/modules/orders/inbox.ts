@@ -411,6 +411,7 @@ export const editAndConfirmOrder = defineService(
             variantName: l.variantName,
             dietaryMark: l.dietaryMark,
             stationKey: l.stationKey,
+            prepMinutes: l.prepMinutes,
             unitPricePaise: l.unitPricePaise,
             modifiers: l.modifiers.map((m) => ({
               id: m.id,

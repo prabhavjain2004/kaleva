@@ -1,3 +1,4 @@
+import { orderEstimateMinutes } from "./prep-estimate";
 import type { orderLines, orders } from "./schema";
 import type { OrderStatusValue } from "./status";
 
@@ -30,6 +31,10 @@ export type OrderView = {
   totalPaise: number;
   pricesIncludeTax: boolean;
   isTest: boolean;
+  /** About how many minutes the order usually takes: the longest dish. Null when no dish has one (issue #78). */
+  estimateMinutes: number | null;
+  /** ISO time the restaurant confirmed it, which the guest's "usually ready" is counted from. Null until then. */
+  confirmedAt: string | null;
   lines: OrderLineView[];
   /** Who placed it. The person's own orders say "You"; others show a first name only. */
   placedBy: { name: string; mine: boolean };
@@ -51,6 +56,7 @@ export function toOrderView(
   r: typeof orders.$inferSelect,
   lines: (typeof orderLines.$inferSelect)[],
   placedBy: { name: string; mine: boolean },
+  confirmedAt: Date | null = null,
 ): OrderView {
   return {
     id: r.id,
@@ -67,6 +73,8 @@ export function toOrderView(
     totalPaise: r.totalPaise,
     pricesIncludeTax: r.pricesIncludeTax,
     isTest: r.isTest,
+    estimateMinutes: orderEstimateMinutes(lines),
+    confirmedAt: confirmedAt ? confirmedAt.toISOString() : null,
     lines: [...lines].sort((a, b) => a.lineNo - b.lineNo).map(toLineView),
     placedBy,
   };

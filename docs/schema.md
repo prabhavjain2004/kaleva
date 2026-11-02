@@ -856,6 +856,7 @@ What was ordered, saved exactly as it was ordered. No foreign keys to the menu, 
 | `variant_name` | text | Yes |  | Size name at the time. |
 | `dietary_mark` | text | Yes |  | veg, non_veg or egg. |
 | `station_key` | text | Yes |  | Kitchen counter that prepares it. |
+| `prep_minutes` | integer | No |  | The dish's preparation minutes when it was ordered. Empty when the dish had none, and on orders from before this existed. |
 | `unit_price_paise` | bigint (paise) | Yes |  | Price of one portion in paise. |
 | `modifiers` | jsonb | Yes |  | The chosen extras as JSON. |
 | `unit_total_paise` | bigint (paise) | Yes |  | Price of one portion including extras, in paise. |

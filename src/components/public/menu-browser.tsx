@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "@/components/public/locale-context";
 import * as React from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Plus, Search, SlidersHorizontal, X } from "lucide-react";
@@ -49,6 +50,7 @@ export function MenuBrowser({
   ordersOpen?: boolean;
 }) {
   const id = useId();
+  const t = useT();
   const [query, setQuery] = useState("");
   const [vegOnly, setVegOnly] = useState(false);
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
@@ -321,6 +323,10 @@ export function MenuBrowser({
                             <DietaryMark kind={item.dietaryMark} className="mt-[3px] size-[18px]" />
                             <span className="text-lg leading-6 font-semibold">{item.name}</span>
                           </span>
+                          {/* A hint, not a promise, and nothing at all for a dish with no time (issue #78). */}
+                          {item.prepMinutes ? (
+                            <span className="text-sm text-text-muted">{t("menu.aboutMinutes", { minutes: item.prepMinutes })}</span>
+                          ) : null}
                           {price ? (
                             <span className="text-base font-semibold">
                               {price.many ? (

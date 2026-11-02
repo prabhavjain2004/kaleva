@@ -248,6 +248,8 @@ export const orderLines = pgTable(
     variantName: text("variant_name").notNull(),
     dietaryMark: text("dietary_mark").notNull(),
     stationKey: text("station_key").notNull(),
+    /** The dish's preparation minutes when it was ordered (issue #78). Null for the dish with none, and for orders from before this existed. */
+    prepMinutes: integer("prep_minutes"),
     unitPricePaise: paise("unit_price_paise").notNull(),
     modifiers: jsonb("modifiers")
       .$type<{ id: string; name: string; pricePaise: number }[]>()

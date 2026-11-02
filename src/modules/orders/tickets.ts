@@ -7,7 +7,8 @@ import { can, forTenant, type TenantContext } from "@/modules/access";
 import { assertBranchVisible } from "@/modules/tenancy";
 import { stations } from "@/modules/stations/schema";
 import { tables } from "@/modules/tables/schema";
-import { orders, preparationTickets, ticketItems, ticketStatusHistory, type OrderStatus, type TicketStatus } from "./schema";
+import { orderEstimateMinutes } from "./prep-estimate";
+import { orderLines, orders, preparationTickets, ticketItems, ticketStatusHistory, type OrderStatus, type TicketStatus } from "./schema";
 import { transitionOrder } from "./transition";
 
 /**
@@ -52,7 +53,11 @@ export type PreparationTicketView = {
     quantity: number;
     modifiers: { id: string; name: string; pricePaise: number }[];
     note: string | null;
+    /** The dish's usual preparation minutes when it was ordered, or null (issue #78). */
+    prepMinutes: number | null;
   }[];
+  /** The longest dish on the ticket, or null when none has a time. The kitchen marks the ticket Late once it is past this (issue #78). */
+  estimateMinutes: number | null;
   siblingTickets: {
     stationKey: string;
     stationName: string;
@@ -510,6 +515,17 @@ export const listTickets = defineService(
           .where(inArray(orders.id, orderIds)),
       ]);
 
+      // The minutes were copied onto the order line when it was placed. Orders from before that have none, and show no estimate.
+      const lineIds = itemsRows.map((i) => i.orderLineId);
+      const prepRows =
+        lineIds.length > 0
+          ? await tx
+              .select({ id: orderLines.id, prepMinutes: orderLines.prepMinutes })
+              .from(orderLines)
+              .where(inArray(orderLines.id, lineIds))
+          : [];
+      const prepByLine = new Map(prepRows.map((r) => [r.id, r.prepMinutes]));
+
       const tableMap = new Map(tableRows.map((t) => [t.id, t.label]));
       const stationMap = new Map(branchStations.map((s) => [s.id, s.name]));
       const orderStatusMap = new Map(parentOrders.map((o) => [o.id, o.status as OrderStatus]));
@@ -551,6 +567,7 @@ export const listTickets = defineService(
           quantity: i.quantity,
           modifiers: i.modifiers ?? [],
           note: i.note,
+          prepMinutes: prepByLine.get(i.orderLineId) ?? null,
         }));
 
         return {
@@ -564,6 +581,7 @@ export const listTickets = defineService(
           stationKey: t.stationKey,
           status: t.status as TicketStatus,
           items,
+          estimateMinutes: orderEstimateMinutes(items),
           siblingTickets: siblings,
           orderStatus: (orderStatusMap.get(t.orderId) ?? "confirmed") as OrderStatus,
           isTest: t.isTest,

@@ -19,7 +19,7 @@ import { useConnectionState } from "@/components/shared/use-connection-state";
 import { DietaryMark, type DietaryKind } from "@/components/shared/dietary-mark";
 import { IDLE } from "@/lib/http/action";
 import { cn } from "@/lib/cn";
-import type { PreparationTicketView, TicketStatus } from "@/modules/orders/client";
+import { isTicketLate, type PreparationTicketView, type TicketStatus } from "@/modules/orders/client";
 import type { StationView } from "@/modules/stations";
 import {
   reassignTicketAction,
@@ -643,7 +643,17 @@ function KitchenTicketCard({
   const createdMs = new Date(ticket.createdAt).getTime();
   const elapsed = formatElapsed(createdMs, now);
   const diffMinutes = Math.floor((now - createdMs) / 60000);
-  const isLate = diffMinutes >= 15;
+  // Late is judged against the longest dish on the ticket, from when it was accepted (issue #78). A ticket whose dishes have no
+  // time keeps the old yardstick of fifteen minutes.
+  const estimate = ticket.estimateMinutes;
+  const isLate =
+    estimate !== null
+      ? isTicketLate({
+          estimateMinutes: estimate,
+          acceptedAt: new Date(ticket.acceptedAt ?? ticket.createdAt),
+          now: new Date(now),
+        })
+      : diffMinutes >= 15;
 
   return (
     <div
@@ -673,6 +683,8 @@ function KitchenTicketCard({
           >
             {isLate ? <ClockAlert className="size-3" aria-hidden="true" /> : null}
             <span>{elapsed}</span>
+            {/* A word as well as the colour, so Late is clear without it. */}
+            {isLate ? <span>Late</span> : null}
           </span>
         </div>
       </div>
@@ -690,6 +702,9 @@ function KitchenTicketCard({
                     {" "}
                     ({item.variantName})
                   </span>
+                ) : null}
+                {item.prepMinutes ? (
+                  <span className="ml-2 text-xs font-normal text-text-muted">About {item.prepMinutes} min</span>
                 ) : null}
               </p>
               {item.modifiers.length > 0 ? (
