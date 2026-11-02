@@ -23,10 +23,19 @@ export function serviceFinancialYear(date: string): string {
   return m >= 4 ? `${y}-${String((y + 1) % 100).padStart(2, "0")}` : `${y - 1}-${String(y % 100).padStart(2, "0")}`;
 }
 
+/** Kaleva's own invoice numbers stay within 16 characters, as rule 46 of the CGST Rules would require once Kaleva registers (issue #16). */
+export const SERVICE_INVOICE_NUMBER_MAX_LENGTH = 16;
+
+/** For example `KSI/26-27/00001` (15 characters). */
+export function formatServiceInvoiceNumber(financialYear: string, sequence: number): string {
+  const [from = "", to = ""] = financialYear.split("-");
+  return `KSI/${from.slice(-2)}-${to}/${String(sequence).padStart(5, "0")}`;
+}
+
 async function nextServiceInvoiceNumber(tx: Tx, financialYear: string): Promise<string> {
   // Kaleva's own numbers belong to no restaurant, so the counter has no organisation.
   const sequence = await nextCounterValue(tx, { kind: "service_invoice", period: financialYear });
-  return `KSI/${financialYear}/${String(sequence).padStart(5, "0")}`;
+  return formatServiceInvoiceNumber(financialYear, sequence);
 }
 
 export type IssuedServiceInvoice = {

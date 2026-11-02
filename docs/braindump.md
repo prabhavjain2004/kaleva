@@ -341,7 +341,7 @@ An independent re-check of `dev` against `progress.md` found that several phases
 | G6, G7 | `POST /api/webhooks/billing` verifies the signature first, answers 503 with no secret configured, records each event once, and applies it. The fixed `valid_mock_sig` signature is gone. |
 | G8a | Orders are counted from `order.created` events into `usage_records`. A new table cannot start a session more than 10% past the plan limit; open sessions are never stopped (A60). |
 | G8b | `runDunning`: `past_due`, `grace`, `suspended` (and `expired` for a trial), an email at each step, a payment lifts a billing suspension but not one set by the platform. |
-| G8c | `issueServiceInvoice`: gapless `KSI/<FY>/<seq>`, GST extracted from the charge, one invoice per provider charge. |
+| G8c | `issueServiceInvoice`: gapless `KSI/<yy-yy>/<seq>` (for example `KSI/26-27/00001`, 15 characters), no GST (A161), one invoice per provider charge. |
 | G8d | `src/modules/billing/online.ts`: pay link, verified webhook, sandbox, provider refund. Off in production until a gateway is chosen (A67). |
 | G8e | A full data export is a zip of JSON and CSV files built by a job (bills, payments, refunds, orders, menu, tables, guests, expenses). |
 | G8f | `executeDueDeletions`: after the 30-day grace, removes people, menu, QR codes, public page and guests; keeps financial records and the audit trail; scrubs guest names and phones. A test fails if any table is not classified. |

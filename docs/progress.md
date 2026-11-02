@@ -655,7 +655,7 @@ Refs: `PRD_8.3`, `HLD_8.3`, `Tech_8.3`, `UX_8.3`
 - [x] 8.3.1 Confirm the provider and wrap it in `BillingProvider` (`Tech_8.3.1`).
 - [x] 8.3.2 Build verified, idempotent webhooks (`Tech_8.3.2`). Audit pass: the route `POST /api/webhooks/billing` now exists, refuses anything unsigned (the old fixed test signature is gone) and answers 503 with no secret configured.
 - [x] 8.3.3 Build dunning and state banners (`Tech_8.3.3`, `UX_8.3`). Audit pass: the schedule and its emails did not exist; `runDunning` now moves past_due, grace, suspended on a schedule (A60).
-- [x] 8.3.4 Produce service invoices (`Tech_8.3.4`). Audit pass: invoices are now issued for each confirmed charge, gapless `KSI/<FY>/<seq>`, GST extracted at 18% (unreviewed, H.6).
+- [x] 8.3.4 Produce service invoices (`Tech_8.3.4`). Audit pass: invoices are now issued for each confirmed charge, gapless `KSI/<yy-yy>/<seq>` (15 characters, issue #16), no GST while Kaleva is unregistered (A161; the invoice particulars are still for the accountant, H.6).
 
 ### 8.4 Online customer payments
 Refs: `PRD_8.4`, `HLD_8.4`, `Tech_8.4`, `UX_8.4`
