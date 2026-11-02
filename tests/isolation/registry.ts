@@ -63,26 +63,6 @@ import {
   submitFeedback,
   updateCustomer,
 } from "@/modules/crm";
-import {
-  authenticateApiKey,
-  createApiKey,
-  createWebhookEndpoint,
-  getSalesFeed,
-  listApiKeys,
-  listWebhookEndpoints,
-  revokeApiKey,
-  sendTestWebhook,
-  setWebhookEndpointActive,
-} from "@/modules/integrations";
-import {
-  getPrintJob,
-  listPrintJobs,
-  listPrinters,
-  markPrintJob,
-  printReceipt,
-  printTestPage,
-  savePrinter,
-} from "@/modules/printing";
 import { listTranslatable, saveCategoryTranslation, saveItemTranslation } from "@/modules/translations";
 import {
   createPayLink,
@@ -248,13 +228,11 @@ import {
 import {
   applyDiscount,
   compBillLine,
-  createBillSplits,
   getBill,
   getBillBySession,
   getDailyReconciliation,
   getOrCreateBillForSession,
   issueRefund,
-  listBillSplits,
   previewSessionBill,
   recordDailyReconciliation,
   recordPayment,
@@ -274,7 +252,6 @@ import {
   reopenDay,
 } from "@/modules/reports";
 import {
-  cancelAutopay,
   cancelTenantDeletion,
   createCheckout,
   evaluateFeatureFlag,
@@ -290,12 +267,9 @@ import {
   requireEntitlement,
   setAddonRenewal,
   simulateProviderOutcome,
-  startAutopay,
-  mandates,
 } from "@/modules/subscriptions";
 import {
   clearStaffPin,
-  forTenant,
   listPinStatus,
   listSwitchableStaff,
   setStaffPin,
@@ -363,11 +337,6 @@ export type Fixture = {
   aExpenseId: string;
   aCustomerId: string;
   aCouponId: string;
-  aPrinterId: string;
-  aPrintJobId: string;
-  aApiKeyId: string;
-  aApiKeySecret: string;
-  aWebhookId: string;
 };
 
 async function refused(
@@ -1380,20 +1349,6 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
       expect(await getBillBySession(f.bCtx, f.aSessionId)).toBeNull();
     },
   },
-  "billing.createBillSplits": {
-    negative: async (f) => {
-      await refused(
-        createBillSplits(f.bCtx, f.aBillId, [
-          { splitType: "by_amount", label: "Split 1", amountPaise: 1000 },
-        ]),
-      );
-    },
-  },
-  "billing.listBillSplits": {
-    negative: async (f) => {
-      await refused(listBillSplits(f.bCtx, f.aBillId));
-    },
-  },
   "billing.applyDiscount": {
     negative: async (f) => {
       await refused(
@@ -1668,22 +1623,6 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
       );
     },
   },
-  "subscriptions.startAutopay": {
-    negative: async (f) => {
-      const started = await startAutopay(f.bCtx);
-      const seenByA = await forTenant(f.A.ownerCtx, (tx) => tx.select({ id: mandates.id }).from(mandates));
-      expect(seenByA.some((m) => m.id === started.mandateId)).toBe(false);
-    },
-  },
-  "subscriptions.cancelAutopay": {
-    negative: async (f) => {
-      // Cancelling only ever touches the caller's own mandate, so A's stays as it was.
-      const before = await forTenant(f.A.ownerCtx, (tx) => tx.select({ id: mandates.id, status: mandates.status }).from(mandates));
-      await cancelAutopay(f.bCtx);
-      const after = await forTenant(f.A.ownerCtx, (tx) => tx.select({ id: mandates.id, status: mandates.status }).from(mandates));
-      expect(after).toEqual(before);
-    },
-  },
   "subscriptions.simulateProviderOutcome": {
     negative: async (f) => {
       const started = await createCheckout(
@@ -1696,9 +1635,6 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
         ["not_found"],
       );
     },
-  },
-  "subscriptions.runAutopayCollections": {
-    exempt: "Background job under the system scope, called only by the cron route with the CRON_SECRET.",
   },
   "subscriptions.runBillingSweep": {
     exempt: "Background job under the system scope, called only by the cron route with the CRON_SECRET.",
@@ -2140,72 +2076,6 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "crm.releaseCouponForVoidedBill": { negative: async (f) => refused(releaseCouponForVoidedBill(f.bCtx, f.aBillId)) },
   "crm.getFeedbackSummary": { negative: async (f) => refused(getFeedbackSummary(f.bCtx, f.A.branchId)) },
   "crm.submitFeedback": { negative: async () => refused(submitFeedback("not-a-real-token", 5)) },
-  "integrations.listApiKeys": {
-    negative: async (f) => {
-      expect((await listApiKeys(f.bCtx)).some((k) => k.id === f.aApiKeyId)).toBe(false);
-    },
-  },
-  "integrations.createApiKey": {
-    negative: async (f) => {
-      const before = (await listApiKeys(f.A.ownerCtx)).length;
-      await createApiKey(f.bCtx, { name: "B key", scopes: ["read:sales"] });
-      expect((await listApiKeys(f.A.ownerCtx)).length).toBe(before);
-    },
-  },
-  "integrations.revokeApiKey": { negative: async (f) => refused(revokeApiKey(f.bCtx, f.aApiKeyId)) },
-  "integrations.authenticateApiKey": {
-    negative: async (f) => {
-      // A key with one character changed, and no key at all, are the same answer.
-      const tampered = f.aApiKeySecret.slice(0, -1) + (f.aApiKeySecret.endsWith("A") ? "B" : "A");
-      expect(await authenticateApiKey(`Bearer ${tampered}`)).toBeNull();
-      expect(await authenticateApiKey(null)).toBeNull();
-      const good = await authenticateApiKey(`Bearer ${f.aApiKeySecret}`);
-      expect(good?.organizationId).toBe(f.A.orgId);
-      expect(good?.organizationId).not.toBe(f.B.orgId);
-    },
-  },
-  "integrations.getSalesFeed": {
-    negative: async (f) => {
-      // A key can only read what its own scope allows, and only its own restaurant.
-      const printKey = await createApiKey(f.bCtx, { name: "B printer", scopes: ["print:bridge"], branchId: f.B.branchId });
-      const auth = await authenticateApiKey(`Bearer ${printKey.secret}`);
-      await refused(getSalesFeed(auth!, "2026-10-22"));
-      const sales = await authenticateApiKey(`Bearer ${f.aApiKeySecret}`);
-      const rows = await getSalesFeed(sales!, new Date().toISOString().slice(0, 10));
-      expect(rows.every((r) => r.billId !== "")).toBe(true);
-    },
-  },
-  "integrations.processWebhookDeliveries": {
-    exempt: "Background job under the system scope, called only by the cron route with the CRON_SECRET.",
-  },
-  "integrations.listWebhookEndpoints": {
-    negative: async (f) => {
-      expect((await listWebhookEndpoints(f.bCtx)).some((e) => e.id === f.aWebhookId)).toBe(false);
-    },
-  },
-  "integrations.createWebhookEndpoint": {
-    negative: async (f) => {
-      const before = (await listWebhookEndpoints(f.A.ownerCtx)).length;
-      await createWebhookEndpoint(f.bCtx, { url: "https://example.org/hook", events: ["bill.paid"] });
-      expect((await listWebhookEndpoints(f.A.ownerCtx)).length).toBe(before);
-    },
-  },
-  "integrations.setWebhookEndpointActive": { negative: async (f) => refused(setWebhookEndpointActive(f.bCtx, f.aWebhookId, false)) },
-  "integrations.sendTestWebhook": { negative: async (f) => refused(sendTestWebhook(f.bCtx, f.aWebhookId)) },
-  "printing.listPrinters": { negative: async (f) => refused(listPrinters(f.bCtx, f.A.branchId)) },
-  "printing.savePrinter": {
-    negative: async (f) => {
-      await refused(savePrinter(f.bCtx, f.A.branchId, { name: "Intruder", kind: "browser", paperWidthMm: 80, autoPrintTickets: false, active: true }));
-      await refused(
-        savePrinter(f.bCtx, f.B.branchId, { id: f.aPrinterId, name: "Hijacked", kind: "browser", paperWidthMm: 80, autoPrintTickets: false, active: true }),
-      );
-    },
-  },
-  "printing.listPrintJobs": { negative: async (f) => refused(listPrintJobs(f.bCtx, f.A.branchId)) },
-  "printing.printTestPage": { negative: async (f) => refused(printTestPage(f.bCtx, f.B.branchId, f.aPrinterId)) },
-  "printing.printReceipt": { negative: async (f) => refused(printReceipt(f.bCtx, f.aBillId)) },
-  "printing.getPrintJob": { negative: async (f) => refused(getPrintJob(f.bCtx, f.aPrintJobId)) },
-  "printing.markPrintJob": { negative: async (f) => refused(markPrintJob(f.bCtx, f.aPrintJobId, { ok: true })) },
   "translations.listTranslatable": {
     negative: async (f) => {
       expect((await listTranslatable(f.bCtx)).some((r) => r.id === f.aItemId || r.id === f.aCategoryId)).toBe(false);
@@ -2223,10 +2093,6 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   },
   "guest.setLocale": { exempt: "Sets the guest's own language cookie. Touches no restaurant data." },
   "guest.submitFeedback": { coveredBy: "crm.submitFeedback" },
-  "route:jobs.webhooks": { exempt: "Cron route. Needs the CRON_SECRET bearer token and takes no input." },
-  "route:v1.sales": { coveredBy: "integrations.getSalesFeed" },
-  "route:print.queue": { coveredBy: "integrations.authenticateApiKey" },
-  "route:print.ack": { coveredBy: "integrations.authenticateApiKey" },
   "inventory.createIngredientAction": { coveredBy: "inventory.createIngredient" },
   "inventory.updateIngredientAction": { coveredBy: "inventory.updateIngredient" },
   "inventory.receiveStockAction": { coveredBy: "inventory.receiveStock" },
@@ -2258,15 +2124,6 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "crm.createCouponAction": { coveredBy: "crm.createCoupon" },
   "crm.setCouponActiveAction": { coveredBy: "crm.setCouponActive" },
   "crm.applyCouponAction": { coveredBy: "crm.applyCouponToBill" },
-  "integrations.createApiKeyAction": { coveredBy: "integrations.createApiKey" },
-  "integrations.revokeApiKeyAction": { coveredBy: "integrations.revokeApiKey" },
-  "integrations.createWebhookAction": { coveredBy: "integrations.createWebhookEndpoint" },
-  "integrations.setWebhookActiveAction": { coveredBy: "integrations.setWebhookEndpointActive" },
-  "integrations.testWebhookAction": { coveredBy: "integrations.sendTestWebhook" },
-  "printing.savePrinterAction": { coveredBy: "printing.savePrinter" },
-  "printing.printTestPageAction": { coveredBy: "printing.printTestPage" },
-  "printing.printReceiptAction": { coveredBy: "printing.printReceipt" },
-  "printing.markPrintedAction": { coveredBy: "printing.markPrintJob" },
   "translations.saveTranslationAction": { coveredBy: "translations.saveItemTranslation" },
 
   // Phase 8 Actions
@@ -2276,8 +2133,6 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "access.lockDevice": { exempt: "Ends the caller's own shared-device takeover and returns to the account the device signed in with." },
   "settings.quoteCheckout": { coveredBy: "subscriptions.quoteCheckout" },
   "settings.startCheckout": { coveredBy: "subscriptions.createCheckout" },
-  "settings.startAutopay": { coveredBy: "subscriptions.startAutopay" },
-  "settings.cancelAutopay": { coveredBy: "subscriptions.cancelAutopay" },
   "settings.setAddonRenewal": { coveredBy: "subscriptions.setAddonRenewal" },
   "settings.simulateProvider": { coveredBy: "subscriptions.simulateProviderOutcome" },
   "settings.requestDeletion": { coveredBy: "subscriptions.requestTenantDeletion" },

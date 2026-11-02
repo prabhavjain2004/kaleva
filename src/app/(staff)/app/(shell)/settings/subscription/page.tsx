@@ -13,7 +13,7 @@ import { ACCESS_STATE_LABELS, ACCESS_STATE_TONES, durationLabel } from "@/module
 import { formatInZone } from "@/lib/time";
 import { formatPaise } from "@/lib/money";
 import { cancelDeletionAction, requestDeletionAction, exportDataAction } from "../actions";
-import { cancelAutopayAction, setAddonRenewalAction, startAutopayAction } from "./actions";
+import { setAddonRenewalAction } from "./actions";
 
 export const metadata: Metadata = { title: "Plan and subscription" };
 export const dynamic = "force-dynamic";
@@ -41,7 +41,7 @@ const PAYMENT_STATUS: Record<string, { label: string; tone: "success" | "warning
 };
 
 /**
- * Plan and subscription (UX_8.2). What each outlet has paid for and until when, how to pay or renew, UPI AutoPay, the payment
+ * Plan and subscription (UX_8.2). What each outlet has paid for and until when, how to pay or renew, the payment
  * history, and data export and deletion. Prices and rules come from the catalogue and billing settings a Super Admin edits.
  */
 export default async function SubscriptionSettingsPage() {
@@ -149,44 +149,6 @@ export default async function SubscriptionSettingsPage() {
           </CardContent>
         </Card>
       ) : null}
-
-      <Card>
-        <CardHeader>
-          <CardTitle>UPI AutoPay</CardTitle>
-          <CardDescription>
-            Renew automatically when your time ends. You approve it in your UPI app, and you can cancel it any time. The time you
-            have already paid for is never shortened.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3 text-sm">
-          {overview.mandate ? (
-            <>
-              <p className="flex flex-wrap items-center gap-2">
-                <Badge tone={overview.mandate.status === "active" ? "success" : "warning"}>
-                  {overview.mandate.status === "active" ? "On" : overview.mandate.status === "pending" ? "Waiting for your approval" : overview.mandate.status}
-                </Badge>
-                <span className="text-text-muted">Collects up to {formatPaise(overview.mandate.maxAmountPaise)} each time.</span>
-              </p>
-              {overview.mandate.lastFailureAt ? (
-                <p className="text-danger">
-                  The last collection failed{overview.mandate.lastFailureReason ? `: ${overview.mandate.lastFailureReason}` : ""}. You can
-                  pay above by hand.
-                </p>
-              ) : null}
-              {canManage ? (
-                <ActionForm action={cancelAutopayAction} submit="Cancel UPI AutoPay" pending="Cancelling" submitVariant="outline" />
-              ) : null}
-            </>
-          ) : (
-            <>
-              <p className="text-text-muted">UPI AutoPay is off. You are paying by hand, whenever you choose.</p>
-              {canManage ? (
-                <ActionForm action={startAutopayAction} submit="Set up UPI AutoPay" pending="Starting" submitVariant="outline" />
-              ) : null}
-            </>
-          )}
-        </CardContent>
-      </Card>
 
       <Card>
         <CardHeader>

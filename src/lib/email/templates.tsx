@@ -320,10 +320,7 @@ export type SubscriptionNoticeKind =
   | "renewal_reminder"
   | "payment_overdue"
   | "final_warning"
-  | "access_restricted"
-  | "autopay_failed"
-  | "autopay_cancelled"
-  | "autopay_active";
+  | "access_restricted";
 
 export function subscriptionNoticeMessage(input: {
   to: string;
@@ -421,30 +418,6 @@ export function subscriptionNoticeMessage(input: {
         "The payment window has ended, so new orders and the POS are paused. Open tables can still be billed and closed.",
         "Nothing was deleted. You can sign in, view and export your history, and renew at any time to start again.",
       ],
-    },
-    autopay_failed: {
-      tag: "subscription-autopay-failed",
-      subject: `${input.restaurant}: your Kaleva AutoPay payment failed`,
-      title: "Your AutoPay payment failed",
-      body: [
-        "We could not collect your subscription through UPI AutoPay. Your restaurant keeps working for now.",
-        `Pay manually in Billing${input.deadline ? ` before ${input.deadline}` : ""} to avoid interruption.`,
-      ],
-    },
-    autopay_cancelled: {
-      tag: "subscription-autopay-cancelled",
-      subject: `${input.restaurant}: UPI AutoPay was cancelled`,
-      title: "UPI AutoPay was cancelled",
-      body: [
-        "Your AutoPay mandate is no longer active, so we will not charge you automatically. The time you already paid for is not affected.",
-        "Renew manually in Billing when your subscription is due, or set up AutoPay again.",
-      ],
-    },
-    autopay_active: {
-      tag: "subscription-autopay-active",
-      subject: `${input.restaurant}: UPI AutoPay is on`,
-      title: "UPI AutoPay is on",
-      body: ["You approved UPI AutoPay. Your subscription renews automatically. You can cancel it any time in Billing."],
     },
   };
   const c = copy[input.kind];

@@ -29,12 +29,12 @@ Every table in the Kaleva database and every column in each table, with a one-li
 - **Tables, QR codes, kitchen counters and tax setup**: [`areas`](#areas), [`tables`](#tables), [`qr_credentials`](#qr_credentials), [`stations`](#stations), [`tax_rates`](#tax_rates), [`service_charge_settings`](#service_charge_settings), [`handles`](#handles), [`public_page_settings`](#public_page_settings), [`media_assets`](#media_assets), [`private_files`](#private_files)
 - **Menu**: [`menu_categories`](#menu_categories), [`menu_items`](#menu_items), [`item_variants`](#item_variants), [`modifier_groups`](#modifier_groups), [`modifiers`](#modifiers), [`item_modifier_groups`](#item_modifier_groups), [`menu_change_log`](#menu_change_log), [`branch_item_overrides`](#branch_item_overrides), [`branch_modifier_overrides`](#branch_modifier_overrides), [`branch_menu_settings`](#branch_menu_settings), [`menu_schedules`](#menu_schedules), [`featured_items`](#featured_items), [`menu_item_translations`](#menu_item_translations), [`menu_category_translations`](#menu_category_translations)
 - **Customer ordering and kitchen**: [`table_sessions`](#table_sessions), [`session_participants`](#session_participants), [`branch_counters`](#branch_counters), [`orders`](#orders), [`order_lines`](#order_lines), [`order_status_history`](#order_status_history), [`order_revisions`](#order_revisions), [`preparation_tickets`](#preparation_tickets), [`ticket_items`](#ticket_items), [`ticket_status_history`](#ticket_status_history), [`service_requests`](#service_requests), [`notifications`](#notifications)
-- **Billing and payments**: [`bills`](#bills), [`bill_lines`](#bill_lines), [`bill_adjustments`](#bill_adjustments), [`payments`](#payments), [`bill_splits`](#bill_splits), [`refunds`](#refunds), [`invoice_sequences`](#invoice_sequences), [`reconciliation_records`](#reconciliation_records), [`online_payment_attempts`](#online_payment_attempts)
+- **Billing and payments**: [`bills`](#bills), [`bill_lines`](#bill_lines), [`bill_adjustments`](#bill_adjustments), [`payments`](#payments), [`refunds`](#refunds), [`invoice_sequences`](#invoice_sequences), [`reconciliation_records`](#reconciliation_records), [`online_payment_attempts`](#online_payment_attempts)
 - **Reports and exports**: [`daily_closes`](#daily_closes), [`export_jobs`](#export_jobs)
 - **Customers and loyalty**: [`org_customers`](#org_customers), [`customer_consents`](#customer_consents), [`loyalty_ledgers`](#loyalty_ledgers), [`loyalty_rules`](#loyalty_rules), [`coupons`](#coupons), [`coupon_redemptions`](#coupon_redemptions), [`guest_feedback`](#guest_feedback), [`customer_bill_links`](#customer_bill_links)
 - **Stock, purchasing and expenses**: [`ingredients`](#ingredients), [`stock_locations`](#stock_locations), [`stock_movements`](#stock_movements), [`recipes`](#recipes), [`back_office_settings`](#back_office_settings), [`suppliers`](#suppliers), [`purchase_order_counters`](#purchase_order_counters), [`purchase_orders`](#purchase_orders), [`purchase_order_lines`](#purchase_order_lines), [`supplier_invoices`](#supplier_invoices), [`expense_categories`](#expense_categories), [`expense_entries`](#expense_entries)
-- **Integrations, printing and email**: [`api_keys`](#api_keys), [`webhook_endpoints`](#webhook_endpoints), [`webhook_deliveries`](#webhook_deliveries), [`printers`](#printers), [`print_jobs`](#print_jobs), [`email_jobs`](#email_jobs), [`email_unsubscribes`](#email_unsubscribes)
-- **Platform admin and subscriptions**: [`platform_admins`](#platform_admins), [`platform_sessions`](#platform_sessions), [`support_access_grants`](#support_access_grants), [`plans`](#plans), [`plan_prices`](#plan_prices), [`subscriptions`](#subscriptions), [`entitlement_overrides`](#entitlement_overrides), [`feature_flags`](#feature_flags), [`feature_flag_overrides`](#feature_flag_overrides), [`platform_settings`](#platform_settings), [`dashboards`](#dashboards), [`usage_records`](#usage_records), [`subscription_invoices`](#subscription_invoices), [`webhook_events`](#webhook_events), [`tenant_deletions`](#tenant_deletions), [`service_invoice_sequences`](#service_invoice_sequences), [`branch_entitlements`](#branch_entitlements), [`entitlement_events`](#entitlement_events), [`billing_accounts`](#billing_accounts), [`mandates`](#mandates), [`mandate_events`](#mandate_events), [`subscription_payments`](#subscription_payments), [`subscription_payment_lines`](#subscription_payment_lines), [`subscription_refunds`](#subscription_refunds), [`promo_codes`](#promo_codes), [`promo_redemptions`](#promo_redemptions), [`billing_notices`](#billing_notices), [`staff_pins`](#staff_pins)
+- **Email**: [`email_jobs`](#email_jobs), [`email_unsubscribes`](#email_unsubscribes)
+- **Platform admin and subscriptions**: [`platform_admins`](#platform_admins), [`platform_sessions`](#platform_sessions), [`support_access_grants`](#support_access_grants), [`plans`](#plans), [`plan_prices`](#plan_prices), [`subscriptions`](#subscriptions), [`entitlement_overrides`](#entitlement_overrides), [`feature_flags`](#feature_flags), [`feature_flag_overrides`](#feature_flag_overrides), [`platform_settings`](#platform_settings), [`dashboards`](#dashboards), [`usage_records`](#usage_records), [`subscription_invoices`](#subscription_invoices), [`webhook_events`](#webhook_events), [`tenant_deletions`](#tenant_deletions), [`service_invoice_sequences`](#service_invoice_sequences), [`branch_entitlements`](#branch_entitlements), [`entitlement_events`](#entitlement_events), [`subscription_payments`](#subscription_payments), [`subscription_payment_lines`](#subscription_payment_lines), [`subscription_refunds`](#subscription_refunds), [`promo_codes`](#promo_codes), [`promo_redemptions`](#promo_redemptions), [`billing_notices`](#billing_notices), [`staff_pins`](#staff_pins)
 
 ---
 
@@ -1247,25 +1247,6 @@ A payment recorded against a bill.
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
-### bill_splits
-
-One share when a bill is divided by amount, by item or by person.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `branch_id` | uuid | Yes | FK → `branches` | The outlet. |
-| `bill_id` | uuid | Yes | FK → `bills` | The bill. |
-| `split_type` | text | Yes |  | by_amount, by_item or by_person. |
-| `label` | text | Yes |  | Name of the share, for example the person's name. |
-| `amount_paise` | bigint (paise) | Yes |  | Amount of the share, in paise. |
-| `status` | text | Yes |  | pending or paid. |
-| `payment_id` | uuid | No |  | The payment that settled this share. |
-| `is_test` | boolean | Yes |  | True for a test order made during setup. Test rows are left out of reports, billing totals and stock. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
 ### refunds
 
 A refund against a closed bill. The original bill is never changed; a refund adds a row here.
@@ -1773,105 +1754,9 @@ A recorded expense. Expenses are never part of sales reports.
 
 ---
 
-## Integrations, printing and email
+## Email
 
-API keys, outbound webhooks, printers and the email queue.
-
-### api_keys
-
-An API key for outside systems. The key is shown once; only its hash is stored.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `name` | text | Yes |  | Name chosen for the key. |
-| `prefix` | text | Yes |  | First characters of the key, so people can tell keys apart. |
-| `key_hash` | text | Yes |  | Hash of the full key. |
-| `scopes` | _text[] | Yes |  | What the key is allowed to do. |
-| `branch_id` | uuid | No |  | The outlet a print-bridge key may read. Empty for restaurant-wide keys. |
-| `created_by_id` | uuid | Yes |  | The person who created the key. |
-| `last_used_at` | timestamptz | No |  | When the key was last used. |
-| `revoked_at` | timestamptz | No |  | When the key was switched off. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### webhook_endpoints
-
-A web address that Kaleva sends event notifications to.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `url` | text | Yes |  | The https address that receives events. |
-| `secret_encrypted` | text | Yes |  | Secret used to sign each delivery, stored encrypted. |
-| `events` | _text[] | Yes |  | The event types sent to this address. |
-| `description` | text | No |  | What the endpoint is for. |
-| `active` | boolean | Yes |  | Whether deliveries are being sent. |
-| `consecutive_failures` | integer | Yes |  | Failed deliveries in a row. The endpoint is switched off at the limit. |
-| `created_by_id` | uuid | Yes |  | The person who created it. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### webhook_deliveries
-
-One event queued for one webhook endpoint, sent by a job with retries.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `endpoint_id` | uuid | Yes |  | The webhook endpoint. |
-| `event_type` | text | Yes |  | Kind of event. |
-| `event_id` | text | Yes |  | The outbox event ID, so one event is delivered to one endpoint once. |
-| `body` | text | Yes |  | The text sent. |
-| `status` | text | Yes |  | queued, delivered or failed. |
-| `attempts` | integer | Yes |  | How many times sending was tried. |
-| `next_attempt_at` | timestamptz | Yes |  | Earliest time of the next attempt. |
-| `response_status` | integer | No |  | HTTP status the receiver answered with. |
-| `last_error` | text | No |  | The most recent error. |
-| `delivered_at` | timestamptz | No |  | When it was delivered. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### printers
-
-A printer set up for an outlet.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `branch_id` | uuid | Yes | FK → `branches` | The outlet. |
-| `name` | text | Yes |  | Printer name. |
-| `kind` | text | Yes |  | browser (print from the browser) or bridge (kitchen printer reached through a local bridge). |
-| `station_id` | uuid | No |  | The kitchen counter whose tickets it prints. Empty means receipts only. |
-| `paper_width_mm` | integer | Yes |  | Paper width, 58 or 80 mm. |
-| `auto_print_tickets` | boolean | Yes |  | Whether kitchen tickets print as soon as an order is confirmed. |
-| `active` | boolean | Yes |  | Whether the printer is in use. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### print_jobs
-
-A document waiting to be printed. It stays queued until a printer picks it up, so an offline printer never delays an order.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `branch_id` | uuid | Yes | FK → `branches` | The outlet. |
-| `printer_id` | uuid | No | FK → `printers` | The printer it is meant for. |
-| `kind` | text | Yes |  | ticket, receipt or test. |
-| `subject_id` | text | No |  | What it is about (ticket or bill ID), so the same thing is not queued twice. |
-| `status` | text | Yes |  | queued, printed or failed. |
-| `document` | jsonb | Yes |  | The lines to print, laid out as text with a few styles, as JSON. |
-| `attempts` | integer | Yes |  | How many times printing was tried. |
-| `last_error` | text | No |  | The most recent error. |
-| `printed_at` | timestamptz | No |  | When it was printed. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+The email queue and unsubscribe list.
 
 ### email_jobs
 
@@ -2206,52 +2091,6 @@ Append-only history of what changed for an outlet: trial started or extended, ac
 | `actor_type` | text | Yes |  | system, staff or platform. |
 | `created_at` | timestamptz | Yes |  | When it happened. |
 
-### billing_accounts
-
-How a restaurant prefers to pay (manual prepaid or UPI AutoPay). One row per restaurant.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
-| `payment_preference` | text | Yes |  | prepaid or autopay. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### mandates
-
-A UPI AutoPay mandate. Only the provider's reference is stored. A mandate is pending until the owner approves it and the provider confirms it by webhook. One live mandate per restaurant.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
-| `provider` | text | Yes |  | The payment provider. |
-| `provider_mandate_id` | text | No |  | The provider's reference. |
-| `status` | text | Yes |  | pending, active, paused, cancelled or failed. |
-| `max_amount_paise` | bigint (paise) | Yes |  | The most one collection may take, as approved. |
-| `authorised_at` | timestamptz | No |  | When the owner approved it. |
-| `authorised_by_user_id` | uuid | No |  | Who approved it. |
-| `cancelled_at` | timestamptz | No |  | When it was cancelled. |
-| `cancel_reason` | text | No |  | Why it was cancelled. |
-| `last_failure_at` | timestamptz | No |  | When the last collection failed. |
-| `last_failure_reason` | text | No |  | Why it failed. A failed collection is not a cancelled mandate. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### mandate_events
-
-Append-only history of a mandate: requested, authorised, charge failed, cap exceeded, cancelled.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
-| `mandate_id` | uuid | Yes | FK → `mandates` | The mandate. |
-| `type` | text | Yes |  | What happened. |
-| `detail` | text | No |  | A readable line. |
-| `created_at` | timestamptz | Yes |  | When it happened. |
-
 ### subscription_payments
 
 A payment for subscription time. Created with the price it was quoted at, and turned into paid time only by a verified provider webhook or a Super Admin recording an offline payment. `applied_at` makes sure that happens once.
@@ -2263,9 +2102,8 @@ A payment for subscription time. Created with the price it was quoted at, and tu
 | `provider` | text | Yes |  | generic, manual, promo (a promo covered it) or a real provider. |
 | `provider_order_id` | text | No |  | The provider's order. |
 | `provider_payment_id` | text | No |  | The provider's payment. Unique per provider. |
-| `method` | text | Yes |  | upi, autopay or manual. |
+| `method` | text | Yes |  | upi or manual. |
 | `status` | text | Yes |  | created, pending, succeeded, failed, refunded or partially_refunded. |
-| `mandate_id` | uuid | No | FK → `mandates` | The mandate an AutoPay collection used. |
 | `idempotency_key` | text | Yes |  | Stops the same checkout being created twice. Unique per restaurant. |
 | `list_total_paise` | bigint (paise) | Yes |  | The price before any promo code. |
 | `discount_paise` | bigint (paise) | Yes |  | What a promo code took off. |

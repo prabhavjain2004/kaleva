@@ -45,8 +45,6 @@ export const RULES = {
   menuReadByPerson: { name: "menu-read-person", limit: 12, windowSec: 60 },
   menuReadByRestaurant: { name: "menu-read-restaurant", limit: 60, windowSec: 24 * 60 * 60 },
   scan: { name: "scan", limit: 60, windowSec: 60 },
-  /** API-key requests (sales feed, print bridge), counted by caller address so a key cannot be guessed at speed. */
-  apiKey: { name: "api-key", limit: 120, windowSec: 60 },
 } as const satisfies Record<string, RateRule>;
 
 class MemoryLimiter implements RateLimiter {

@@ -433,88 +433,7 @@ export const entitlementEvents = pgTable(
   ],
 );
 
-export const PAYMENT_PREFERENCES = ["prepaid", "autopay"] as const;
-
-/** How an owner prefers to pay. One row per restaurant, made when they first choose (Tech_8.3.5). */
-export const billingAccounts = pgTable(
-  "billing_accounts",
-  {
-    id: id(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    paymentPreference: text("payment_preference").notNull().default("prepaid"),
-    ...timestamps(),
-  },
-  (t) => [
-    uniqueIndex("billing_accounts_org_uq").on(t.organizationId),
-    check("billing_accounts_pref_chk", sql`${t.paymentPreference} in ('prepaid', 'autopay')`),
-    ...tenantPolicies("billing_accounts"),
-    ...systemPolicies("billing_accounts"),
-    platformAll("billing_accounts"),
-  ],
-);
-
-export const MANDATE_STATUSES = ["pending", "active", "paused", "cancelled", "failed"] as const;
-
-/**
- * A UPI AutoPay mandate (Tech_8.3.5). The provider's reference is stored, never a card or UPI handle. A mandate is
- * `pending` until the owner approves it in their UPI app and the provider says so. Without that, nothing is charged.
- */
-export const mandates = pgTable(
-  "mandates",
-  {
-    id: id(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    provider: text("provider").notNull(),
-    providerMandateId: text("provider_mandate_id"),
-    status: text("status").notNull().default("pending"),
-    /** The most one collection may take, as the owner approved it. Paise. */
-    maxAmountPaise: paise("max_amount_paise").notNull(),
-    authorisedAt: timestamp("authorised_at", { withTimezone: true }),
-    authorisedByUserId: uuid("authorised_by_user_id"),
-    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
-    cancelReason: text("cancel_reason"),
-    lastFailureAt: timestamp("last_failure_at", { withTimezone: true }),
-    lastFailureReason: text("last_failure_reason"),
-    ...timestamps(),
-  },
-  (t) => [
-    uniqueIndex("mandates_provider_ref_uq")
-      .on(t.provider, t.providerMandateId)
-      .where(sql`${t.providerMandateId} is not null`),
-    // One live mandate per restaurant, so a renewal can never be collected twice.
-    uniqueIndex("mandates_one_live_uq")
-      .on(t.organizationId)
-      .where(sql`${t.status} in ('pending', 'active', 'paused')`),
-    check("mandates_status_chk", sql`${t.status} in ('pending', 'active', 'paused', 'cancelled', 'failed')`),
-    check("mandates_max_chk", sql`${t.maxAmountPaise} > 0`),
-    ...tenantPolicies("mandates"),
-    ...systemPolicies("mandates"),
-    platformAll("mandates"),
-  ],
-);
-
-/** Append-only history of a mandate: created, authorised, charge failed, cancelled (Tech_8.3.5). */
-export const mandateEvents = pgTable(
-  "mandate_events",
-  {
-    id: id(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    mandateId: uuid("mandate_id")
-      .notNull()
-      .references(() => mandates.id, { onDelete: "cascade" }),
-    type: text("type").notNull(),
-    detail: text("detail"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index("mandate_events_mandate_idx").on(t.mandateId, t.createdAt),
-    ...tenantPolicies("mandate_events"),
-    ...systemPolicies("mandate_events"),
-    platformAll("mandate_events"),
-  ],
-);
-
-export const SUBSCRIPTION_PAYMENT_METHODS = ["upi", "autopay", "manual"] as const;
+export const SUBSCRIPTION_PAYMENT_METHODS = ["upi", "manual"] as const;
 export const SUBSCRIPTION_PAYMENT_STATUSES = [
   "created",
   "pending",
@@ -576,7 +495,6 @@ export const subscriptionPayments = pgTable(
     providerPaymentId: text("provider_payment_id"),
     method: text("method").notNull().default("upi"),
     status: text("status").notNull().default("created"),
-    mandateId: uuid("mandate_id").references(() => mandates.id, { onDelete: "set null" }),
     /** Stops the same checkout being created twice when a button is pressed twice. */
     idempotencyKey: text("idempotency_key").notNull(),
     listTotalPaise: paise("list_total_paise").notNull(),
@@ -603,7 +521,7 @@ export const subscriptionPayments = pgTable(
       .where(sql`${t.providerPaymentId} is not null`),
     index("subscription_payments_org_idx").on(t.organizationId, t.createdAt),
     index("subscription_payments_order_idx").on(t.provider, t.providerOrderId),
-    check("subscription_payments_method_chk", sql`${t.method} in ('upi', 'autopay', 'manual')`),
+    check("subscription_payments_method_chk", sql`${t.method} in ('upi', 'manual')`),
     check(
       "subscription_payments_status_chk",
       sql`${t.status} in ('created', 'pending', 'succeeded', 'failed', 'refunded', 'partially_refunded')`,

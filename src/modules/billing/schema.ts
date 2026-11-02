@@ -245,43 +245,6 @@ export const payments = pgTable(
 );
 
 /**
- * Bill splits table (Tech_6.4.3).
- * Supports dividing a bill by amount, item, or person.
- */
-export const billSplits = pgTable(
-  "bill_splits",
-  {
-    id: id(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    branchId: uuid("branch_id").notNull(),
-    billId: uuid("bill_id")
-      .notNull()
-      .references(() => bills.id, { onDelete: "cascade" }),
-    splitType: text("split_type").notNull(),
-    label: text("label").notNull(),
-    amountPaise: paise("amount_paise").notNull(),
-    status: text("status").notNull().default("pending"),
-    paymentId: uuid("payment_id"),
-
-    isTest: isTestColumn(),
-    ...timestamps(),
-  },
-  (t) => [
-    foreignKey({
-      name: "bill_splits_branch_org_fk",
-      columns: [t.branchId, t.organizationId],
-      foreignColumns: [branches.id, branches.organizationId],
-    }).onDelete("cascade"),
-    unique("bill_splits_id_org_uq").on(t.id, t.organizationId),
-    index("bill_splits_bill_idx").on(t.billId),
-    check("bill_splits_type_chk", sql`${t.splitType} in ('by_amount', 'by_item', 'by_person')`),
-    check("bill_splits_status_chk", sql`${t.status} in ('pending', 'paid')`),
-    ...branchPolicies("bill_splits"),
-    ...platformReadPolicies("bill_splits"),
-  ],
-);
-
-/**
  * Refunds and corrections table (Tech_6.7.1).
  * Corrections to closed bills add rows here; original bills remain immutable.
  */

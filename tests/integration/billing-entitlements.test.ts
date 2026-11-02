@@ -8,7 +8,6 @@ import {
   assertPosAllowed,
   branchEntitlements,
   billingNotices,
-  cancelAutopay,
   createCheckout,
   getBillingOverview,
   getOrganizationBilling,
@@ -17,7 +16,6 @@ import {
   listCatalog,
   listPromos,
   loadOrganizationAccess,
-  mandates,
   planPrices,
   plans,
   quoteCheckout,
@@ -32,7 +30,6 @@ import {
   saveProduct,
   setAddonRenewal,
   signWebhookBody,
-  startAutopay,
   subscriptionInvoices,
   subscriptionPayments,
 } from "@/modules/subscriptions";
@@ -373,48 +370,6 @@ describe("promo codes", () => {
     const started = await createCheckout(T.ownerCtx, { lines: [{ branchId: T.branchId, productSlug: "kaleva-pos", durationDays: 30 }], promoCode: "FREEMONTH" }, `key-free-${Date.now()}`);
     expect(started.status).toBe("succeeded");
     expect((await core(T.orgId, T.branchId)).paidThrough).not.toBeNull();
-  });
-});
-
-describe("UPI AutoPay", () => {
-  it("is off until the owner approves it, keeps the paid period when cancelled, and a failed collection is not a cancellation", async () => {
-    const T = await makeTenant("bill-auto");
-    await payAndConfirm(T, [{ branchId: T.branchId, productSlug: "kaleva-pos", durationDays: 30 }]);
-    const paidThrough = (await core(T.orgId, T.branchId)).paidThrough!.getTime();
-
-    const started = await startAutopay(T.ownerCtx);
-    let overview = await getBillingOverview(T.ownerCtx);
-    expect(overview.mandate?.status).toBe("pending");
-    expect(overview.paymentPreference).toBe("prepaid");
-
-    const approve = signed({ type: "mandate.authorised", organizationId: T.orgId, mandateId: started.mandateId, providerMandateId: "m_1" });
-    await handleBillingWebhook(approve.raw, approve.sig);
-    overview = await getBillingOverview(T.ownerCtx);
-    expect(overview.mandate?.status).toBe("active");
-    expect(overview.paymentPreference).toBe("autopay");
-
-    const failed = signed({ type: "mandate.charge_failed", organizationId: T.orgId, mandateId: started.mandateId, reason: "Insufficient balance" });
-    await handleBillingWebhook(failed.raw, failed.sig);
-    overview = await getBillingOverview(T.ownerCtx);
-    expect(overview.mandate?.status).toBe("active");
-    expect(overview.mandate?.lastFailureReason).toBe("Insufficient balance");
-
-    await cancelAutopay(T.ownerCtx);
-    overview = await getBillingOverview(T.ownerCtx);
-    expect(overview.mandate).toBeNull();
-    expect(overview.paymentPreference).toBe("prepaid");
-    expect((await core(T.orgId, T.branchId)).paidThrough!.getTime()).toBe(paidThrough);
-    const rows = await forTenant(T.ownerCtx, (tx) => tx.select().from(mandates));
-    expect(rows[0]?.status).toBe("cancelled");
-  });
-
-  it("never approves a mandate the owner did not start", async () => {
-    const T = await makeTenant("bill-auto-forged");
-    const started = await startAutopay(T.ownerCtx);
-    await cancelAutopay(T.ownerCtx);
-    const late = signed({ type: "mandate.authorised", organizationId: T.orgId, mandateId: started.mandateId, providerMandateId: "m_late" });
-    await handleBillingWebhook(late.raw, late.sig);
-    expect((await getBillingOverview(T.ownerCtx)).mandate).toBeNull();
   });
 });
 

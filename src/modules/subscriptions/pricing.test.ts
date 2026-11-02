@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueNotices, mandateCap } from "./notice-rules";
+import { dueNotices } from "./notice-rules";
 import { buildBranchAccess } from "./access";
 import { BILLING_DEFAULTS, parseBillingConfig, serializeConfig } from "./config";
 import {
@@ -244,12 +244,5 @@ describe("renewal notices", () => {
   it("says restricted mode has started once the window has closed", () => {
     const after = dueNotices([outlet("2026-12-10T00:00:00Z", "2026-12-12T00:00:00Z")], cfg, new Date("2026-12-12T00:00:00Z"));
     expect(after.map((n) => n.kind)).toEqual(["access_restricted"]);
-  });
-});
-
-describe("mandateCap", () => {
-  it("allows twice the monthly total with a floor", () => {
-    expect(mandateCap(49900)).toBe(100_000);
-    expect(mandateCap(200_000)).toBe(400_000);
   });
 });

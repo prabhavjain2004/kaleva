@@ -15,7 +15,6 @@ import {
   billAdjustments,
   payments,
   refunds,
-  billSplits,
   type BillStatus,
   type TaxBreakupItem,
   type ModifierSnapshot,
@@ -590,82 +589,6 @@ export const getBillBySession = defineService(
       if (!bill) return null;
       await assertBranchVisible(tx, bill.branchId);
       return await loadBillDetails(tx, bill.id);
-    });
-  },
-);
-
-/**
- * Creates split bill parts (Tech_6.4.3, UX_6.4.3).
- */
-export const createBillSplits = defineService(
-  "billing.createBillSplits",
-  async (
-    ctx: TenantContext,
-    billId: string,
-    splits: { splitType: "by_amount" | "by_item" | "by_person"; label: string; amountPaise: number }[],
-  ) => {
-    return forTenant(ctx, async (tx: Tx) => {
-      const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).limit(1);
-      if (!bill) throw AppError.notFound("Bill not found.");
-      await assertBranchVisible(tx, bill.branchId);
-
-      if (bill.status === "paid" || bill.status === "void") {
-        throw AppError.rule("Cannot split a settled or voided bill.");
-      }
-
-      if (splits.length === 0) {
-        throw AppError.validation("Provide at least one split part.");
-      }
-
-      const totalSplit = splits.reduce((sum, s) => sum + s.amountPaise, 0);
-      if (totalSplit !== bill.totalPaise) {
-        throw AppError.rule(
-          `The split parts must add up exactly to the bill total (₹${(bill.totalPaise / 100).toFixed(2)}).`,
-        );
-      }
-
-      // Delete existing splits for this bill
-      await tx.delete(billSplits).where(eq(billSplits.billId, billId));
-
-      const rows = splits.map((s) => ({
-        organizationId: bill.organizationId,
-        branchId: bill.branchId,
-        billId: bill.id,
-        splitType: s.splitType,
-        label: s.label,
-        amountPaise: s.amountPaise,
-        status: "pending",
-        isTest: bill.isTest,
-      }));
-
-      await tx.insert(billSplits).values(rows);
-
-      await audit(tx, {
-        organizationId: bill.organizationId,
-        branchId: bill.branchId,
-        actor: { type: "staff", id: ctx.userId },
-        action: "bill.split",
-        entity: { type: "bill", id: bill.id },
-        after: { splitCount: splits.length, totalSplitPaise: totalSplit },
-      });
-
-      return { success: true, count: splits.length };
-    });
-  },
-);
-
-/**
- * Lists bill splits for a bill.
- */
-export const listBillSplits = defineService(
-  "billing.listBillSplits",
-  async (ctx: TenantContext, billId: string) => {
-    return forTenant(ctx, async (tx: Tx) => {
-      const [bill] = await tx.select().from(bills).where(eq(bills.id, billId)).limit(1);
-      if (!bill) throw AppError.notFound("Bill not found.");
-      await assertBranchVisible(tx, bill.branchId);
-
-      return await tx.select().from(billSplits).where(eq(billSplits.billId, billId));
     });
   },
 );

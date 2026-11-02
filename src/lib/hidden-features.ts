@@ -1,17 +1,11 @@
 /**
- * Screens that are built but switched off on purpose (owner decision, 2026-10-25, braindump A97).
- * Nothing links to them, the proxy answers 404 for the page addresses, and the print bridge routes answer 404 too.
- * The code, tables and services are untouched, so bringing one back means deleting its entry here and putting its
- * link back (navigation in `modules/access/evaluate.ts`, Settings in `settings/layout.tsx`).
+ * Screens that are built but switched off on purpose (owner decision, braindump A97). Nothing links to them and the
+ * proxy answers 404 for the page addresses. Bringing one back means deleting its entry here and putting its link back
+ * (navigation in `modules/access/evaluate.ts`, Settings in `settings/layout.tsx`).
+ *
+ * Empty since the printer and integration screens were removed with their tables (issue #88).
  */
-export const HIDDEN_PATH_PREFIXES: readonly string[] = [
-  // Settings: printers, integrations (plan and subscription is back on, braindump A150; the back office is back on, A162)
-  "/app/settings/printers",
-  "/app/settings/integrations",
-  // Printing through a printer
-  "/app/print",
-  "/api/print",
-];
+export const HIDDEN_PATH_PREFIXES: readonly string[] = [];
 
 export function isHiddenPath(pathname: string): boolean {
   return HIDDEN_PATH_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));

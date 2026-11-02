@@ -141,13 +141,6 @@ export default async function PlatformRestaurantPage({
               </ul>
             </div>
           ))}
-          {billing.mandate ? (
-            <p className="text-sm text-text-muted">
-              UPI AutoPay: {billing.mandate.status}, up to {formatPaise(billing.mandate.maxAmountPaise)} per
-              collection.
-              {billing.mandate.lastFailureReason ? ` Last failure: ${billing.mandate.lastFailureReason}` : ""}
-            </p>
-          ) : null}
         </CardContent>
       </Card>
 

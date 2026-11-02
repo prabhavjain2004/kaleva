@@ -6,13 +6,13 @@ import { devUiEnabled } from "@/lib/flags";
 import { webhookEvents } from "./schema";
 
 /**
- * The subscription payment provider behind an interface (Tech_8.3.1). Razorpay is the candidate but its one-time UPI and
- * UPI AutoPay fit is not confirmed yet (braindump Q8), so the product speaks to one normalised event shape and a provider
+ * The subscription payment provider behind an interface (Tech_8.3.1). Razorpay is the candidate but its one-time UPI
+ * fit is not confirmed yet (braindump Q8), so the product speaks to one normalised event shape and a provider
  * adapter maps its own payloads onto it. Until an adapter and its secret exist, only the generic provider below is
  * available. It accepts nothing that is not signed with the shared webhook secret, and it can only complete a payment in
  * the sandbox (`devUiEnabled`), so it can never move money for real.
  *
- * Every payment and mandate carries Kaleva's own id as the provider's reference, so a webhook names the record it is about.
+ * Every payment carries Kaleva's own id as the provider's reference, so a webhook names the record it is about.
  * Money is never believed from a browser redirect: only an authenticated webhook can mark a payment as paid.
  */
 export type NormalisedBillingEvent =
@@ -39,28 +39,6 @@ export type NormalisedBillingEvent =
       paymentId: string;
       providerRefundId: string;
       amountPaise: number;
-    }
-  | {
-      id: string;
-      type: "mandate.authorised";
-      organizationId: string;
-      mandateId: string;
-      providerMandateId: string;
-    }
-  | {
-      id: string;
-      type: "mandate.cancelled";
-      organizationId: string;
-      mandateId: string;
-      reason: string | null;
-    }
-  | {
-      id: string;
-      type: "mandate.charge_failed";
-      organizationId: string;
-      mandateId: string;
-      paymentId: string | null;
-      reason: string | null;
     };
 
 export interface PaymentOrderInput {
@@ -72,23 +50,11 @@ export interface PaymentOrderInput {
   customerEmail: string | null;
 }
 
-export interface MandateInput {
-  /** Kaleva's mandate id. Sent to the provider as the reference. */
-  mandateId: string;
-  organizationId: string;
-  maxAmountPaise: number;
-  customerEmail: string | null;
-}
-
 export interface BillingProvider {
   readonly name: string;
   /** Whether a checkout can be completed right now. False means the screens say online payment is not available yet. */
   checkoutAvailable(): boolean;
   createPaymentOrder(input: PaymentOrderInput): Promise<{ providerOrderId: string; checkoutUrl: string }>;
-  createMandate(input: MandateInput): Promise<{ providerMandateId: string; authorisationUrl: string }>;
-  cancelMandate(providerMandateId: string): Promise<void>;
-  /** Asks the provider to collect `amountPaise` against an authorised mandate. The result arrives as a webhook. */
-  chargeMandate(input: { providerMandateId: string; paymentId: string; amountPaise: number }): Promise<void>;
   /** True only when `signature` is the provider's signature of `rawBody` under `secret`. */
   verifyWebhookSignature(rawBody: string, signature: string, secret: string): boolean;
   /** Maps the provider's payload to a normalised event, or null for events we ignore. */
@@ -129,21 +95,6 @@ export class GenericBillingProvider implements BillingProvider {
     };
   }
 
-  async createMandate(input: MandateInput): Promise<{ providerMandateId: string; authorisationUrl: string }> {
-    return {
-      providerMandateId: `mandate_generic_${input.mandateId}`,
-      authorisationUrl: `/app/settings/subscription/sandbox/mandate/${input.mandateId}`,
-    };
-  }
-
-  async cancelMandate(): Promise<void> {
-    // Nothing to cancel at the provider: the generic provider holds no mandate.
-  }
-
-  async chargeMandate(): Promise<void> {
-    // The generic provider collects nothing by itself. In the sandbox the result is sent as a signed webhook.
-  }
-
   verifyWebhookSignature(rawBody: string, signature: string, secret: string): boolean {
     return verifyHmacSignature(rawBody, signature, secret);
   }
@@ -182,29 +133,6 @@ export class GenericBillingProvider implements BillingProvider {
           return null;
         }
         return { id, type: "payment.refunded", organizationId, paymentId, providerRefundId, amountPaise: amount };
-      }
-      case "mandate.authorised": {
-        const mandateId = str(body.mandateId);
-        const providerMandateId = str(body.providerMandateId);
-        if (!mandateId || !providerMandateId) return null;
-        return { id, type: "mandate.authorised", organizationId, mandateId, providerMandateId };
-      }
-      case "mandate.cancelled": {
-        const mandateId = str(body.mandateId);
-        if (!mandateId) return null;
-        return { id, type: "mandate.cancelled", organizationId, mandateId, reason: reasonOf(body.reason) };
-      }
-      case "mandate.charge_failed": {
-        const mandateId = str(body.mandateId);
-        if (!mandateId) return null;
-        return {
-          id,
-          type: "mandate.charge_failed",
-          organizationId,
-          mandateId,
-          paymentId: str(body.paymentId),
-          reason: reasonOf(body.reason),
-        };
       }
       default:
         return null;

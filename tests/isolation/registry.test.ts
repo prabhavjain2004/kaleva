@@ -36,8 +36,6 @@ import { createIngredient } from "@/modules/inventory";
 import { createPurchaseOrder, createSupplier, recordSupplierInvoice } from "@/modules/purchasing";
 import { createExpense, createExpenseCategory } from "@/modules/expenses";
 import { createCoupon, createCustomer } from "@/modules/crm";
-import { createApiKey, createWebhookEndpoint } from "@/modules/integrations";
-import { printTestPage, savePrinter } from "@/modules/printing";
 import { MemoryFileStore, overrideFileStore } from "@/lib/storage";
 import { REGISTRY, type Fixture } from "./registry";
 import { enableCrm, makeTenant, uniqueEmail } from "../support/fixtures";
@@ -77,8 +75,6 @@ beforeAll(async () => {
   await import("@/modules/purchasing");
   await import("@/modules/expenses");
   await import("@/modules/crm");
-  await import("@/modules/integrations");
-  await import("@/modules/printing");
   await import("@/modules/translations");
   await loadAppOperations();
   const A = await makeTenant("isoa");
@@ -208,17 +204,6 @@ beforeAll(async () => {
   });
   const aCustomer = await createCustomer(A.ownerCtx, { name: "Iso Guest", phone: "9876500001" });
   const aCoupon = await createCoupon(A.ownerCtx, { code: "ISOCOUP", type: "percent", value: 1000 });
-  const aPrinter = await savePrinter(A.ownerCtx, A.branchId, {
-    name: "Iso printer",
-    kind: "bridge",
-    paperWidthMm: 80,
-    autoPrintTickets: false,
-    active: true,
-  });
-  const aPrintJob = await printTestPage(A.ownerCtx, A.branchId, aPrinter.id);
-  const aApiKey = await createApiKey(A.ownerCtx, { name: "Iso key", scopes: ["read:sales"] });
-  const aWebhook = await createWebhookEndpoint(A.ownerCtx, { url: "https://example.com/hook", events: ["bill.paid"] });
-
   fixture = {
     aIngredientId: aIngredient.id,
     aSupplierId: aSupplier.id,
@@ -228,11 +213,6 @@ beforeAll(async () => {
     aExpenseId: aExpense.id,
     aCustomerId: aCustomer.id,
     aCouponId: aCoupon.id,
-    aPrinterId: aPrinter.id,
-    aPrintJobId: aPrintJob.jobId,
-    aApiKeyId: aApiKey.id,
-    aApiKeySecret: aApiKey.secret,
-    aWebhookId: aWebhook.id,
     aInvoiceId: aInvoice.id,
     aExportId: aExport.exportId,
     aCategoryId: aCategory.id,

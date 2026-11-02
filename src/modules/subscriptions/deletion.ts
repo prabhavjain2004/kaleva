@@ -42,7 +42,6 @@ export const DELETION_RETAIN = [
   "bills",
   "bill_lines",
   "bill_adjustments",
-  "bill_splits",
   "payments",
   "online_payment_attempts",
   "refunds",
@@ -80,8 +79,6 @@ export const DELETION_RETAIN = [
   "subscription_payment_lines",
   "subscription_refunds",
   "promo_redemptions",
-  "mandates",
-  "mandate_events",
 ] as const;
 
 /** Kept, but personal details are removed from them. */
@@ -132,17 +129,11 @@ export const DELETION_PURGE = [
   "purchase_order_counters",
   "loyalty_rules",
   "guest_feedback",
-  "printers",
-  "print_jobs",
-  "api_keys",
-  "webhook_endpoints",
-  "webhook_deliveries",
   "menu_item_translations",
   "menu_category_translations",
   // People's credentials and working data: PINs, notice bookkeeping, payment preference and custom dashboards.
   "staff_pins",
   "billing_notices",
-  "billing_accounts",
   "dashboards",
 ] as const;
 

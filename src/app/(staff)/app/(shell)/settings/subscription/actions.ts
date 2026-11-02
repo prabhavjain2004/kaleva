@@ -5,12 +5,10 @@ import { redirect } from "next/navigation";
 import { formBool, formStrings, formText } from "@/lib/http/form";
 import { staffFormAction } from "@/modules/access";
 import {
-  cancelAutopay,
   createCheckout,
   quoteCheckout,
   setAddonRenewal,
   simulateProviderOutcome,
-  startAutopay,
   type QuoteView,
 } from "@/modules/subscriptions";
 
@@ -52,24 +50,6 @@ export const startCheckoutAction = staffFormAction("settings.startCheckout", asy
   return { status: "ok", message: "Your payment has already been started. It shows below once it is confirmed." };
 });
 
-export const startAutopayAction = staffFormAction("settings.startAutopay", async (ctx) => {
-  const result = await startAutopay(ctx);
-  revalidatePath(BILLING_PATH);
-  if (result.authorisationUrl) redirect(result.authorisationUrl);
-  return { status: "ok", message: "UPI AutoPay is already set up or waiting for your approval." };
-});
-
-export const cancelAutopayAction = staffFormAction("settings.cancelAutopay", async (ctx) => {
-  const result = await cancelAutopay(ctx);
-  revalidatePath(BILLING_PATH);
-  return {
-    status: "ok",
-    message: result.cancelled
-      ? "UPI AutoPay is off. The time you have already paid for is unchanged."
-      : "UPI AutoPay was not on.",
-  };
-});
-
 export const setAddonRenewalAction = staffFormAction("settings.setAddonRenewal", async (ctx, fd) => {
   await setAddonRenewal(ctx, {
     branchId: formText(fd, "branchId"),
@@ -82,9 +62,8 @@ export const setAddonRenewalAction = staffFormAction("settings.setAddonRenewal",
 
 /** Development and preview only: plays the part of the payment provider. Refused in production. */
 export const simulateProviderAction = staffFormAction("settings.simulateProvider", async (ctx, fd) => {
-  const kind = formText(fd, "kind") === "mandate" ? "mandate" : "payment";
   const outcome = formText(fd, "outcome") === "failure" ? "failure" : "success";
-  await simulateProviderOutcome(ctx, { kind, id: formText(fd, "id"), outcome });
+  await simulateProviderOutcome(ctx, { kind: "payment", id: formText(fd, "id"), outcome });
   revalidatePath(BILLING_PATH);
   redirect(BILLING_PATH);
 });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ne, sql } from "drizzle-orm";
 import { z, type ZodType } from "zod";
 import { withPlatformRole, withScope } from "@/lib/db/scope";
 import { AppError } from "@/lib/errors";
@@ -12,7 +12,6 @@ import { addDays, continueFrom, normalisePromoCode } from "./pricing";
 import {
   branchEntitlements,
   entitlementEvents,
-  mandates,
   planPrices,
   plans,
   promoCodes,
@@ -212,7 +211,7 @@ const priceSchema = z.object({
 
 /**
  * Sets the price of one product for one duration, per outlet, with no GST added. A new price applies to payments started after it
- * is saved. A payment already started keeps the price it was quoted, and an AutoPay mandate keeps the cap it was approved at.
+ * is saved. A payment already started keeps the price it was quoted.
  */
 export const savePrice = defineService(
   "platform.savePrice",
@@ -396,7 +395,6 @@ export type OrganizationBilling = {
     note: string | null;
   }[];
   events: { at: Date; productSlug: string; type: string; detail: string | null }[];
-  mandate: { status: string; maxAmountPaise: number; lastFailureReason: string | null } | null;
 };
 
 export const getOrganizationBilling = defineService(
@@ -416,11 +414,6 @@ export const getOrganizationBilling = defineService(
         .where(eq(entitlementEvents.organizationId, organizationId))
         .orderBy(desc(entitlementEvents.createdAt))
         .limit(15);
-      const [m] = await tx
-        .select()
-        .from(mandates)
-        .where(and(eq(mandates.organizationId, organizationId), inArray(mandates.status, ["pending", "active", "paused"])))
-        .limit(1);
       return {
         outlets,
         payments: pays.map((p) => ({
@@ -435,7 +428,6 @@ export const getOrganizationBilling = defineService(
           note: p.note,
         })),
         events: evs.map((e) => ({ at: e.createdAt, productSlug: e.productSlug, type: e.type, detail: e.detail })),
-        mandate: m ? { status: m.status, maxAmountPaise: m.maxAmountPaise, lastFailureReason: m.lastFailureReason } : null,
       };
     }),
   { tenantScoped: false },

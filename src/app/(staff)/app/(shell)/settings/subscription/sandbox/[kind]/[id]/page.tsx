@@ -19,17 +19,17 @@ export default async function SandboxPage({ params }: { params: Promise<{ kind: 
   if (!devUiEnabled(process.env)) notFound();
   await requireTenantContext();
   const { kind, id } = await params;
-  if ((kind !== "payment" && kind !== "mandate") || !isUuid(id)) notFound();
+  if (kind !== "payment" || !isUuid(id)) notFound();
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{kind === "payment" ? "Payment sandbox" : "UPI AutoPay sandbox"}</CardTitle>
+        <CardTitle>Payment sandbox</CardTitle>
         <CardDescription>
           This page replaces the payment provider while none is connected. Nothing here moves real money.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap gap-3">
-        <ActionForm action={simulateProviderAction} submit={kind === "payment" ? "Pay successfully" : "Approve AutoPay"} pending="Working">
+        <ActionForm action={simulateProviderAction} submit="Pay successfully" pending="Working">
           <input type="hidden" name="kind" value={kind} />
           <input type="hidden" name="id" value={id} />
           <input type="hidden" name="outcome" value="success" />

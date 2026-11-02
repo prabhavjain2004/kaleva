@@ -158,12 +158,6 @@ export const AUDIT_ACTIONS = {
   "coupon.created": "Coupon was created",
   "coupon.updated": "Coupon was changed",
   "coupon.released": "A coupon was given back after its bill was voided",
-  "print_job.created": "A print job was queued",
-  "printer.saved": "A printer was set up",
-  "integration.connected": "An integration was connected",
-  "integration.disconnected": "An integration was disconnected",
-  "api_key.created": "An API key was created",
-  "api_key.revoked": "An API key was revoked",
   "language.menu_translated": "A menu translation was saved",
 
   // Plans, billing and entitlements (Super Admin and owners)
@@ -176,14 +170,9 @@ export const AUDIT_ACTIONS = {
   "billing.payment_failed": "A subscription payment failed",
   "billing.payment_recorded": "An offline subscription payment was recorded",
   "billing.payment_refunded": "A subscription payment was refunded",
-  "billing.preference_changed": "The way a restaurant pays was changed",
   "entitlement.granted": "Free days were added to an outlet's plan",
   "entitlement.trial_extended": "An outlet's trial was extended",
   "entitlement.addon_changed": "An add-on was switched on or off for an outlet",
-  "mandate.requested": "UPI AutoPay was requested",
-  "mandate.authorised": "UPI AutoPay was approved by the owner",
-  "mandate.charge_failed": "A UPI AutoPay collection failed",
-  "mandate.cancelled": "UPI AutoPay was cancelled",
 
   // Privacy and shared devices
   "customer.exported": "A guest list was exported",

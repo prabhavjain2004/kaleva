@@ -36,12 +36,9 @@ import {
   type QuoteLineInput,
 } from "./pricing";
 import {
-  billingAccounts,
   billingNotices,
   branchEntitlements,
   entitlementEvents,
-  mandateEvents,
-  mandates,
   planPrices,
   plans,
   promoCodes,
@@ -51,11 +48,11 @@ import {
   subscriptionRefunds,
   subscriptions,
 } from "./schema";
-import { dueNotices, mandateCap } from "./notice-rules";
+import { dueNotices } from "./notice-rules";
 import { syncSubscriptionSummary } from "./summary";
 
 /**
- * Subscription payments, mandates and the daily billing sweep (PRD sections 5, 6, 7, 12).
+ * Subscription payments and the daily billing sweep (PRD sections 5, 6, 7, 12).
  *
  * The one rule: a payment becomes access only when a verified provider webhook (or a Super Admin recording an offline payment)
  * says it succeeded, and `applyPaymentSuccess` does that exactly once per payment, in one transaction, under a row lock.
@@ -645,15 +642,7 @@ async function applyEvent(event: NormalisedBillingEvent): Promise<"applied" | "i
       }
       case "payment.failed": {
         const failed = await markPaymentFailed(tx, event.organizationId, event.paymentId, event.reason);
-        if (failed?.payment.method === "autopay" && failed.payment.mandateId) {
-          await recordAutopayFailure(tx, event.organizationId, failed.payment.mandateId, event.reason);
-        }
         return failed ? "applied" : "ignored";
-      }
-      case "mandate.charge_failed": {
-        if (event.paymentId) await markPaymentFailed(tx, event.organizationId, event.paymentId, event.reason);
-        await recordAutopayFailure(tx, event.organizationId, event.mandateId, event.reason);
-        return "applied";
       }
       case "payment.refunded": {
         const [pay] = await tx
@@ -663,39 +652,6 @@ async function applyEvent(event: NormalisedBillingEvent): Promise<"applied" | "i
           .for("update");
         if (!pay) return "ignored";
         await recordRefundRow(tx, pay, { amountPaise: event.amountPaise, reason: "Refunded by the payment provider", providerRefundId: event.providerRefundId, actor: { type: "system" }, revokeAccess: false });
-        return "applied";
-      }
-      case "mandate.authorised": {
-        const [m] = await tx
-          .select()
-          .from(mandates)
-          .where(and(eq(mandates.id, event.mandateId), eq(mandates.organizationId, event.organizationId)))
-          .for("update");
-        if (!m || m.status !== "pending") return "ignored";
-        const now = new Date();
-        await tx
-          .update(mandates)
-          .set({ status: "active", providerMandateId: event.providerMandateId, authorisedAt: now, updatedAt: now })
-          .where(eq(mandates.id, m.id));
-        await tx.insert(mandateEvents).values({ organizationId: m.organizationId, mandateId: m.id, type: "authorised", detail: "The owner approved UPI AutoPay." });
-        await setPreference(tx, m.organizationId, "autopay");
-        await audit(tx, {
-          organizationId: m.organizationId,
-          actor: { type: "system" },
-          action: "mandate.authorised",
-          entity: { type: "mandate", id: m.id },
-        });
-        await sendBillingNotice(tx, m.organizationId, "autopay_active", `autopay-active:${m.id}`);
-        return "applied";
-      }
-      case "mandate.cancelled": {
-        const [m] = await tx
-          .select()
-          .from(mandates)
-          .where(and(eq(mandates.id, event.mandateId), eq(mandates.organizationId, event.organizationId)))
-          .for("update");
-        if (!m || m.status === "cancelled") return "ignored";
-        await closeMandate(tx, m, event.reason ?? "Cancelled at the provider", { type: "system" });
         return "applied";
       }
     }
@@ -803,191 +759,6 @@ export async function recordRefundRow(
   return "recorded";
 }
 
-/* ---------- Payment preference and AutoPay (PRD section 5) ---------- */
-
-async function setPreference(tx: Tx, organizationId: string, preference: "prepaid" | "autopay"): Promise<void> {
-  await tx
-    .insert(billingAccounts)
-    .values({ organizationId, paymentPreference: preference })
-    .onConflictDoUpdate({
-      target: billingAccounts.organizationId,
-      set: { paymentPreference: preference, updatedAt: new Date() },
-    });
-  await audit(tx, {
-    organizationId,
-    actor: { type: "system" },
-    action: "billing.preference_changed",
-    entity: { type: "billing_account", id: organizationId },
-    after: { preference },
-  });
-}
-
-async function closeMandate(
-  tx: Tx,
-  m: typeof mandates.$inferSelect,
-  reason: string,
-  actor: { type: "system" | "staff"; id?: string },
-): Promise<void> {
-  const now = new Date();
-  await tx
-    .update(mandates)
-    .set({ status: "cancelled", cancelledAt: now, cancelReason: reason, updatedAt: now })
-    .where(eq(mandates.id, m.id));
-  await tx.insert(mandateEvents).values({ organizationId: m.organizationId, mandateId: m.id, type: "cancelled", detail: reason });
-  await setPreference(tx, m.organizationId, "prepaid");
-  await audit(tx, {
-    organizationId: m.organizationId,
-    actor,
-    action: "mandate.cancelled",
-    entity: { type: "mandate", id: m.id },
-    reason,
-  });
-  await sendBillingNotice(tx, m.organizationId, "autopay_cancelled", `autopay-cancelled:${m.id}`);
-}
-
-/** A failed collection is not a cancelled mandate: the mandate stays, the failure is recorded and the owner is told to pay by hand. */
-async function recordAutopayFailure(tx: Tx, organizationId: string, mandateId: string, reason: string | null): Promise<void> {
-  const [m] = await tx
-    .select()
-    .from(mandates)
-    .where(and(eq(mandates.id, mandateId), eq(mandates.organizationId, organizationId)))
-    .for("update");
-  if (!m) return;
-  const now = new Date();
-  await tx
-    .update(mandates)
-    .set({ lastFailureAt: now, lastFailureReason: reason ?? "The collection failed.", updatedAt: now })
-    .where(eq(mandates.id, m.id));
-  await tx.insert(mandateEvents).values({ organizationId, mandateId: m.id, type: "charge_failed", detail: reason ?? "The collection failed." });
-  await audit(tx, {
-    organizationId,
-    actor: { type: "system" },
-    action: "mandate.charge_failed",
-    entity: { type: "mandate", id: m.id },
-    after: { reason },
-  });
-  const { outlets } = await loadOrganizationAccess(tx, organizationId, "*", now);
-  await sendBillingNotice(tx, organizationId, "autopay_failed", `autopay-failed:${m.id}:${now.toISOString().slice(0, 13)}`, paymentDeadline(outlets));
-}
-
-export type MandateView = {
-  id: string;
-  status: string;
-  maxAmountPaise: number;
-  authorisedAt: Date | null;
-  lastFailureAt: Date | null;
-  lastFailureReason: string | null;
-};
-
-async function currentMonthlyTotal(tx: Tx, outlets: BranchAccess[]): Promise<number> {
-  const slugs = new Set<string>();
-  for (const o of outlets) {
-    if (o.core) slugs.add(o.core.productId);
-    for (const a of o.addons) if (!a.cancelled && (a.state === "active" || a.state === "trial")) slugs.add(a.productId);
-  }
-  const prices = await loadPrices(tx, [...slugs]);
-  let total = 0;
-  for (const o of outlets) {
-    if (o.core) total += priceOf(prices, o.core.productId, 30) ?? 0;
-    for (const a of o.addons) {
-      if (!a.cancelled && (a.state === "active" || a.state === "trial")) total += priceOf(prices, a.productId, 30) ?? 0;
-    }
-  }
-  return total;
-}
-
-/**
- * Starts UPI AutoPay. Nothing is collected until the owner approves the mandate in their UPI app and the provider confirms
- * it by webhook, so AutoPay is never on without the owner's explicit approval. Returns where to send the owner to approve.
- */
-export const startAutopay = defineService(
-  "subscriptions.startAutopay",
-  async (ctx: TenantContext): Promise<{ mandateId: string; authorisationUrl: string | null }> => {
-    assertOwner(ctx);
-    const provider = getBillingProvider();
-    if (!provider.checkoutAvailable()) {
-      throw new AppError("unavailable", "UPI AutoPay is not available yet. You can pay by hand in the meantime.");
-    }
-    const mandate = await forTenant(ctx, async (tx) => {
-      const [live] = await tx
-        .select()
-        .from(mandates)
-        .where(and(eq(mandates.organizationId, ctx.orgId), inArray(mandates.status, ["pending", "active", "paused"])))
-        .limit(1);
-      if (live) return { row: live, fresh: false as const };
-      const { outlets } = await loadOrganizationAccess(tx, ctx.orgId, "*");
-      const cap = mandateCap(await currentMonthlyTotal(tx, outlets));
-      const [row] = await tx
-        .insert(mandates)
-        .values({ organizationId: ctx.orgId, provider: provider.name, status: "pending", maxAmountPaise: cap })
-        .returning();
-      if (!row) throw new Error("Mandate insert returned no row");
-      await tx.insert(mandateEvents).values({ organizationId: ctx.orgId, mandateId: row.id, type: "requested", detail: `Up to ${cap} paise per collection.` });
-      await audit(tx, {
-        organizationId: ctx.orgId,
-        actor: { type: "staff", id: ctx.userId },
-        action: "mandate.requested",
-        entity: { type: "mandate", id: row.id },
-        after: { maxAmountPaise: cap },
-      });
-      return { row, fresh: true as const };
-    });
-    if (!mandate.fresh) {
-      return { mandateId: mandate.row.id, authorisationUrl: null };
-    }
-    try {
-      const created = await provider.createMandate({
-        mandateId: mandate.row.id,
-        organizationId: ctx.orgId,
-        maxAmountPaise: mandate.row.maxAmountPaise,
-        customerEmail: null,
-      });
-      await forTenant(ctx, (tx) =>
-        tx
-          .update(mandates)
-          .set({ providerMandateId: created.providerMandateId, updatedAt: new Date() })
-          .where(eq(mandates.id, mandate.row.id)),
-      );
-      return { mandateId: mandate.row.id, authorisationUrl: created.authorisationUrl };
-    } catch (error) {
-      await forTenant(ctx, (tx) =>
-        tx.update(mandates).set({ status: "failed", updatedAt: new Date() }).where(eq(mandates.id, mandate.row.id)),
-      );
-      throw error;
-    }
-  },
-);
-
-/** Cancels UPI AutoPay. Time already paid for is untouched, and the owner can pay by hand or set AutoPay up again. */
-export const cancelAutopay = defineService(
-  "subscriptions.cancelAutopay",
-  async (ctx: TenantContext): Promise<{ cancelled: boolean }> => {
-    assertOwner(ctx);
-    const provider = getBillingProvider();
-    const [live] = await forTenant(ctx, (tx) =>
-      tx
-        .select()
-        .from(mandates)
-        .where(and(eq(mandates.organizationId, ctx.orgId), inArray(mandates.status, ["pending", "active", "paused"])))
-        .limit(1),
-    );
-    if (!live) return { cancelled: false };
-    if (live.providerMandateId) {
-      await provider.cancelMandate(live.providerMandateId).catch((error) => {
-        logger.error("could not cancel the mandate at the provider", {
-          mandateId: live.id,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      });
-    }
-    await forTenant(ctx, async (tx) => {
-      const [m] = await tx.select().from(mandates).where(eq(mandates.id, live.id)).for("update");
-      if (m && m.status !== "cancelled") await closeMandate(tx, m, "The owner cancelled UPI AutoPay.", { type: "staff", id: ctx.userId });
-    });
-    return { cancelled: true };
-  },
-);
-
 /* ---------- Add-on switch ---------- */
 
 export const setAddonRenewal = defineService(
@@ -1041,8 +812,6 @@ export type BillingOverview = {
   outlets: Array<BranchAccess & { corePrices: { durationDays: number; pricePaise: number }[] }>;
   products: { id: string; slug: string; name: string; kind: "core" | "addon"; sellable: boolean; description: string | null; prices: { durationDays: number; pricePaise: number }[] }[];
   config: BillingConfig;
-  paymentPreference: "prepaid" | "autopay";
-  mandate: MandateView | null;
   /** When the payment window closes, if any outlet is inside it. */
   paymentDeadline: Date | null;
   payments: Array<{
@@ -1072,12 +841,6 @@ export const getBillingOverview = defineService(
       const prices = await loadPrices(tx, products.map((p) => p.id));
       const pricesFor = (id: string) =>
         prices.filter((p) => p.planId === id).map((p) => ({ durationDays: p.durationDays, pricePaise: p.pricePaise })).sort((a, b) => a.durationDays - b.durationDays);
-      const [account] = await tx.select().from(billingAccounts).where(eq(billingAccounts.organizationId, ctx.orgId)).limit(1);
-      const [mandate] = await tx
-        .select()
-        .from(mandates)
-        .where(and(eq(mandates.organizationId, ctx.orgId), inArray(mandates.status, ["pending", "active", "paused"])))
-        .limit(1);
       const payRows = await tx
         .select()
         .from(subscriptionPayments)
@@ -1101,17 +864,6 @@ export const getBillingOverview = defineService(
           prices: pricesFor(p.id),
         })),
         config,
-        paymentPreference: account?.paymentPreference === "autopay" ? "autopay" : "prepaid",
-        mandate: mandate
-          ? {
-              id: mandate.id,
-              status: mandate.status,
-              maxAmountPaise: mandate.maxAmountPaise,
-              authorisedAt: mandate.authorisedAt,
-              lastFailureAt: mandate.lastFailureAt,
-              lastFailureReason: mandate.lastFailureReason,
-            }
-          : null,
         paymentDeadline: paymentDeadline(outlets),
         payments: payRows.map((p) => ({
           id: p.id,
@@ -1138,13 +890,13 @@ export const getBillingOverview = defineService(
 
 /**
  * Plays the part of the payment provider by sending the same signed webhook a real one would. Refused unless the sandbox is on
- * (`devUiEnabled`) and only for the caller's own payment or mandate, so it can never move money for real.
+ * (`devUiEnabled`) and only for the caller's own payment, so it can never move money for real.
  */
 export const simulateProviderOutcome = defineService(
   "subscriptions.simulateProviderOutcome",
   async (
     ctx: TenantContext,
-    input: { kind: "payment" | "mandate"; id: string; outcome: "success" | "failure" },
+    input: { kind: "payment"; id: string; outcome: "success" | "failure" },
   ): Promise<WebhookResult> => {
     const { devUiEnabled } = await import("@/lib/flags");
     if (!devUiEnabled(process.env)) throw AppError.notFound("Not found.");
@@ -1153,181 +905,20 @@ export const simulateProviderOutcome = defineService(
     if (!secret) throw new AppError("unavailable", "Billing webhooks are not configured.");
     const { randomBytes } = await import("node:crypto");
     const { signWebhookBody } = await import("./billing-provider");
-    let body: Record<string, unknown>;
-    if (input.kind === "payment") {
-      const [pay] = await forTenant(ctx, (tx) =>
-        tx.select().from(subscriptionPayments).where(eq(subscriptionPayments.id, input.id)).limit(1),
-      );
-      if (!pay) throw AppError.notFound("We could not find that payment.");
-      body =
-        input.outcome === "success"
-          ? { type: "payment.succeeded", paymentId: pay.id, providerPaymentId: `pay_${randomBytes(8).toString("hex")}`, amountPaise: pay.totalPaise }
-          : { type: "payment.failed", paymentId: pay.id, reason: "Declined in the sandbox" };
-    } else {
-      const [m] = await forTenant(ctx, (tx) => tx.select().from(mandates).where(eq(mandates.id, input.id)).limit(1));
-      if (!m) throw AppError.notFound("We could not find that mandate.");
-      body =
-        input.outcome === "success"
-          ? { type: "mandate.authorised", mandateId: m.id, providerMandateId: m.providerMandateId ?? `mandate_${m.id}` }
-          : { type: "mandate.cancelled", mandateId: m.id, reason: "Declined in the sandbox" };
-    }
+    const [pay] = await forTenant(ctx, (tx) =>
+      tx.select().from(subscriptionPayments).where(eq(subscriptionPayments.id, input.id)).limit(1),
+    );
+    if (!pay) throw AppError.notFound("We could not find that payment.");
+    const body: Record<string, unknown> =
+      input.outcome === "success"
+        ? { type: "payment.succeeded", paymentId: pay.id, providerPaymentId: `pay_${randomBytes(8).toString("hex")}`, amountPaise: pay.totalPaise }
+        : { type: "payment.failed", paymentId: pay.id, reason: "Declined in the sandbox" };
     const raw = JSON.stringify({ id: `evt_${randomBytes(8).toString("hex")}`, organizationId: ctx.orgId, ...body });
     return handleBillingWebhook(raw, signWebhookBody(raw, secret));
   },
 );
 
 /* ---------- Background jobs (system scope) ---------- */
-
-export type BillingJobResult = { collections: number; failedCollections: number; notices: number; organisations: number };
-
-/** The first 30-day price of each product, falling back to the shortest duration on offer. */
-function collectionDuration(prices: PriceRow[], productId: string): { days: number; price: number } | null {
-  const own = prices.filter((p) => p.planId === productId).sort((a, b) => a.durationDays - b.durationDays);
-  const thirty = own.find((p) => p.durationDays === 30) ?? own[0];
-  return thirty ? { days: thirty.durationDays, price: thirty.pricePaise } : null;
-}
-
-async function collectForOrganization(organizationId: string, now: Date): Promise<"none" | "started" | "failed"> {
-  const provider = getBillingProvider();
-  const prepared = await withScope(systemScope(organizationId), async (tx) => {
-    const [m] = await tx
-      .select()
-      .from(mandates)
-      .where(and(eq(mandates.organizationId, organizationId), eq(mandates.status, "active")))
-      .limit(1);
-    if (!m || !m.providerMandateId) return null;
-    const { outlets, config } = await loadOrganizationAccess(tx, organizationId, "*", now);
-    const due: { outlet: BranchAccess; core: ProductAccess | null; addons: ProductAccess[] }[] = [];
-    for (const o of outlets) {
-      const coreDue = o.core !== null && o.core.endsAt !== null && o.core.endsAt <= now;
-      const coreLive = o.core !== null && (o.core.state === "active" || o.core.state === "trial");
-      const addons = o.addons.filter((a) => !a.cancelled && a.endsAt !== null && a.endsAt <= now && (coreDue || coreLive));
-      if (coreDue || addons.length) due.push({ outlet: o, core: coreDue ? o.core : null, addons });
-    }
-    if (due.length === 0) return null;
-    const earliest = new Date(
-      Math.min(
-        ...due.flatMap((d) => [d.core?.endsAt, ...d.addons.map((a) => a.endsAt)]).filter((x): x is Date => Boolean(x)).map((x) => x.getTime()),
-      ),
-    );
-    const key = `autopay-${m.id}-${earliest.toISOString()}`.slice(0, 80);
-    const [dup] = await tx
-      .select({ id: subscriptionPayments.id })
-      .from(subscriptionPayments)
-      .where(and(eq(subscriptionPayments.organizationId, organizationId), eq(subscriptionPayments.idempotencyKey, key)))
-      .limit(1);
-    if (dup) return null;
-    const productIds = [...new Set(due.flatMap((d) => [d.core?.productId, ...d.addons.map((a) => a.productId)]).filter((x): x is string => Boolean(x)))];
-    const prices = await loadPrices(tx, productIds);
-    const inputs: QuoteLineInput[] = [];
-    for (const d of due) {
-      const push = (a: ProductAccess, kind: "core" | "addon") => {
-        const dur = collectionDuration(prices, a.productId);
-        if (!dur) return;
-        inputs.push({
-          branchId: d.outlet.branchId,
-          branchName: d.outlet.branchName,
-          productId: a.productId,
-          productSlug: a.slug,
-          productName: a.name,
-          kind,
-          durationDays: dur.days,
-          unitPricePaise: dur.price,
-          paidThrough: a.paidThrough,
-          trialEndsAt: a.trialEndsAt,
-          coreEndsAt: d.core ? null : d.outlet.core?.endsAt ?? null,
-        });
-      };
-      if (d.core) push(d.core, "core");
-      for (const a of d.addons) push(a, "addon");
-    }
-    const lines = quoteLines(inputs, now, config.addonAlignWithCore);
-    const totals = totalsOf(lines);
-    if (lines.length === 0 || totals.totalPaise <= 0) return null;
-    if (totals.totalPaise > m.maxAmountPaise) {
-      await tx.insert(mandateEvents).values({ organizationId, mandateId: m.id, type: "cap_exceeded", detail: `Needs ${totals.totalPaise} paise, the mandate allows ${m.maxAmountPaise}.` });
-      await sendBillingNotice(tx, organizationId, "autopay_failed", `autopay-cap:${m.id}:${earliest.toISOString()}`, paymentDeadline(outlets));
-      return null;
-    }
-    const [payment] = await tx
-      .insert(subscriptionPayments)
-      .values({
-        organizationId,
-        provider: provider.name,
-        method: "autopay",
-        status: "pending",
-        mandateId: m.id,
-        idempotencyKey: key,
-        listTotalPaise: totals.listTotalPaise,
-        discountPaise: 0,
-        totalPaise: totals.totalPaise,
-      })
-      .onConflictDoNothing()
-      .returning();
-    if (!payment) return null;
-    await tx.insert(subscriptionPaymentLines).values(
-      lines.map((l) => ({
-        organizationId,
-        paymentId: payment.id,
-        branchId: l.branchId,
-        productId: l.productId,
-        productSlug: l.productSlug,
-        productName: l.productName,
-        branchName: l.branchName,
-        days: l.days,
-        listPricePaise: l.listPricePaise,
-        discountPaise: 0,
-        amountPaise: l.amountPaise,
-        periodEnd: l.alignedEnd,
-      })),
-    );
-    return { payment, providerMandateId: m.providerMandateId, mandateId: m.id };
-  });
-  if (!prepared) return "none";
-  try {
-    await provider.chargeMandate({
-      providerMandateId: prepared.providerMandateId,
-      paymentId: prepared.payment.id,
-      amountPaise: prepared.payment.totalPaise,
-    });
-    return "started";
-  } catch (error) {
-    await withScope(systemScope(organizationId), async (tx) => {
-      await markPaymentFailed(tx, organizationId, prepared.payment.id, "The collection could not be started.");
-      await recordAutopayFailure(tx, organizationId, prepared.mandateId, "The collection could not be started.");
-    });
-    logger.error("autopay collection failed to start", {
-      organizationId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return "failed";
-  }
-}
-
-/**
- * Asks the provider to collect for every restaurant with an approved mandate whose paid time has ended. One collection per
- * due period (an idempotency key), and no retries of our own: retries follow the provider's rules (PRD section 6.4).
- */
-export const runAutopayCollections = defineService(
-  "subscriptions.runAutopayCollections",
-  async (now: Date = new Date()): Promise<{ started: number; failed: number }> => {
-    const orgs = await forSystem((tx) =>
-      tx.select({ organizationId: mandates.organizationId }).from(mandates).where(eq(mandates.status, "active")).limit(500),
-    );
-    const out = { started: 0, failed: 0 };
-    for (const { organizationId } of orgs) {
-      try {
-        const r = await collectForOrganization(organizationId, now);
-        if (r === "started") out.started += 1;
-        if (r === "failed") out.failed += 1;
-      } catch (error) {
-        logger.error("autopay run failed for a restaurant", { organizationId, error: error instanceof Error ? error.message : String(error) });
-      }
-    }
-    return out;
-  },
-  { tenantScoped: false },
-);
 
 /**
  * The daily sweep: sends each due reminder or warning once, records outlets whose paid time has ended, and keeps the

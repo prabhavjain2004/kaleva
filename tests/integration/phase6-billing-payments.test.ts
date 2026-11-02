@@ -17,14 +17,12 @@ import { addTaxRate, saveTaxDetails, saveServiceCharge } from "@/modules/taxes";
 import {
   applyDiscount,
   compBillLine,
-  createBillSplits,
   getBill,
   getDailyReconciliation,
   getOrCreateBillForSession,
   getReceiptViewData,
   issueReceiptToken,
   issueRefund,
-  listBillSplits,
   readReceiptToken,
   recordDailyReconciliation,
   recordPayment,
@@ -344,35 +342,6 @@ describe("Phase 6 — Billing & Payments Integration", () => {
         reason: "Excessive refund",
       }),
     ).rejects.toThrow(/exceed/);
-  });
-
-  it("supports bill splits and retrieves splits list", async () => {
-    // Place and confirm a new order on Table 1 to create an open bill
-    const placed = await placeOrder(table1, null, `guest-${randomUUID()}`, {
-      cart: {
-        lines: [{ itemId: starterItem.id, variantId: starterItem.variants[0]!.id, quantity: 2 }],
-      },
-      customer: { name: "Split Guest", phone: "9876543210" },
-    });
-    await confirmOrder(A.ownerCtx, placed.order.id);
-
-    const board = await getTableBoard(A.ownerCtx, A.branchId);
-    const sessionId = board.find((t) => t.tableId === table1.tableId)!.sessionId!;
-    const bill = await getOrCreateBillForSession(A.ownerCtx, sessionId);
-
-    // Split bill 50/50
-    const half = Math.floor(bill.totalPaise / 2);
-    const splitRes = await createBillSplits(A.ownerCtx, bill.id, [
-      { splitType: "by_person", label: "Person A", amountPaise: half },
-      { splitType: "by_person", label: "Person B", amountPaise: bill.totalPaise - half },
-    ]);
-
-    expect(splitRes.success).toBe(true);
-    expect(splitRes.count).toBe(2);
-
-    const listed = await listBillSplits(A.ownerCtx, bill.id);
-    expect(listed.length).toBe(2);
-    expect(listed[0]!.amountPaise + listed[1]!.amountPaise).toBe(bill.totalPaise);
   });
 
   it("generates daily reconciliation and records cash variances", async () => {

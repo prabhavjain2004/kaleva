@@ -2,7 +2,7 @@ import type { BranchAccess, ProductAccess } from "./access";
 import type { BillingConfig } from "./config";
 
 /**
- * Pure rules for renewal notices and AutoPay limits (PRD sections 5 and 7), kept apart from the database code so they can be
+ * Pure rules for renewal notices (PRD sections 5 and 7), kept apart from the database code so they can be
  * tested on their own.
  */
 
@@ -40,9 +40,4 @@ export function dueNotices(
     out.push({ kind: "access_restricted", key: `restricted:${first.endsAt!.toISOString()}`, deadline: null });
   }
   return out;
-}
-
-/** The most one AutoPay collection may take: twice the cost of renewing everything for 30 days now, never below a floor. */
-export function mandateCap(monthlyTotalPaise: number): number {
-  return Math.max(monthlyTotalPaise * 2, 100_000);
 }
