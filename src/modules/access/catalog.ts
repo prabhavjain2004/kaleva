@@ -120,6 +120,20 @@ export const PERMISSIONS = {
     description: "Download, print, replace and switch off table QR codes.",
     requires: ["tables.view"],
   },
+  "reservations.view": {
+    area: "tables",
+    label: "See reservations",
+    summary: "See bookings and the waitlist",
+    description: "See today's bookings and the waitlist at the outlets they work in. Phone numbers stay masked.",
+    requires: ["tables.view"],
+  },
+  "reservations.manage": {
+    area: "tables",
+    label: "Manage reservations",
+    summary: "Take bookings and run the waitlist",
+    description: "Add, change and cancel bookings, mark arrival or no-show, run the waitlist and seat guests.",
+    requires: ["reservations.view"],
+  },
 
   "orders.view": {
     area: "orders",

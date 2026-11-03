@@ -21,6 +21,7 @@ import { cn } from "@/lib/cn";
 import { TABLE_CLOSE_REASONS, type TableBoardItemView } from "@/modules/orders/client";
 import {
   manualCloseTableAction,
+  markTableCleanedAction,
   transferTableAction,
   unlockTableOrderingAction,
 } from "@/app/(staff)/app/(shell)/tables/actions";
@@ -35,6 +36,7 @@ export function TableBoardView({
   canUnlock,
   canCreateOrder,
   canClean = false,
+  reservedByTable = {},
 }: {
   branchId: string;
   /** Table id to the first name or full name of the waiter who looks after it (issue #75). */
@@ -47,6 +49,8 @@ export function TableBoardView({
   canCreateOrder: boolean;
   /** May tap Cleaned on a table that needs cleaning (issue #80). Needs `sessions.view`. */
   canClean?: boolean;
+  /** Table id to "7:30 pm · Name" for a booking starting within half an hour (issue #81). Shown as a Reserved line. */
+  reservedByTable?: Record<string, string>;
 }) {
   const router = useRouter();
   const [transferSource, setTransferSource] = useState<TableBoardItemView | null>(null);
@@ -162,6 +166,11 @@ export function TableBoardView({
                             </span>
                           ) : t.guestName ? (
                             <span className="ml-2 text-sm text-text-muted">{t.guestName}</span>
+                          ) : null}
+                          {t.kind === "table" && reservedByTable[t.tableId] ? (
+                            <span className="block text-xs font-semibold text-primary">
+                              Reserved {reservedByTable[t.tableId]}
+                            </span>
                           ) : null}
                           {t.kind === "table" && waiterByTable[t.tableId] ? (
                             <span className="block text-xs text-text-muted">

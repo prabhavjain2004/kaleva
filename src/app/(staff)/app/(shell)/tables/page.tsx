@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Download, LayoutGrid, Printer, QrCode, Table2 } from "lucide-react";
+import { CalendarClock, Download, LayoutGrid, Printer, QrCode, Table2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -8,9 +8,12 @@ import { EmptyState } from "@/components/shared/state-panels";
 import { NoAccess, PageHeader } from "@/components/shared/page";
 import { AddTablesDialog, TableTile } from "@/components/staff/tables-ui";
 import { TableBoardView } from "@/components/staff/table-board-ui";
+import { ReservationsPanel } from "@/components/staff/reservations-panel";
 import { can, listAssignmentsForBranch, listWaiterCandidates, requireTenantContext } from "@/modules/access";
 import { getTableBoard } from "@/modules/orders";
+import { listReservations, listReservedTables, listWaitlist } from "@/modules/reservations";
 import { compareTableLabels, listAreas, listTables } from "@/modules/tables";
+import { formatInZone, localDate } from "@/lib/time";
 import { resolveActiveOutlet } from "../../active-outlet";
 import {
   addTablesAction,
@@ -21,6 +24,15 @@ import {
   setTableWaiterAction,
   updateTableAction,
 } from "./actions";
+import {
+  addWaitlistEntryAction,
+  createReservationAction,
+  markWaitlistLeftAction,
+  seatReservationAction,
+  seatWaitlistEntryAction,
+  setReservationStatusAction,
+  updateReservationAction,
+} from "./reservations/actions";
 
 export const metadata: Metadata = { title: "Tables & Floor" };
 export const dynamic = "force-dynamic";
@@ -41,13 +53,25 @@ export default async function TablesPage() {
   const canUnlock = can(ctx, "sessions.unlock_ordering", { branchId: active.id });
   const canCreateOrder = can(ctx, "orders.create", { branchId: active.id });
 
-  const [areas, tables, boardItems, assignments, waiterChoices] = await Promise.all([
+  const canViewReservations = can(ctx, "reservations.view", { branchId: active.id });
+  const canManageReservations = can(ctx, "reservations.manage", { branchId: active.id });
+  const today = localDate(new Date(), active.timezone);
+
+  const [areas, tables, boardItems, assignments, waiterChoices, bookings, waitlist, reservedNow] = await Promise.all([
     listAreas(ctx, active.id),
     listTables(ctx, active.id),
     canViewSessions || canViewTables ? getTableBoard(ctx, active.id) : Promise.resolve([]),
     listAssignmentsForBranch(ctx, active.id),
     canManage ? listWaiterCandidates(ctx, active.id) : Promise.resolve(null),
+    canViewReservations ? listReservations(ctx, active.id, today) : Promise.resolve([]),
+    canViewReservations ? listWaitlist(ctx, active.id) : Promise.resolve([]),
+    canViewReservations ? listReservedTables(ctx, active.id) : Promise.resolve([]),
   ]);
+  // The nearest booking for each table that has one starting soon, for the Reserved mark on the floor.
+  const reservedByTable: Record<string, string> = {};
+  for (const r of reservedNow) {
+    reservedByTable[r.tableId] ??= `${formatInZone(new Date(r.startsAt), active.timezone, { hour: "numeric", minute: "2-digit" })} · ${r.guestName}`;
+  }
   const waiterByTable = new Map(assignments.map((a) => [a.tableId, a]));
 
   const areaChoices = areas.map((a) => ({ id: a.id, name: a.name }));
@@ -113,6 +137,12 @@ export default async function TablesPage() {
             <QrCode className="size-4" />
             <span>QR & Table Setup ({tables.length})</span>
           </TabsTrigger>
+          {canViewReservations ? (
+            <TabsTrigger value="reservations" className="gap-2">
+              <CalendarClock className="size-4" />
+              <span>Reservations ({bookings.length + waitlist.length})</span>
+            </TabsTrigger>
+          ) : null}
         </TabsList>
 
         {/* Tab 1: Live Floor Board */}
@@ -135,9 +165,34 @@ export default async function TablesPage() {
               canUnlock={canUnlock}
               canCreateOrder={canCreateOrder}
               canClean={canViewSessions}
+              reservedByTable={reservedByTable}
             />
           )}
         </TabsContent>
+
+        {/* Tab 3: Bookings and the waitlist (issue #81) */}
+        {canViewReservations ? (
+          <TabsContent value="reservations">
+            <ReservationsPanel
+              branchId={active.id}
+              timezone={active.timezone}
+              date={today}
+              reservations={bookings}
+              waitlist={waitlist}
+              tables={tables.filter((t) => t.status === "enabled").map((t) => ({ id: t.id, label: t.label, seats: t.seats }))}
+              canManage={canManageReservations}
+              actions={{
+                create: createReservationAction,
+                update: updateReservationAction,
+                setStatus: setReservationStatusAction,
+                seat: seatReservationAction,
+                addWaitlist: addWaitlistEntryAction,
+                seatWaitlist: seatWaitlistEntryAction,
+                leaveWaitlist: markWaitlistLeftAction,
+              }}
+            />
+          </TabsContent>
+        ) : null}
 
         {/* Tab 2: QR & Table Setup */}
         <TabsContent value="setup" className="flex flex-col gap-6">

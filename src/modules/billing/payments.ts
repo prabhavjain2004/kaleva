@@ -8,7 +8,7 @@ import { assertBranchVisible, currentBusinessDate } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
 import { orders, tableSessions } from "@/modules/orders/schema";
 import { resolveOpenBusinessDate } from "./day-lock";
-import { markNeedsCleaningTx } from "@/modules/tables/cleaning";
+import { markNeedsCleaningTx } from "@/modules/tables";
 import { nextInvoiceNumber } from "./invoice";
 import { waitingOrdersMessage } from "./waiting-orders-message";
 import { billLines, bills, payments, type PaymentMethod } from "./schema";

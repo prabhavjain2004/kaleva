@@ -154,6 +154,18 @@ import {
   updateTable,
 } from "@/modules/tables";
 import {
+  addWaitlistEntry,
+  createReservation,
+  listReservations,
+  listReservedTables,
+  listWaitlist,
+  markWaitlistLeft,
+  seatReservation,
+  seatWaitlistEntry,
+  setReservationStatus,
+  updateReservation,
+} from "@/modules/reservations";
+import {
   addTaxRate,
   getServiceCharge,
   getTaxDetails,
@@ -335,6 +347,9 @@ export type Fixture = {
   aSessionId: string;
   aTicketId: string;
   aServiceRequestId: string;
+  /** Issue #81: a booking and a waitlist entry that belong to tenant A. */
+  aReservationId: string;
+  aWaitlistId: string;
   /** Phase 6: billing & payments */
   aBillId: string;
   aBillLineId: string;
@@ -1157,6 +1172,36 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "tables.rotateQrAction": { coveredBy: "tables.rotateQr" },
   "tables.revokeQrAction": { coveredBy: "tables.revokeQr" },
   "tables.markTableCleanedAction": { coveredBy: "tables.markTableCleaned" },
+  "reservations.listReservations": { negative: async (f) => refused(listReservations(f.bCtx, f.A.branchId)) },
+  "reservations.listReservedTables": { negative: async (f) => refused(listReservedTables(f.bCtx, f.A.branchId)) },
+  "reservations.listWaitlist": { negative: async (f) => refused(listWaitlist(f.bCtx, f.A.branchId)) },
+  "reservations.createReservation": {
+    negative: async (f) => refused(createReservation(f.bCtx, f.A.branchId, { guestName: "Hijack Guest", phone: "9876543210", partySize: 2, date: "2099-01-01", time: "19:00" })),
+  },
+  "reservations.updateReservation": {
+    negative: async (f) => refused(updateReservation(f.bCtx, f.aReservationId, { guestName: "Hijack Guest", phone: "9876543210", partySize: 2, date: "2099-01-01", time: "19:00" })),
+  },
+  "reservations.setReservationStatus": {
+    negative: async (f) => refused(setReservationStatus(f.bCtx, f.aReservationId, "cancelled")),
+  },
+  "reservations.seatReservation": {
+    negative: async (f) => refused(seatReservation(f.bCtx, f.aReservationId, f.aTableId)),
+  },
+  "reservations.addWaitlistEntry": {
+    negative: async (f) =>
+      refused(addWaitlistEntry(f.bCtx, f.A.branchId, { guestName: "Hijack Guest", phone: "9876543210", partySize: 2 })),
+  },
+  "reservations.seatWaitlistEntry": {
+    negative: async (f) => refused(seatWaitlistEntry(f.bCtx, f.aWaitlistId, f.aTableId)),
+  },
+  "reservations.markWaitlistLeft": { negative: async (f) => refused(markWaitlistLeft(f.bCtx, f.aWaitlistId)) },
+  "reservations.createReservationAction": { coveredBy: "reservations.createReservation" },
+  "reservations.updateReservationAction": { coveredBy: "reservations.updateReservation" },
+  "reservations.setReservationStatusAction": { coveredBy: "reservations.setReservationStatus" },
+  "reservations.seatReservationAction": { coveredBy: "reservations.seatReservation" },
+  "reservations.addWaitlistEntryAction": { coveredBy: "reservations.addWaitlistEntry" },
+  "reservations.seatWaitlistEntryAction": { coveredBy: "reservations.seatWaitlistEntry" },
+  "reservations.markWaitlistLeftAction": { coveredBy: "reservations.markWaitlistLeft" },
   "setup.skipStep": { coveredBy: "onboarding.completeStep" },
   "setup.saveAbout": { coveredBy: "onboarding.saveProfile" },
   "setup.saveOutlet": { coveredBy: "outlets.saveOutletDetails" },

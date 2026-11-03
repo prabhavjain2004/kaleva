@@ -637,3 +637,24 @@ The owner asked for a smaller database. The tables went from 129 to 99. The owne
 |---|---|---|---|
 | A192 | 5.8 | **"Needs cleaning" is a column, not a new table status.** `tables.needs_cleaning_since` (migration 0038, additive) is set in the same transaction that ends a session on a real table, by hand or by paying in full, and cleared when staff tap **Cleaned** or when the next session starts. The existing `enabled`/`disabled` check is untouched. Walk-up and takeaway rows never get it. The floor board shows it as a fifth state with the minutes since, the POS floor note says "Needs cleaning", and the Overview "tables in use" count leaves it out. Easy to reverse: drop the column and the three calls. | Issue #80. A free table that is dirty is not ready for guests. |
 | A193 | 5.8 | **Anyone with `sessions.view` at the outlet may tap Cleaned; no new permission.** The tap is audited (`table.cleaned`). It is a staff signal only: a table that needs cleaning still takes a QR scan and an order, and the first order clears it. A table that needs cleaning is not offered as the target when moving guests to another table, until it is cleaned. | Low risk and avoids a new permission. Safest default for the transfer list; easy to reverse in `table-board-ui.tsx`. |
+
+## Reservations and waitlist (issue #81)
+
+| ID | Task | Decision | Why |
+|---|---|---|---|
+| A194 | 5.8 | **Owner confirmed the first version of reservations and a waitlist: staff-entered only.** Defaults taken from the issue: no guest-facing booking page, no SMS or WhatsApp, no deposits or no-show fees. Staff call the guest. New module `src/modules/reservations`, tables `reservations` and `waitlist_entries` (migration 0039, additive, branch-scoped row-level security), a **Reservations** tab on Tables & Floor, and a Reserved line on the floor tile from 30 minutes before the booking. | The issue's suggested scope. Messaging and phone verification are future scope (CLAUDE.md). |
+| A195 | 5.8 | **Double booking is stopped by a lock, not by an exclusion constraint.** A booking holds its table for 90 minutes by default (15 to 480). While a booking is written the table row is locked (`for update`) and the overlap is checked against bookings that are booked, arrived or seated; a booking that only touches another (one ends as the next starts) is allowed. A concurrency test books the same table and time six times at once and one wins. | A Postgres exclusion constraint needs the `btree_gist` extension and a role that may create it; a lock needs neither and is covered by a test. Easy to reverse: add the constraint later as well. |
+| A196 | 5.8 | **Two new permissions: `reservations.view` and `reservations.manage`.** Branch Manager gets manage (and so view); Waiter gets view; Cashier, Kitchen and Area Manager get none. Phone numbers are masked unless the person also holds `customers.view_full_phone`. Other access levels are unchanged. | The issue suggested view for the Waiter. Staff who only look cannot change a booking. Easy to reverse in `templates.ts`. |
+| A197 | 5.8 | **Seating opens a normal table session** through `getOrCreateOpenSession`, the same code a guest's first order uses, and refuses a table that is in use. A booking seated before or after its time is re-based to start now for its usual length, so the table is blocked for the time it is really used. Seating checks the table's seats and other bookings for it. Waitlist parties are seated the same way and hold the table for 90 minutes. A seated table with no order yet still shows as in use. | The issue says not to add a second way to open a session. |
+
+## Backlog decisions (issue #82)
+
+The owner asked for issue #82 to be closed with its own defaults. Nothing was built for it.
+
+| ID | Task | Decision | Why |
+|---|---|---|---|
+| A198 | 9.6 | **Delivery: not in scope.** Dine-in, counter and takeaway only. Revisit with an accountant (fee and tax treatment, H.6 in `docs/progress.md`) and rules for guest addresses before any work. | Default in the issue. |
+| A199 | 5.5 | **Customer-facing display: not built.** Put the counter board on a TV if a restaurant wants a "Now serving" screen. | Default in the issue. |
+| A200 | 6.2 | **Per-item discounts and happy hour: later, only when a restaurant asks.** Tax and rounding rules change with item-level pricing (A44). | Default in the issue. |
+| A201 | 6.4 | **Per-cashier shifts (open and close a drawer, per-person sales): later, needs a design pass first.** Daily reconciliation covers cash control for now. | The issue says a design pass is needed. |
+| A202 | 9 | **Stock transfer between outlets, staff attendance and payroll, multi-currency: out of scope.** | Recorded so it is a decision, not an oversight. |

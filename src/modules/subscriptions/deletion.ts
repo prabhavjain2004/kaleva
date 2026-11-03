@@ -103,6 +103,8 @@ export const DELETION_PURGE = [
   "private_files",
   "notifications",
   "table_waiter_assignments",
+  "reservations",
+  "waitlist_entries",
   "service_requests",
   "recipes",
   "menu_categories",

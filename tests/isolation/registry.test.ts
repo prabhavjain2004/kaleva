@@ -10,6 +10,8 @@ import {
 } from "@/modules/access";
 import { createStation } from "@/modules/stations";
 import { createArea, createTable, getTableQr } from "@/modules/tables";
+import { addWaitlistEntry, createReservation } from "@/modules/reservations";
+import { addDays, localDate } from "@/lib/time";
 import { addTaxRate, saveTaxDetails } from "@/modules/taxes";
 import {
   attachGroup,
@@ -145,6 +147,20 @@ beforeAll(async () => {
   });
   const aGuestToken = participantTokenFor(guestKey, aOrderTable.tableId);
   const waiterCall = await callWaiter(aOrderTable, aGuestToken);
+  const aReservation = await createReservation(A.ownerCtx, A.branchId, {
+    guestName: "Booked Guest",
+    phone: "9876543210",
+    partySize: 2,
+    date: addDays(localDate(new Date()), 3),
+    time: "19:00",
+    tableId: aTable.id,
+  });
+  const aWaiting = await addWaitlistEntry(A.ownerCtx, A.branchId, {
+    guestName: "Waiting Guest",
+    phone: "9876543211",
+    partySize: 2,
+    quotedWaitMinutes: 15,
+  });
   await confirmOrder(A.ownerCtx, placed.order.id);
   const aTickets = await listTickets(A.ownerCtx, A.branchId);
   const aTicketId = aTickets[0]!.id;
@@ -259,6 +275,8 @@ beforeAll(async () => {
     aSessionId,
     aTicketId,
     aServiceRequestId: waiterCall.requestId,
+    aReservationId: aReservation.id,
+    aWaitlistId: aWaiting.id,
     aBillId: aBill.id,
     aBillLineId,
     aPaymentId: aPayment.paymentId,

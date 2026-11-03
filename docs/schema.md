@@ -3,7 +3,7 @@
 Every table in the Kaleva database and every column in each table, with a one-line description of what it is for.
 
 - **Database:** PostgreSQL on Neon, schema `kaleva`.
-- **Size:** 102 tables, 1161 columns, 203 foreign-key constraints (the `__kaleva_migrations` table is included).
+- **Size:** 104 tables, 1192 columns, 210 foreign-key constraints (the `__kaleva_migrations` table is included).
 - **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file is checked against the migrations by `pnpm db:doc-check` (every table, column, type, required flag and primary key compared). Last checked on 2026-11-02, after migration `0033_wave3_assignment_arrays_and_reconciliation`. If a migration changes a table, update the matching section here.
 
 ## How to read this
@@ -26,7 +26,7 @@ Every table in the Kaleva database and every column in each table, with a one-li
 - **Staff identity (sign-in)**: [`users`](#users), [`sessions`](#sessions), [`accounts`](#accounts), [`customer_users`](#customer_users), [`customer_sessions`](#customer_sessions), [`customer_accounts`](#customer_accounts), [`customer_verifications`](#customer_verifications), [`verifications`](#verifications)
 - **Restaurants, outlets and team**: [`organizations`](#organizations), [`branches`](#branches), [`branch_settings`](#branch_settings), [`organization_memberships`](#organization_memberships), [`session_organizations`](#session_organizations)
 - **Roles and access**: [`permission_sets`](#permission_sets), [`staff_assignments`](#staff_assignments), [`table_waiter_assignments`](#table_waiter_assignments), [`invitations`](#invitations)
-- **Tables, QR codes, kitchen counters and tax setup**: [`areas`](#areas), [`tables`](#tables), [`qr_credentials`](#qr_credentials), [`stations`](#stations), [`tax_rates`](#tax_rates), [`handles`](#handles), [`public_page_settings`](#public_page_settings), [`media_assets`](#media_assets), [`private_files`](#private_files)
+- **Tables, QR codes, kitchen counters and tax setup**: [`areas`](#areas), [`tables`](#tables), [`qr_credentials`](#qr_credentials), [`reservations`](#reservations), [`waitlist_entries`](#waitlist_entries), [`stations`](#stations), [`tax_rates`](#tax_rates), [`handles`](#handles), [`public_page_settings`](#public_page_settings), [`media_assets`](#media_assets), [`private_files`](#private_files)
 - **Menu**: [`menu_categories`](#menu_categories), [`menu_items`](#menu_items), [`item_variants`](#item_variants), [`modifier_groups`](#modifier_groups), [`modifiers`](#modifiers), [`item_modifier_groups`](#item_modifier_groups), [`branch_item_overrides`](#branch_item_overrides), [`branch_modifier_overrides`](#branch_modifier_overrides), [`menu_schedules`](#menu_schedules), [`featured_items`](#featured_items)
 - **Customer ordering and kitchen**: [`table_sessions`](#table_sessions), [`session_participants`](#session_participants), [`orders`](#orders), [`order_lines`](#order_lines), [`order_status_history`](#order_status_history), [`preparation_tickets`](#preparation_tickets), [`ticket_items`](#ticket_items), [`ticket_status_history`](#ticket_status_history), [`ticket_flags`](#ticket_flags), [`service_requests`](#service_requests), [`notifications`](#notifications)
 - **Billing and payments**: [`bills`](#bills), [`bill_lines`](#bill_lines), [`bill_adjustments`](#bill_adjustments), [`payments`](#payments), [`refunds`](#refunds), [`online_payment_attempts`](#online_payment_attempts)
@@ -484,6 +484,50 @@ The QR code secret of a table. A QR identifies a place, not a person.
 | `revoked_at` | timestamptz | No |  | When this QR was replaced or switched off. Empty means it is live. |
 | `replaced_by` | uuid | No |  | The newer credential that replaced this one. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
+
+### reservations
+
+A booking taken by staff. It can hold a table for a stretch of time; two bookings for one table never overlap.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
+| `branch_id` | uuid | Yes | FK → `branches` | The outlet the booking is for. |
+| `table_id` | uuid | No | FK → `tables` | The table held for this booking. Empty until staff pick one. |
+| `guest_name` | text | Yes |  | The guest's name. |
+| `phone` | text | Yes |  | The guest's mobile number, encrypted. Shown masked. |
+| `phone_last4` | text | Yes |  | The last four digits, for finding a booking without decrypting. |
+| `party_size` | integer | Yes |  | How many people, 1 to 100. |
+| `starts_at` | timestamptz | Yes |  | When the booking starts. |
+| `ends_at` | timestamptz | Yes |  | When the table is free again. |
+| `status` | text | Yes |  | `booked`, `arrived`, `seated`, `completed`, `cancelled` or `no_show`. |
+| `notes` | text | No |  | A short note from staff. |
+| `seated_session_id` | uuid | No |  | The table session opened when the guests were seated. Not enforced by the database. |
+| `created_by` | uuid | No | FK → `users` | The staff member who took the booking. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
+### waitlist_entries
+
+A party waiting for a table, with the wait staff quoted them.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
+| `branch_id` | uuid | Yes | FK → `branches` | The outlet. |
+| `guest_name` | text | Yes |  | The guest's name. |
+| `phone` | text | Yes |  | The guest's mobile number, encrypted. Shown masked. |
+| `phone_last4` | text | Yes |  | The last four digits. |
+| `party_size` | integer | Yes |  | How many people, 1 to 100. |
+| `quoted_wait_minutes` | integer | No |  | The wait staff told the guest, in minutes. |
+| `status` | text | Yes |  | `waiting`, `seated` or `left`. |
+| `seated_session_id` | uuid | No |  | The table session opened when they were seated. Not enforced by the database. |
+| `resolved_at` | timestamptz | No |  | When they were seated or left. |
+| `created_by` | uuid | No | FK → `users` | The staff member who added them. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
 ### stations
 

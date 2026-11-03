@@ -16,6 +16,7 @@ import {
 } from "@/modules/orders";
 import { tableSessions } from "@/modules/orders/schema";
 import { saveOrderingSettings } from "@/modules/outlets";
+import { addTaxRate } from "@/modules/taxes";
 import { createTable, getTableQr, markTableCleaned } from "@/modules/tables";
 import { tables } from "@/modules/tables/schema";
 import { makeTenant, type Tenant } from "../support/fixtures";
@@ -76,11 +77,13 @@ describe("tables that need cleaning (issue #80)", () => {
       orderingEnabled: true,
       staleSessionAlertHours: 3,
     });
+    await addTaxRate(A.ownerCtx, { name: "GST 5%", ratePercent: 5 });
     const cat = await createCategory(A.ownerCtx, { name: "Cleaning" });
     item = await createItem(A.ownerCtx, {
       categoryId: cat.id,
       name: "Dal",
       dietaryMark: "veg",
+      taxRateName: "GST 5%",
       variants: [{ name: "Standard", pricePaise: DISH }],
     });
     await setCategoryStatus(A.ownerCtx, cat.id, "published");
