@@ -131,6 +131,28 @@ function ifTable(schema: string, table: string, statement: string): string {
 }
 
 /**
+ * The restaurant's own role may edit the profile columns of its organisation row but not `status`, `id` or `created_at`.
+ * Status (suspended, pending deletion, deleted) belongs to the platform role; the few restaurant flows that must change it
+ * go through `setOrganizationStatus`. The column list is read from the catalogue, so a column added by a later migration is
+ * editable once the grants run again, with no list to forget to update.
+ */
+function organizationColumnGrants(schema: string): string {
+  const s = quoteIdent(schema);
+  const app = quoteIdent(APP_ROLE);
+  return `
+    do $$ declare cols text; begin
+      if to_regclass(${quoteLiteral(`${schema}.organizations`)}) is not null then
+        execute ${quoteLiteral(`revoke update on ${s}.organizations from ${app}`)};
+        select string_agg(quote_ident(column_name), ', ') into cols
+          from information_schema.columns
+          where table_schema = ${quoteLiteral(schema)} and table_name = 'organizations'
+            and column_name not in ('id', 'status', 'created_at');
+        execute ${quoteLiteral("grant update (")} || cols || ${quoteLiteral(`) on ${s}.organizations to ${app}`)};
+      end if;
+    end $$;`;
+}
+
+/**
  * Grants the runtime and platform roles what they need inside one schema, removes write access
  * from append-only tables, and keeps platform-only tables away from the runtime role.
  */
@@ -161,6 +183,7 @@ export function grantStatements(schema: string): string {
     grant usage, select on all sequences in schema ${s} to ${app};
     ${lines(appRevokes)}
     ${lines(appDenied)}
+    ${organizationColumnGrants(schema)}
     grant usage on schema ${s} to ${platform};
     grant select on all tables in schema ${s} to ${platform};
     ${lines(platformDenied)}

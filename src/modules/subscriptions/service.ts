@@ -9,6 +9,7 @@ import { defineService } from "@/lib/http/pipeline";
 import { audit } from "@/modules/audit";
 import { forTenant, reachableBranchIds, type TenantContext } from "@/modules/access";
 import { organizations } from "@/modules/tenancy/schema";
+import { setOrganizationStatus } from "@/modules/tenancy";
 import { assertAddonAllowed, assertCoreAllowed, loadOrganizationAccess, type AccessMode } from "./access";
 import { getServiceInvoice, listServiceInvoices, type ServiceInvoiceView } from "./invoices";
 import { featureFlagOverrides, featureFlags, subscriptions, tenantDeletions } from "./schema";
@@ -369,10 +370,7 @@ export const requestTenantDeletion = defineService(
         status: "pending",
       });
 
-      await tx
-        .update(organizations)
-        .set({ status: "pending_deletion", updatedAt: new Date() })
-        .where(eq(organizations.id, ctx.orgId));
+      await setOrganizationStatus(tx, ctx.orgId, "pending_deletion");
       await emitEvent(tx, {
         organizationId: ctx.orgId,
         type: "tenant.lifecycle",
@@ -424,10 +422,9 @@ export const cancelTenantDeletion = defineService(
         .from(subscriptions)
         .where(eq(subscriptions.organizationId, ctx.orgId))
         .limit(1);
-      await tx
-        .update(organizations)
-        .set({ status: sub?.status === "suspended" ? "suspended" : "active", updatedAt: new Date() })
-        .where(and(eq(organizations.id, ctx.orgId), eq(organizations.status, "pending_deletion")));
+      await setOrganizationStatus(tx, ctx.orgId, sub?.status === "suspended" ? "suspended" : "active", {
+        onlyFrom: "pending_deletion",
+      });
       await emitEvent(tx, {
         organizationId: ctx.orgId,
         type: "tenant.lifecycle",

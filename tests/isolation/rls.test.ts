@@ -319,6 +319,50 @@ describe("platform separation (Tech_1.6.3)", () => {
   });
 });
 
+describe("organisation status (issue #11)", () => {
+  const statusOf = async (orgId: string) =>
+    ((await harness.db().owner.db.execute(sql`select status from organizations where id = ${orgId}`)).rows as { status: string }[])[0]?.status;
+
+  it("refuses the restaurant role changing its own status, even to the same value", async () => {
+    await expectRejection(
+      withScope(scopeA(), (tx) => tx.execute(sql`update organizations set status = 'active' where id = ${A.orgId}`)),
+      /permission denied/i,
+    );
+    await expectRejection(
+      withScope(scopeA(), (tx) => tx.execute(sql`update organizations set status = 'suspended' where id = ${A.orgId}`)),
+      /permission denied/i,
+    );
+    expect(await statusOf(A.orgId)).toBe("active");
+  });
+
+  it("refuses the restaurant role changing its id or creation time", async () => {
+    for (const column of ["id", "created_at"]) {
+      await expectRejection(
+        withScope(scopeA(), (tx) => tx.execute(sql.raw(`update organizations set ${column} = ${column} where id = '${A.orgId}'`))),
+        /permission denied/i,
+      );
+    }
+  });
+
+  it("still lets the restaurant role edit its profile columns", async () => {
+    await withScope(scopeA(), (tx) => tx.execute(sql`update organizations set name = name, venue_type = 'cafe', updated_at = now() where id = ${A.orgId}`));
+  });
+
+  it("lets the platform role change status for the organisation it is scoped to", async () => {
+    await withScope({}, async (tx) => {
+      await tx.execute(sql.raw("set local role kaleva_platform"));
+      await tx.execute(sql`select set_config('app.org_id', ${B.orgId}, true)`);
+      await tx.execute(sql`update organizations set status = 'suspended', updated_at = now() where id = ${B.orgId}`);
+    });
+    expect(await statusOf(B.orgId)).toBe("suspended");
+    await withScope({}, async (tx) => {
+      await tx.execute(sql.raw("set local role kaleva_platform"));
+      await tx.execute(sql`update organizations set status = 'active', updated_at = now() where id = ${B.orgId}`);
+    });
+    expect(await statusOf(B.orgId)).toBe("active");
+  });
+});
+
 describe("append-only ledgers (G16)", () => {
   it("refuses UPDATE and DELETE on every append-only table that exists", async () => {
     const schema = harness.db().schema;
