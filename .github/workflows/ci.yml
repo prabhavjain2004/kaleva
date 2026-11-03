@@ -18,6 +18,9 @@ permissions:
 
 env:
   LOG_LEVEL: silent
+  # The app validates its environment on start (unit tests, next build) and wants a database address.
+  # This is a placeholder, not a secret: no job in this workflow connects to a database.
+  DATABASE_URL: postgres://ci:ci@localhost:5432/ci
 
 jobs:
   checks:
@@ -101,7 +104,6 @@ jobs:
     # Advisories appear without any code change, so this reports but never blocks a push.
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -109,4 +111,5 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm audit --audit-level=high
+      - name: Audit dependencies
+        run: pnpm audit --audit-level=high || echo "::warning::pnpm audit found high-severity advisories"

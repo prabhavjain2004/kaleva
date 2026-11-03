@@ -2,3 +2,6 @@ allowBuilds:
   esbuild: true
   unrs-resolver: true
   sharp: true
+overrides:
+  # @vercel/cli-config (via @vercel/blob) pins zod 4.1.11, which has a high advisory (fixed in 4.6.6).
+  "@vercel/cli-config>zod": 4.6.7
