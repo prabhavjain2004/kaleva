@@ -12,6 +12,7 @@ import { formatInZone } from "@/lib/time";
 import { canAdminOnly, forTenant, reachableBranchIds, type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
 import { organizations } from "@/modules/tenancy/schema";
+import { setOrganizationStatus } from "@/modules/tenancy";
 import {
   loadOrganizationAccess,
   type BranchAccess,
@@ -466,10 +467,7 @@ export async function applyPaymentSuccess(
       .update(subscriptions)
       .set({ suspendedBy: null })
       .where(eq(subscriptions.organizationId, pay.organizationId));
-    await tx
-      .update(organizations)
-      .set({ status: "active", updatedAt: now })
-      .where(and(eq(organizations.id, pay.organizationId), eq(organizations.status, "suspended")));
+    await setOrganizationStatus(tx, pay.organizationId, "active", { onlyFrom: "suspended", now });
   }
   await syncSubscriptionSummary(tx, pay.organizationId, now);
   await audit(tx, {

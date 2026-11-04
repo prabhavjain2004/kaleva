@@ -10,6 +10,7 @@ import { exportJobs } from "@/modules/exports/schema";
 import { mediaAssets, privateFiles } from "@/modules/media/schema";
 import { sessionParticipants } from "@/modules/orders/schema";
 import { organizations } from "@/modules/tenancy/schema";
+import { setOrganizationStatus } from "@/modules/tenancy";
 import { subscriptions, tenantDeletions } from "./schema";
 
 /**
@@ -229,7 +230,6 @@ export const executeDueDeletions = defineService(
             .update(organizations)
             .set({
               name: "Deleted restaurant",
-              status: "deleted",
               venueType: null,
               outletBand: null,
               menuSameness: null,
@@ -240,6 +240,7 @@ export const executeDueDeletions = defineService(
               updatedAt: now,
             })
             .where(eq(organizations.id, orgId));
+          await setOrganizationStatus(tx, orgId, "deleted", { now });
           await tx
             .update(subscriptions)
             .set({ status: "cancelled", updatedAt: now })

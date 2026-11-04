@@ -1,3 +1,4 @@
+export { setOrganizationStatus, type OrganizationStatus } from "./status";
 export { counterKey, lockCounterValue, nextCounterValue, setCounterValue } from "./counters";
 export {
   countActiveMemberships,
