@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { idempotencyRecords } from "@/lib/idempotency/schema";
 import { forSystem, withScope } from "@/lib/db/scope";
 import { clearOutboxConsumers } from "@/lib/outbox";
@@ -145,6 +145,29 @@ describe("checkout and verified payment", () => {
     expect(started.status).toBe("pending");
     expect(started.checkoutUrl).toContain("/sandbox/payment/");
     // Coming back from the payment page changes nothing: only a signed webhook does.
+    const after = await core(T.orgId, T.branchId);
+    expect(after.paidThrough).toBeNull();
+    expect(after.trialEndsAt?.getTime()).toBe(before.trialEndsAt?.getTime());
+  });
+
+  it("refuses a paid checkout while no payment provider is live, and activates nothing", async () => {
+    const T = await makeTenant("bill-noprovider");
+    const before = await core(T.orgId, T.branchId);
+    // Production has no live adapter yet: the sandbox provider is switched off there.
+    vi.stubEnv("VERCEL_ENV", "production");
+    try {
+      await expect(
+        createCheckout(
+          T.ownerCtx,
+          { lines: [{ branchId: T.branchId, productSlug: "kaleva-pos", durationDays: 365 }] },
+          `key-noprov-${Date.now()}`,
+        ),
+      ).rejects.toMatchObject({ code: "unavailable" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const rows = await forSystem((tx) => tx.select().from(subscriptionPayments).where(eq(subscriptionPayments.organizationId, T.orgId)));
+    expect(rows).toHaveLength(0);
     const after = await core(T.orgId, T.branchId);
     expect(after.paidThrough).toBeNull();
     expect(after.trialEndsAt?.getTime()).toBe(before.trialEndsAt?.getTime());
