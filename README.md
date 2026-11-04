@@ -68,3 +68,7 @@ Never commit secrets. `.env` files are git-ignored, and only `.env.example`, whi
 2. Read every ID listed on that task in the PRD, tech approach, HLD and UI/UX docs.
 3. Build it on `dev`, with tests, and tick the task off.
 4. If something is not decided in the docs, add a question to [docs/braindump.md](./docs/braindump.md) instead of guessing.
+
+## Build by
+
+NEXGEN FC
