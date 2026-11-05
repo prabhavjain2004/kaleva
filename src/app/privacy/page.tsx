@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/shared/logo";
 import { PublicHero } from "@/components/shared/public-hero";
+import { SiteFooter } from "@/components/public/site-footer";
 
 export const metadata: Metadata = {
   title: "Privacy notice",
@@ -122,6 +123,7 @@ export default function PrivacyPage() {
           </p>
         </section>
       </main>
+      <SiteFooter />
     </>
   );
 }

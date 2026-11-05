@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/shared/logo";
 import { PublicHero } from "@/components/shared/public-hero";
+import { SiteFooter } from "@/components/public/site-footer";
 
 export const metadata: Metadata = {
   title: "Terms of use",
@@ -92,6 +93,7 @@ export default function TermsPage() {
           <p>We may update these terms. The date above says when they last changed.</p>
         </section>
       </main>
+      <SiteFooter />
     </>
   );
 }

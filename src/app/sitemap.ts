@@ -12,6 +12,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const pages = await listPublishedHandles().catch(() => []);
   return [
     { url: `${base}/`, changeFrequency: "monthly", priority: 1 },
+    ...["pricing", "refunds", "shipping", "contact", "terms", "privacy"].map((path) => ({
+      url: `${base}/${path}`,
+      changeFrequency: "yearly" as const,
+      priority: 0.5,
+    })),
     ...pages.map((p) => ({ url: `${base}/${p.handle}`, lastModified: p.updatedAt, changeFrequency: "weekly" as const, priority: 0.7 })),
   ];
 }

@@ -48,6 +48,8 @@ export const RESERVED_HANDLES: ReadonlySet<string> = new Set([
   "contact",
   "pricing",
   "privacy",
+  "refunds",
+  "shipping",
   "terms",
   "security",
   "status",

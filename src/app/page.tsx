@@ -5,12 +5,18 @@ import { Logo } from "@/components/shared/logo";
 import { PublicHero } from "@/components/shared/public-hero";
 import { HeroDemo } from "@/components/landing/hero-demo";
 import { JsonLd } from "@/components/public/json-ld";
+import { PricingSection } from "@/components/public/pricing-section";
+import { SiteFooter } from "@/components/public/site-footer";
+import { listPublicPricing } from "@/modules/subscriptions";
 
 export const metadata: Metadata = {
   title: "Kaleva: guests order from their phones, your kitchen gets the ticket",
   description:
     "Guests scan the code on their table and order from their phones. Your team sees every order the moment it lands, from the kitchen to the bill.",
 };
+
+// Read on request: the prices in the pricing section come from the database.
+export const dynamic = "force-dynamic";
 
 const STEPS = [
   { title: "Scan", body: "A guest scans the code on the table. No app, no account." },
@@ -78,7 +84,9 @@ const QUESTIONS = [
   },
 ] as const;
 
-export default function Home() {
+export default async function Home() {
+  // A catalogue that cannot be read shows a short message in the pricing section, never an error page.
+  const products = await listPublicPricing().catch(() => []);
   return (
     <>
       <PublicHero className="rounded-b-[2rem] pb-12 lg:pb-16">
@@ -96,6 +104,12 @@ export default function Home() {
                 className="hidden min-h-11 items-center px-2 text-base sm:inline-flex"
               >
                 Features
+              </a>
+              <a
+                href="#pricing"
+                className="hidden min-h-11 items-center px-2 text-base sm:inline-flex"
+              >
+                Pricing
               </a>
               <Button
                 asChild
@@ -214,6 +228,8 @@ export default function Home() {
           </div>
         </section>
 
+        <PricingSection products={products} />
+
         <section
           aria-labelledby="faq-h"
           className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-14"
@@ -237,42 +253,7 @@ export default function Home() {
         </section>
       </main>
 
-      <footer className="mt-4 border-t border-border bg-surface">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-6 text-base text-text-muted md:grid md:grid-cols-[1fr_auto_1fr]">
-          <Logo />
-          <p className="order-last w-full text-center md:order-none md:w-auto">
-            Powered by{" "}
-            <a
-              href="https://nexgenfc.tech"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-11 items-center underline underline-offset-4"
-            >
-              NexGen FC
-            </a>
-          </p>
-          <nav aria-label="Footer" className="flex flex-wrap gap-x-5 md:justify-self-end">
-            <Link
-              href="/privacy"
-              className="inline-flex min-h-11 items-center underline underline-offset-4"
-            >
-              Privacy
-            </Link>
-            <Link
-              href="/terms"
-              className="inline-flex min-h-11 items-center underline underline-offset-4"
-            >
-              Terms
-            </Link>
-            <Link
-              href="/sign-in"
-              className="inline-flex min-h-11 items-center underline underline-offset-4"
-            >
-              Sign in
-            </Link>
-          </nav>
-        </div>
-      </footer>
+      <SiteFooter />
       <JsonLd
         data={{
           "@context": "https://schema.org",

@@ -1793,6 +1793,9 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "platform.saveBillingConfig": {
     exempt: "Super Admin platform realm. Not reachable with a restaurant credential.",
   },
+  "subscriptions.listPublicPricing": {
+    exempt: "Public site. Reads the global product catalogue and active prices, no restaurant data, read-only.",
+  },
   "platform.listCatalog": {
     exempt: "Super Admin platform realm. Global catalogue and prices, no tenant data.",
   },
