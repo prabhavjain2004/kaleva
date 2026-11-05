@@ -10,11 +10,27 @@ The live `kaleva` schema has **105 tables, 1,208 columns and 211 foreign keys** 
 
 | | Tables now | Tables after | Confidence |
 |---|---:|---:|---|
-| Platform control plane (subscriptions, billing, Super Admin) | 20 | **15** | High. Read against the code. |
+| Platform control plane (subscriptions, billing, Super Admin) | 20 | **16** now (15 if `usage_records` is also removed) | High. Read against the code. Four merges done (see Status below). |
 | Everything else | 85 | about 70 to 77 | Low to medium. Each area needs its own audit first. |
 | **Whole schema** | **105** | **about 85 to 92** (75 to 80 at best) | Estimate. Do not quote it as a target. |
 
 Going much below that means removing features or weakening financial, access-control or inventory integrity.
+
+## Status (2026-11-05)
+
+Tracked in issue #103. The first four platform merges are written and committed on `dev`. The owner applies the migrations.
+
+| Step | State |
+|---|---|
+| Decision recorded (A203 to A206 in braindump.md) | Done |
+| `plan_prices` into `plans.prices` | Written. Migration 0041 copies, 0042 drops. |
+| `feature_flag_overrides` into `entitlement_overrides` (kind `flag`) | Written. Same migrations. |
+| `promo_redemptions` into `subscription_payments` | Written. Same migrations. |
+| `feature_flags` into code defaults and `platform_settings` | Written. Same migrations. |
+| `usage_records` | Not done. The parity check passes; the owner decides (A206). |
+| Migrations applied on the main schema | Not yet. The owner runs them. |
+
+Checked: typecheck, lint, unit tests (629), `pnpm db:verify` and `pnpm db:doc-check` (all 42 migrations applied on a throwaway schema; the drop migration's row checks passed on the seeded data). Integration files `billing-entitlements` (23 of 24; see below), `phase8-platform-subscriptions`, `platform-console` and `razorpay-billing` pass. `billing-entitlements` needs `BILLING_PROVIDER=generic` and blank Razorpay keys on this machine, because `.env` selects the real provider. The one failure there ("refuses a paid checkout while no payment provider is live") asks for a 365-day price that no migration ever seeds (the lengths are 30, 90, 180, 360), so it fails the same way without this change; it comes from commit fbeb02f. The isolation suite was not run; run it once the migrations are applied.
 
 ## The test for every merge
 
@@ -58,15 +74,20 @@ The `Platform admin and subscriptions` section of [schema.md](./schema.md) lists
 | `subscription_autopay` | none | **Keep.** Its own provider lifecycle (created, authenticated, active, pending, halted). |
 | `webhook_events` | none | **Keep.** A durable inbox of raw provider events with processing status and error. It is written by the webhook route, unlike configuration. |
 | `tenant_deletions` | none | **Keep.** Its index on `organization_id` is not unique, so a restaurant can cancel a deletion and ask again. One row per restaurant would lose that history. It is also on the deletion module's retain list. |
-| `usage_records` | removed, not merged | **Remove only if the parity check passes.** See below. |
+| `usage_records` | removed, not merged | **Kept for now.** The parity check passes on dev data, but removing it has a cost: see below. Owner decision. |
 
-Result: `plan_prices`, `feature_flag_overrides`, `promo_redemptions`, `feature_flags` and `usage_records` go, so 20 becomes 15. Three of those are firm; `feature_flags` is optional and `usage_records` is conditional.
+Result: `plan_prices`, `feature_flag_overrides`, `promo_redemptions` and `feature_flags` go, so 20 becomes 16. If `usage_records` also goes, 15.
 
 ### Conditions
 
 **Promo redemption counting.** (Corrected after reading the code; the first version of this plan asked for a lock at confirmation.) The limits `max_redemptions` and `per_org_limit` are checked when a checkout is quoted, and the payment is confirmed later by the provider's webhook, when the money has already been taken. Confirmation therefore cannot refuse a code, and no lock at that point can enforce a limit. The merge keeps the rule exactly as it is: a redemption is a payment that used the code and has been applied. `applied_at` is set once, under the lock on the payment's own row, so a repeated webhook cannot count a code twice. The merge does not make the existing gap worse, and does not close it: two checkouts started at the same moment on the last allowed use can both pass the quote. Closing it means reserving a redemption when a checkout starts, which changes what an abandoned checkout costs, so it needs the owner's decision (see Decisions for the owner).
 
-**`usage_records` parity.** The code counts only `monthly_orders`, written by an outbox consumer on `order.created` ([usage.ts](../src/modules/subscriptions/usage.ts)), and it is read by the platform insights screens. It is used for reporting. It is never used to limit anything. A count over `orders` by month, with an index and practice orders excluded, gives the same figure with no table and no consumer. Before dropping, for every restaurant and every month, compare the stored count with the derived count. Drop only if they match, or the difference is understood and accepted. Check first that practice orders can be told apart on the `orders` row. If not, keep the table.
+**`usage_records`: parity holds, removal not done.** The code counts only `monthly_orders`, written by an outbox consumer on `order.created` ([usage.ts](../src/modules/subscriptions/usage.ts)), and it is read by the platform insights screens. It is used for reporting and never limits anything. Practice orders are told apart by `orders.is_test`. The read-only check `pnpm db:usage-parity` ([scripts/usage-parity-check.ts](../scripts/usage-parity-check.ts)) compares the stored counts with the counts derived from `orders` for every restaurant and month. On the dev data they agree. Two things stop me removing it without the owner:
+
+1. **A new index on the busiest table.** `orders` has no index on `(organization_id, placed_at)`. The platform overview counts a whole month of orders across every restaurant, which without one is a scan of the orders table. The index fixes it, but it adds a write to every order. The stored counter costs one tiny upsert per order, outside the order's own transaction, and nothing on the read side. This fails the "same write pattern" question in the opposite direction: dropping a small table to burden a large one.
+2. **Two of its three metrics are never written.** The code only ever writes `monthly_orders`. The `outlets` and `staff` metrics that the restaurant page in the console reads are always 0. Removing the table means either dropping them from that page or counting them live; both are small, but they change what the Super Admin sees.
+
+So the recommendation is to keep `usage_records` unless the owner accepts the index. If they do: add the index, derive the monthly figure in `insights.ts`, count outlets and staff live, remove `registerUsageConsumer` and `usage.ts`, update the deletion lists, and drop the table in a later migration after re-running `pnpm db:usage-parity`.
 
 ### Considered and rejected
 
@@ -118,7 +139,7 @@ Only the platform area was read against the code. The rows below come from the f
    2. `feature_flag_overrides` into `entitlement_overrides`
    3. `promo_redemptions` into `subscription_payments` (counted from applied payments; the rule is unchanged)
    4. `feature_flags` into `platform_settings` (optional)
-   5. `usage_records` removed (only after the parity check)
+   5. `usage_records` removed (only after the parity check and the owner accepting the index below; not done)
 4. **Audit the other areas** in this order, each ending in a short written decision: Restaurants and Roles; Tables, public page and files; Stock and purchasing; Menu; Customers and loyalty.
 5. **Only if wanted, last:** the identity merge and the reservations merge, after an explicit security and reporting review.
 
@@ -153,7 +174,7 @@ Only the platform area was read against the code. The rows below come from the f
 ## Decisions for the owner
 
 1. **Goal.** Fewer tables, or a cleaner design? This plan assumes the second, which stops the platform area at 15.
-2. **Order limits.** `usage_records` is removed on the assumption that order counts stay a reporting figure. If limits on orders, staff or outlets may come back, keep it.
+2. **`usage_records`.** Keep it (recommended), or remove it and accept a new index on `orders` (see above)? If limits on orders, staff or outlets may come back, keep it.
 3. **Main schema.** Are migrations 0030 to 0033 applied there yet?
 4. **Loyalty, coupons and Purchases** (A171). These decide how far the Customers and Stock audits can go.
 5. **Promo code limits under simultaneous checkouts.** Today two checkouts started together on the last allowed use can both pass. Reserve a redemption when a checkout starts (closes the gap, but an abandoned checkout then holds a redemption until it expires), or accept the gap (a limit can be passed by the number of checkouts in flight at the same moment)?

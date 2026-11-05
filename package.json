@@ -28,6 +28,7 @@
     "db:clean-test-schemas": "tsx scripts/db-clean-test-schemas.ts",
     "db:verify": "tsx scripts/check-migrations.ts",
     "db:doc-check": "tsx scripts/db-doc-check.ts",
+    "db:usage-parity": "tsx scripts/usage-parity-check.ts",
     "platform:create-admin": "tsx scripts/create-platform-admin.ts",
     "demo:seed-cafe": "tsx scripts/seed-demo-cafe.ts",
     "secrets:generate": "tsx scripts/secrets-generate.ts"
