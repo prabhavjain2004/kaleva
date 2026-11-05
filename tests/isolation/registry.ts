@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { forSystem } from "@/lib/db/scope";
 import { expect } from "vitest";
 import { createDashboard, deleteDashboard, getDashboard, listDashboards, updateDashboard } from "@/modules/dashboards";
 import {
@@ -279,8 +280,13 @@ import {
 } from "@/modules/reports";
 import {
   cancelTenantDeletion,
+  cancelAutopay,
   createCheckout,
   evaluateFeatureFlag,
+  getAutopayCheckoutSession,
+  getCheckoutSession,
+  startAutopay,
+  subscriptionAutopay,
   exportTenantData,
   getBillingOverview,
   getFeatureFlags,
@@ -1726,6 +1732,45 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
       );
     },
   },
+  "subscriptions.getCheckoutSession": {
+    negative: async (f) => {
+      // Another restaurant's owner cannot open the pay page data for this payment: row-level security hides it, so it is not found.
+      await refused(getCheckoutSession(f.bCtx, f.aPaymentId), ["not_found"]);
+    },
+  },
+  "subscriptions.startAutopay": {
+    negative: async (f) => {
+      // Another restaurant's outlet cannot be put into this owner's autopay.
+      await refused(
+        startAutopay(f.bCtx, { lines: [{ branchId: f.A.branchId, productSlug: "kaleva-pos", durationDays: 30 }] }, `iso-auto-${Date.now()}`),
+        ["not_found"],
+      );
+    },
+  },
+  "subscriptions.cancelAutopay": {
+    negative: async (f) => {
+      // The other restaurant has no autopay of its own, and cannot reach A's.
+      await refused(cancelAutopay(f.bCtx), ["not_found"]);
+    },
+  },
+  "subscriptions.getAutopayCheckoutSession": {
+    negative: async (f) => {
+      const [row] = await forSystem((tx) =>
+        tx
+          .insert(subscriptionAutopay)
+          .values({
+            organizationId: f.A.orgId,
+            provider: "razorpay",
+            status: "created",
+            idempotencyKey: `iso-session-${Date.now()}`,
+            amountPaise: 100,
+            providerSubscriptionId: `sub_iso${Date.now()}`,
+          })
+          .returning({ id: subscriptionAutopay.id }),
+      );
+      await refused(getAutopayCheckoutSession(f.bCtx, row!.id), ["not_found"]);
+    },
+  },
   "subscriptions.setAddonRenewal": {
     negative: async (f) => {
       await refused(
@@ -2262,6 +2307,8 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "access.lockDevice": { exempt: "Ends the caller's own shared-device takeover and returns to the account the device signed in with." },
   "settings.quoteCheckout": { coveredBy: "subscriptions.quoteCheckout" },
   "settings.startCheckout": { coveredBy: "subscriptions.createCheckout" },
+  "settings.startAutopay": { coveredBy: "subscriptions.startAutopay" },
+  "settings.cancelAutopay": { coveredBy: "subscriptions.cancelAutopay" },
   "settings.setAddonRenewal": { coveredBy: "subscriptions.setAddonRenewal" },
   "settings.simulateProvider": { coveredBy: "subscriptions.simulateProviderOutcome" },
   "settings.requestDeletion": { coveredBy: "subscriptions.requestTenantDeletion" },

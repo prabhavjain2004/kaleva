@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cspFor, isNoReferrerPath, permissionsPolicyFor, profileFor, securityHeaders } from "./headers";
+import { cspFor, isCheckoutPath, isNoReferrerPath, permissionsPolicyFor, profileFor, securityHeaders } from "./headers";
 
 describe("content security policy", () => {
   it("uses a nonce and strict-dynamic behind sign-in", () => {
@@ -23,6 +23,29 @@ describe("content security policy", () => {
   });
   it("allows eval only in development", () => {
     expect(cspFor({ profile: "strict", nonce: "n", dev: true })).toContain("'unsafe-eval'");
+  });
+});
+
+describe("the pay page", () => {
+  it("lets Razorpay's checkout load, frame and connect on the pay page only", () => {
+    const pay = securityHeaders({ pathname: "/app/plan/pay/abc", nonce: "n", dev: false, https: true });
+    expect(pay["Content-Security-Policy"]).toContain("frame-src https://checkout.razorpay.com");
+    expect(pay["Content-Security-Policy"]).toContain("script-src 'self' 'nonce-n' 'strict-dynamic' https://checkout.razorpay.com");
+    expect(pay["Content-Security-Policy"]).toContain("connect-src 'self' https://checkout.razorpay.com https://api.razorpay.com");
+    expect(pay["Cross-Origin-Opener-Policy"]).toBe("same-origin-allow-popups");
+    expect(pay["Permissions-Policy"]).toContain("payment=(self");
+    expect(pay["Content-Security-Policy"]).toContain("frame-ancestors 'none'");
+  });
+  it("keeps the rest of the app locked down", () => {
+    for (const path of ["/app/plan", "/app/orders", "/", "/sign-in"]) {
+      const h = securityHeaders({ pathname: path, nonce: "n", dev: false, https: true });
+      expect(h["Content-Security-Policy"], path).not.toContain("razorpay");
+      expect(h["Content-Security-Policy"], path).not.toContain("frame-src");
+      expect(h["Cross-Origin-Opener-Policy"], path).toBe("same-origin");
+      expect(h["Permissions-Policy"], path).toContain("payment=()");
+    }
+    expect(isCheckoutPath("/app/plan/pay/1")).toBe(true);
+    expect(isCheckoutPath("/app/plan")).toBe(false);
   });
 });
 

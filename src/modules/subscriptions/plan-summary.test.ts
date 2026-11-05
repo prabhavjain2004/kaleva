@@ -96,3 +96,36 @@ describe("summarisePlan", () => {
     expect(s.endsAt).toBeNull();
   });
 });
+
+describe("summarisePlan with autopay on", () => {
+  const auto = { nextChargeAt: at(12) };
+
+  it("says the next charge and that nothing needs doing, instead of asking to renew", () => {
+    const s = summarisePlan({ cores: [{ state: "active", endsAt: at(12), graceEndsAt: null }], config, now, format, autopay: auto });
+    expect(s.detail).toContain("Autopay is on");
+    expect(s.next[0]).toMatchObject({ title: format(at(12)) });
+    expect(s.next[0]?.body).toContain("Autopay charges you for the next 30 days");
+    expect(s.next.map((n) => n.title)).toContain("Stop any time");
+    expect(s.cta).toBe("Pay for extra days");
+  });
+
+  it("keeps the first trial step, then the charge", () => {
+    const s = summarisePlan({ cores: [{ state: "trial", endsAt: at(10), graceEndsAt: null }], config, now, format, autopay: auto });
+    expect(s.next[0]?.title).toBe("Now");
+    expect(s.next).toHaveLength(3);
+  });
+
+  it("does not hide a plan that is already late or paused", () => {
+    const grace = summarisePlan({ cores: [{ state: "grace", endsAt: at(-1), graceEndsAt: at(0.5) }], config, now, format, autopay: auto });
+    expect(grace.state).toBe("grace");
+    expect(grace.detail).not.toContain("Autopay is on");
+    const expired = summarisePlan({ cores: [{ state: "expired", endsAt: at(-3), graceEndsAt: at(-2) }], config, now, format, autopay: auto });
+    expect(expired.state).toBe("expired");
+  });
+
+  it("changes nothing when autopay is off", () => {
+    const off = summarisePlan({ cores: [{ state: "active", endsAt: at(12), graceEndsAt: null }], config, now, format, autopay: null });
+    const none = summarisePlan({ cores: [{ state: "active", endsAt: at(12), graceEndsAt: null }], config, now, format });
+    expect(off).toEqual(none);
+  });
+});

@@ -20,7 +20,9 @@ export async function POST(request: Request): Promise<Response> {
     if (raw.length > MAX_BODY_BYTES) return new Response("Payload too large", { status: 413 });
     const signature =
       request.headers.get("x-kaleva-signature") ?? request.headers.get("x-razorpay-signature");
-    const result = await handleBillingWebhook(raw, signature);
+    // Razorpay sends a unique id with every delivery. It lets a redelivered event be recognised and ignored.
+    const eventId = request.headers.get("x-razorpay-event-id")?.slice(0, 120) || null;
+    const result = await handleBillingWebhook(raw, signature, { eventId });
     return Response.json({ ok: true, outcome: result.outcome }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const { status, body } = toErrorResponse(error);

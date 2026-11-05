@@ -24,9 +24,11 @@ export default function RefundsPage() {
       </LegalSection>
       <LegalSection id="cancel" title="Cancelling">
         <p>
-          You can stop using Kaleva at any time and you will not be charged again unless you choose
-          to buy another period. Nothing renews by itself. After you cancel, your outlet keeps
-          working until the end of the period you already paid for.
+          You can stop using Kaleva at any time. If you pay once, you are not charged again unless
+          you choose to buy another period. If you choose autopay, we charge every 30 days until you
+          stop it, and you can stop it at any time under Your plan. Stopping autopay means no further
+          charges. After you cancel, your outlet keeps working until the end of the period you
+          already paid for.
         </p>
       </LegalSection>
       <LegalSection id="refund" title="Refunds">
@@ -37,6 +39,7 @@ export default function RefundsPage() {
         <p>We do refund in full when:</p>
         <ul className="list-disc pl-6">
           <li>you were charged more than once for the same purchase,</li>
+          <li>an autopay charge was taken after you had already stopped autopay,</li>
           <li>money was taken but the period did not start on your outlet, or</li>
           <li>we charged an amount different from the one shown at checkout.</li>
         </ul>

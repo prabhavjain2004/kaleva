@@ -507,6 +507,60 @@ export const subscriptionPayments = pgTable(
   ],
 );
 
+/**
+ * Autopay: the owner approved the payment provider to charge their account every cycle (PRD section 12). One row is one
+ * subscription at the provider. Each charge it makes becomes an ordinary row in `subscription_payments`, so invoices, paid-through
+ * dates and refunds work exactly as for a one-time payment. This row only remembers what was approved: which outlets and products,
+ * the amount for each cycle, and where the provider has got to. A restaurant has at most one live autopay.
+ */
+export const subscriptionAutopay = pgTable(
+  "subscription_autopay",
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    providerPlanId: text("provider_plan_id"),
+    providerSubscriptionId: text("provider_subscription_id"),
+    /** created (not approved yet), authenticated (approved, first charge to come), active, pending (a charge failed, retrying),
+     *  halted (the provider gave up), cancelled, completed. */
+    status: text("status").notNull().default("created"),
+    /** Stops the same set-up being made twice when a button is pressed twice. */
+    idempotencyKey: text("idempotency_key").notNull(),
+    /** Days of access one charge adds. */
+    periodDays: integer("period_days").notNull().default(30),
+    /** What one charge costs. */
+    amountPaise: paise("amount_paise").notNull(),
+    /** What each charge buys, one entry per outlet and product. Dates are left empty: they are worked out at each charge. */
+    lines: jsonb("lines").$type<PaymentLine[]>().notNull().default(sql`'[]'::jsonb`),
+    chargeCount: integer("charge_count").notNull().default(0),
+    /** When the provider will charge next, as it last told us. */
+    nextChargeAt: timestamp("next_charge_at", { withTimezone: true }),
+    /** The owner asked to stop. The provider stops at the end of the cycle already paid for. */
+    cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
+    createdByUserId: uuid("created_by_user_id"),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex("subscription_autopay_idem_uq").on(t.organizationId, t.idempotencyKey),
+    uniqueIndex("subscription_autopay_provider_sub_uq")
+      .on(t.provider, t.providerSubscriptionId)
+      .where(sql`${t.providerSubscriptionId} is not null`),
+    // One live autopay per restaurant. A set-up that was never approved does not count once it is cancelled.
+    uniqueIndex("subscription_autopay_live_uq")
+      .on(t.organizationId)
+      .where(sql`${t.status} in ('created', 'authenticated', 'active', 'pending')`),
+    index("subscription_autopay_org_idx").on(t.organizationId, t.createdAt),
+    check(
+      "subscription_autopay_status_chk",
+      sql`${t.status} in ('created', 'authenticated', 'active', 'pending', 'halted', 'cancelled', 'completed')`,
+    ),
+    check("subscription_autopay_amount_chk", sql`${t.amountPaise} > 0 and ${t.periodDays} > 0 and ${t.chargeCount} >= 0`),
+    ...tenantPolicies("subscription_autopay"),
+    ...systemPolicies("subscription_autopay"),
+    platformAll("subscription_autopay"),
+  ],
+);
+
 /** Append-only record of money handed back (Tech_8.3.2). */
 export const subscriptionRefunds = pgTable(
   "subscription_refunds",

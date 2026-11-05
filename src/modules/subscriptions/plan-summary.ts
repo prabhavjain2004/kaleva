@@ -35,6 +35,8 @@ export type PlanSummaryInput = {
   config: { trialDays: number; graceHours: number; reminderDays: number[] };
   now: Date;
   format: (d: Date) => string;
+  /** Autopay that will charge again. Left out, or switched off by the owner, it changes nothing. */
+  autopay?: { nextChargeAt: Date | null } | null;
 };
 
 const DAY_MS = 86_400_000;
@@ -42,7 +44,7 @@ const DAY_MS = 86_400_000;
 const hoursWords = (hours: number) => (hours % 24 === 0 && hours >= 24 ? `${hours / 24} day${hours === 24 ? "" : "s"}` : `${hours} hours`);
 const daysWords = (days: number) => `${days} day${days === 1 ? "" : "s"}`;
 
-export function summarisePlan({ cores, config, now, format }: PlanSummaryInput): PlanSummary {
+function summariseBase({ cores, config, now, format }: PlanSummaryInput): PlanSummary {
   const base = { endsAt: null, deadline: null, daysLeft: null, trialProgress: null } as const;
   const window = hoursWords(config.graceHours);
 
@@ -94,7 +96,7 @@ export function summarisePlan({ cores, config, now, format }: PlanSummaryInput):
       badge: "No plan yet",
       title: "No plan is switched on",
       detail: "Choose how long you would like to use Kaleva, then pay to switch it on for your outlets.",
-      next: [{ title: "Choose and pay", body: "Pick your outlets and how many days. You pay once for that time. Nothing renews by itself." }],
+      next: [{ title: "Choose and pay", body: "Pick your outlets and how many days, and pay once. You can also choose to pay automatically every 30 days and stop any time." }],
       cta: "Choose a plan",
     };
   }
@@ -142,5 +144,26 @@ export function summarisePlan({ cores, config, now, format }: PlanSummaryInput):
       { title: format(endsAt), body: `Your time ends. You then have ${window} to pay before new orders pause.` },
     ],
     cta: "Renew",
+  };
+}
+
+/**
+ * The plan summary. With autopay on, a trial or paid plan says what the next charge is and that nothing needs doing, instead of
+ * asking the owner to renew. A plan that is already late or paused is described as it is, because autopay has not saved it.
+ */
+export function summarisePlan(input: PlanSummaryInput): PlanSummary {
+  const base = summariseBase(input);
+  const auto = input.autopay;
+  if (!auto || (base.state !== "trial" && base.state !== "active")) return base;
+  const when = input.format(auto.nextChargeAt ?? base.endsAt ?? input.now);
+  return {
+    ...base,
+    detail: `${base.detail} Autopay is on, so you do not need to renew.`,
+    next: [
+      ...(base.state === "trial" ? [base.next[0]!] : []),
+      { title: when, body: "Autopay charges you for the next 30 days. You do not need to do anything." },
+      { title: "Stop any time", body: "Switch autopay off on this page. You keep every day you have already paid for." },
+    ],
+    cta: "Pay for extra days",
   };
 }

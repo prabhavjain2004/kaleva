@@ -12,6 +12,7 @@ import { formatInZone } from "@/lib/time";
 import { durationLabel } from "@/modules/subscriptions/client";
 import {
   quoteCheckoutAction,
+  startAutopayAction,
   startCheckoutAction,
 } from "@/app/(staff)/app/(shell)/settings/subscription/actions";
 
@@ -33,6 +34,8 @@ export type CheckoutProps = {
   /** Whether the person can pay (the owner) and whether the provider is ready. */
   canPay: boolean;
   providerReady: boolean;
+  /** Whether the provider can charge on a schedule. Only then is "Pay automatically" offered. */
+  autopayAvailable: boolean;
   /** A fresh random value per page load, made on the server. Each attempt adds a number to it. */
   keySeed: string;
 };
@@ -45,6 +48,8 @@ export type CheckoutProps = {
 export function CheckoutBuilder(props: CheckoutProps) {
   const [quote, quoteAction, quoting] = useActionState<ActionState<QuoteView>, FormData>(quoteCheckoutAction, IDLE as ActionState<QuoteView>);
   const [payState, payAction, paying] = useActionState(startCheckoutAction, IDLE);
+  const [autoState, autoAction, startingAuto] = useActionState(startAutopayAction, IDLE);
+  const [mode, setMode] = useState<"once" | "autopay">("once");
   const [attempt, setAttempt] = useState(0);
   const [seen, setSeen] = useState(payState);
   const [days, setDays] = useState(String(props.durations.find((d) => d.durationDays === 30)?.durationDays ?? props.durations[0]?.durationDays ?? 30));
@@ -57,6 +62,8 @@ export function CheckoutBuilder(props: CheckoutProps) {
   const key = `${props.keySeed}-${attempt}`;
 
   const data = quote.status === "ok" ? quote.data : undefined;
+  const autopay = mode === "autopay";
+  const AUTOPAY_DAYS = 30;
 
   if (props.durations.length === 0) {
     return <p className="text-sm text-text-muted">Payment options are not set up yet. Please contact Kaleva.</p>;
@@ -66,6 +73,42 @@ export function CheckoutBuilder(props: CheckoutProps) {
     <form className="flex flex-col gap-8" noValidate>
       <input type="hidden" name="idempotencyKey" value={key} />
       <input type="hidden" name="coreSlug" value={props.coreSlug} />
+
+      {props.autopayAvailable ? (
+        <fieldset className="flex flex-col gap-3">
+          <legend className="mb-1 text-lg font-semibold">How would you like to pay?</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {(
+              [
+                { value: "once", title: "Pay once", body: "Pay for the days you choose. Nothing is charged again until you pay again." },
+                { value: "autopay", title: "Pay automatically", body: "We charge every 30 days from your UPI or card. Stop any time." },
+              ] as const
+            ).map((o) => (
+              <div key={o.value} className="relative">
+                <input
+                  id={`mode-${o.value}`}
+                  type="radio"
+                  name="payMode"
+                  value={o.value}
+                  checked={mode === o.value}
+                  onChange={() => {
+                    setMode(o.value);
+                    if (o.value === "autopay") setDays(String(AUTOPAY_DAYS));
+                  }}
+                  className="peer sr-only"
+                />
+                <label
+                  htmlFor={`mode-${o.value}`}
+                  className="flex min-h-11 cursor-pointer flex-col gap-0.5 rounded-(--card-radius) border border-border bg-surface p-4 peer-checked:border-primary peer-checked:bg-primary-soft peer-focus-visible:ring-2 peer-focus-visible:ring-primary"
+                >
+                  <span className="font-medium">{o.title}</span>
+                  <span className="text-text-muted">{o.body}</span>
+                </label>
+              </div>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
 
       <fieldset className="flex flex-col gap-3">
         <Step number={1} title="Which outlets are you paying for?" legend />
@@ -95,9 +138,20 @@ export function CheckoutBuilder(props: CheckoutProps) {
       </fieldset>
 
       <fieldset className="flex flex-col gap-3">
-        <Step number={2} title="How long?" legend hint="Counted in exact 24-hour days from now, or from when your current time ends if that is later." />
+        <Step
+          number={2}
+          title="How long?"
+          legend
+          hint={
+            autopay
+              ? "Autopay charges for 30 days each time."
+              : "Counted in exact 24-hour days from now, or from when your current time ends if that is later."
+          }
+        />
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {props.durations.map((d) => {
+          {props.durations
+            .filter((d) => !autopay || d.durationDays === AUTOPAY_DAYS)
+            .map((d) => {
             const id = `days-${d.durationDays}`;
             return (
               <div key={d.durationDays} className="relative">
@@ -125,13 +179,24 @@ export function CheckoutBuilder(props: CheckoutProps) {
       </fieldset>
 
       <div className="flex flex-col gap-4">
-        <Step number={3} title="Check the price and pay" />
-        <Field label="Promo code" htmlFor="promoCode" hint="Optional. A promo code applies to this payment only.">
-          <Input id="promoCode" name="promoCode" autoComplete="off" autoCapitalize="characters" maxLength={40} className="sm:max-w-xs" />
-        </Field>
+        <Step number={3} title={autopay ? "Set up autopay" : "Check the price and pay"} />
+        {autopay ? (
+          <div className="rounded-(--card-radius) border border-border bg-surface-muted p-4 text-text-muted">
+            <p>
+              Each time, we charge the full 30-day price of every outlet and product you chose above. The first charge is when your current
+              free time or paid time ends, so you never pay twice for the same days. You approve it once in the next window, and you can stop
+              autopay at any time from this page.
+            </p>
+            <p className="mt-2">Promo codes work with one-time payments only.</p>
+          </div>
+        ) : (
+          <Field label="Promo code" htmlFor="promoCode" hint="Optional. A promo code applies to this payment only.">
+            <Input id="promoCode" name="promoCode" autoComplete="off" autoCapitalize="characters" maxLength={40} className="sm:max-w-xs" />
+          </Field>
+        )}
 
-        <FormMessage state={quote} />
-        {data ? (
+        <FormMessage state={autopay ? autoState : quote} />
+        {!autopay && data ? (
           <div className="rounded-(--card-radius) border border-border bg-surface-muted p-4" aria-live="polite">
             <ul className="flex flex-col gap-2">
               {data.lines.map((l) => (
@@ -167,7 +232,7 @@ export function CheckoutBuilder(props: CheckoutProps) {
           </div>
         ) : null}
 
-        <FormMessage state={payState} />
+        {autopay ? null : <FormMessage state={payState} />}
         {!props.canPay ? (
           <p className="text-text-muted">Only the owner can pay. Ask them to open this page.</p>
         ) : !props.providerReady ? (
@@ -175,12 +240,20 @@ export function CheckoutBuilder(props: CheckoutProps) {
         ) : null}
 
         <div className="flex flex-wrap gap-3">
-          <Button type="submit" variant="outline" formAction={quoteAction} disabled={quoting}>
-            {quoting ? "Working out the price" : "See the price"}
-          </Button>
-          <Button type="submit" formAction={payAction} disabled={!props.canPay || !props.providerReady || paying}>
-            {paying ? "Starting payment" : "Pay"}
-          </Button>
+          {autopay ? (
+            <Button type="submit" formAction={autoAction} disabled={!props.canPay || !props.providerReady || startingAuto}>
+              {startingAuto ? "Setting up autopay" : "Set up autopay"}
+            </Button>
+          ) : (
+            <>
+              <Button type="submit" variant="outline" formAction={quoteAction} disabled={quoting}>
+                {quoting ? "Working out the price" : "See the price"}
+              </Button>
+              <Button type="submit" formAction={payAction} disabled={!props.canPay || !props.providerReady || paying}>
+                {paying ? "Starting payment" : "Pay"}
+              </Button>
+            </>
+          )}
         </div>
       </div>
     </form>

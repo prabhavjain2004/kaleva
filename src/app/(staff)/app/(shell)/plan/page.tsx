@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ActionForm } from "@/components/shared/action-form";
 import { NoAccess, PageHeader } from "@/components/shared/page";
 import { CheckoutBuilder } from "@/components/staff/checkout-builder";
+import { AutopayCard } from "@/components/staff/autopay-card";
+import { PaymentConfirming } from "@/components/staff/payment-confirming";
 import { PlanNext, PlanStatus } from "@/components/staff/plan-status";
 import { canAdminOnly, requireTenantContext } from "@/modules/access";
 import { getBillingOverview, summarisePlan, type BillingOverview } from "@/modules/subscriptions";
@@ -44,7 +47,8 @@ const PAYMENT_STATUS: Record<string, { label: string; tone: "success" | "warning
  * happens next, then what each outlet has, then how to pay, then the payment history. Data export and deletion live under
  * Settings, Your data. Prices and rules come from the catalogue and billing settings a Super Admin edits.
  */
-export default async function PlanPage() {
+export default async function PlanPage({ searchParams }: { searchParams: Promise<{ confirming?: string }> }) {
+  const { confirming } = await searchParams;
   const ctx = await requireTenantContext();
   if (ctx.kind !== "admin") return <NoAccess area="Your plan" />;
   const canManage = canAdminOnly(ctx, "subscription.manage");
@@ -53,19 +57,53 @@ export default async function PlanPage() {
   const addons = overview.products.filter((p) => p.kind === "addon" && p.sellable);
   const monthly = core?.prices.find((p) => p.durationDays === 30) ?? core?.prices[0];
 
+  // The newest payment decides what the owner is told after coming back from the payment window.
+  const latest = overview.payments[0];
+  const waiting = confirming === "1" && (!latest || latest.status === "created" || latest.status === "pending");
+  // After approving autopay, the owner waits for the provider's message that it is switched on.
+  const autopayOn = overview.autopay !== null && overview.autopay.status !== "halted";
+  const autopayWaiting = confirming === "autopay" && !autopayOn;
+
   const summary = summarisePlan({
     cores: overview.outlets.map((o) => o.core).filter((c): c is Product => c !== null),
     config: overview.config,
     now: new Date(),
     format: dateTime,
+    autopay: autopayOn && overview.autopay && !overview.autopay.cancelRequested ? { nextChargeAt: overview.autopay.nextChargeAt } : null,
   });
 
   return (
     <div className="flex flex-col gap-8">
       <PageHeader title="Your plan" description="Where you stand, what happens next, and how to pay." />
 
+      {confirming === "autopay" ? (
+        autopayWaiting ? (
+          <PaymentConfirming />
+        ) : (
+          <Alert tone="success" title="Autopay is on">
+            Thank you. You will be charged every 30 days, and you can stop it any time on this page.
+          </Alert>
+        )
+      ) : null}
+
+      {confirming === "1" ? (
+        waiting ? (
+          <PaymentConfirming />
+        ) : latest?.status === "succeeded" ? (
+          <Alert tone="success" title="Payment received">
+            Thank you. Your plan has been updated.
+          </Alert>
+        ) : latest?.status === "failed" ? (
+          <Alert tone="danger" title="The payment did not go through">
+            {latest.failureReason ?? "Nothing was charged for it."} You can try again below.
+          </Alert>
+        ) : null
+      ) : null}
+
       <PlanStatus summary={summary} canPay={canManage} />
       <PlanNext steps={summary.next} />
+
+      {overview.autopay ? <AutopayCard autopay={overview.autopay} canManage={canManage} /> : null}
 
       <section aria-labelledby="outlets-h" className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
@@ -130,7 +168,7 @@ export default async function PlanPage() {
               Pay or renew
             </h2>
             <p className="max-w-prose text-text-muted">
-              You pay once for the days you choose. Nothing renews by itself.
+              Pay once for the days you choose, or pay automatically every 30 days and stop any time.
               {addons.length > 0 ? ` Add ${addons.map((a) => a.name).join(" or ")} for the outlets that need it.` : ""}
             </p>
           </div>
@@ -149,6 +187,7 @@ export default async function PlanPage() {
                 durations={core.prices}
                 canPay={canManage}
                 providerReady={overview.providerReady}
+                autopayAvailable={overview.autopayAvailable}
                 keySeed={randomUUID().replace(/-/g, "")}
               />
             </CardContent>

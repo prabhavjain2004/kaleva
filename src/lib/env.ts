@@ -98,8 +98,11 @@ const serverSchema = z
     RAZORPAY_KEY_ID: optionalString,
     RAZORPAY_KEY_SECRET: optionalString,
     PHONE_VERIFIER: z.enum(["none", "dev"]).default("none"),
-    /** Subscription billing provider adapter. Only the generic one exists until the provider is chosen (Q8). */
-    BILLING_PROVIDER: z.enum(["generic"]).default("generic"),
+    /**
+     * Subscription billing provider. "generic" is the sandbox and the tests. "razorpay" takes real payments and needs
+     * RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and BILLING_WEBHOOK_SECRET. It is chosen by name only, never from the keys alone.
+     */
+    BILLING_PROVIDER: z.enum(["generic", "razorpay"]).default("generic"),
     /** Shared secret that signs subscription billing webhooks. Without it the webhook route answers 503. */
     BILLING_WEBHOOK_SECRET: optionalString,
     /** Shared secret that signs online customer payment webhooks. Without it the route answers 503. */

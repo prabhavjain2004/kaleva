@@ -84,6 +84,22 @@ export default function TermsPage() {
           </p>
         </section>
         <section
+          aria-labelledby="payments"
+          className="flex flex-col gap-2 rounded-2xl border border-border bg-surface p-5 shadow-sm"
+        >
+          <h2 id="payments" className="text-2xl font-semibold">
+            Paying for Kaleva, and autopay
+          </h2>
+          <p>
+            A restaurant pays for Kaleva for each outlet, for a number of days. Payments are handled
+            by Razorpay, and we never see your card or UPI details. You can pay once, or choose
+            autopay: you approve it once, and we then charge the same amount every 30 days until you
+            stop it. You can stop autopay at any time under Your plan. Stopping it means no further
+            charges, and the days you have already paid for stay. Our refund and cancellation policy
+            says when a payment is refunded.
+          </p>
+        </section>
+        <section
           aria-labelledby="changes"
           className="flex flex-col gap-2 rounded-2xl border border-border bg-surface p-5 shadow-sm"
         >

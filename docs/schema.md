@@ -3,7 +3,7 @@
 Every table in the Kaleva database and every column in each table, with a one-line description of what it is for.
 
 - **Database:** PostgreSQL on Neon, schema `kaleva`.
-- **Size:** 104 tables, 1192 columns, 210 foreign-key constraints (the `__kaleva_migrations` table is included).
+- **Size:** 105 tables, 1208 columns, 211 foreign-key constraints (the `__kaleva_migrations` table is included).
 - **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file is checked against the migrations by `pnpm db:doc-check` (every table, column, type, required flag and primary key compared). Last checked on 2026-11-02, after migration `0033_wave3_assignment_arrays_and_reconciliation`. If a migration changes a table, update the matching section here.
 
 ## How to read this
@@ -34,7 +34,7 @@ Every table in the Kaleva database and every column in each table, with a one-li
 - **Customers and loyalty**: [`org_customers`](#org_customers), [`customer_consents`](#customer_consents), [`loyalty_ledgers`](#loyalty_ledgers), [`loyalty_rules`](#loyalty_rules), [`coupons`](#coupons), [`coupon_redemptions`](#coupon_redemptions), [`guest_feedback`](#guest_feedback), [`customer_bill_links`](#customer_bill_links), [`customer_account_links`](#customer_account_links)
 - **Stock, purchasing and expenses**: [`ingredients`](#ingredients), [`stock_locations`](#stock_locations), [`stock_movements`](#stock_movements), [`recipes`](#recipes), [`suppliers`](#suppliers), [`purchase_orders`](#purchase_orders), [`purchase_order_lines`](#purchase_order_lines), [`supplier_invoices`](#supplier_invoices), [`expense_categories`](#expense_categories), [`expense_entries`](#expense_entries)
 - **Email**: [`email_jobs`](#email_jobs), [`email_unsubscribes`](#email_unsubscribes)
-- **Platform admin and subscriptions**: [`platform_admins`](#platform_admins), [`platform_sessions`](#platform_sessions), [`support_access_grants`](#support_access_grants), [`plans`](#plans), [`plan_prices`](#plan_prices), [`subscriptions`](#subscriptions), [`entitlement_overrides`](#entitlement_overrides), [`feature_flags`](#feature_flags), [`feature_flag_overrides`](#feature_flag_overrides), [`platform_settings`](#platform_settings), [`dashboards`](#dashboards), [`usage_records`](#usage_records), [`subscription_invoices`](#subscription_invoices), [`webhook_events`](#webhook_events), [`tenant_deletions`](#tenant_deletions), [`branch_entitlements`](#branch_entitlements), [`subscription_payments`](#subscription_payments), [`subscription_refunds`](#subscription_refunds), [`promo_codes`](#promo_codes), [`promo_redemptions`](#promo_redemptions), [`staff_pins`](#staff_pins)
+- **Platform admin and subscriptions**: [`platform_admins`](#platform_admins), [`platform_sessions`](#platform_sessions), [`support_access_grants`](#support_access_grants), [`plans`](#plans), [`plan_prices`](#plan_prices), [`subscriptions`](#subscriptions), [`entitlement_overrides`](#entitlement_overrides), [`feature_flags`](#feature_flags), [`feature_flag_overrides`](#feature_flag_overrides), [`platform_settings`](#platform_settings), [`dashboards`](#dashboards), [`usage_records`](#usage_records), [`subscription_invoices`](#subscription_invoices), [`webhook_events`](#webhook_events), [`tenant_deletions`](#tenant_deletions), [`branch_entitlements`](#branch_entitlements), [`subscription_payments`](#subscription_payments), [`subscription_autopay`](#subscription_autopay), [`subscription_refunds`](#subscription_refunds), [`promo_codes`](#promo_codes), [`promo_redemptions`](#promo_redemptions), [`staff_pins`](#staff_pins)
 
 ---
 
@@ -1963,6 +1963,29 @@ A payment for subscription time. Created with the price it was quoted at, and tu
 | `created_by_user_id` | uuid | No |  | The owner who started it. |
 | `note` | text | No |  | For an offline payment: the reference and reason. |
 | `lines` | jsonb | Yes |  | What the payment buys, one entry per outlet and product: names, days, list price, discount and amount, and the paid period once the payment is applied. |
+| `created_at` | timestamptz | Yes |  | When this row was created. |
+| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
+
+### subscription_autopay
+
+Autopay: the owner approved the payment provider to charge their account every cycle. One row is one subscription at the provider. Each charge it makes becomes an ordinary row in `subscription_payments`, so invoices, paid-through dates and refunds work as for a one-time payment. A restaurant has at most one live autopay.
+
+| Column | Type | Required | Key | What it is for |
+|---|---|---|---|---|
+| `id` | uuid | Yes | PK | Unique ID of this row. Sent to the provider as the reference. |
+| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
+| `provider` | text | Yes |  | The payment provider, for example razorpay. |
+| `provider_plan_id` | text | No |  | The provider's plan: the amount and the rhythm. |
+| `provider_subscription_id` | text | No |  | The provider's subscription. Unique per provider. |
+| `status` | text | Yes |  | created (not approved yet), authenticated (approved, first charge to come), active, pending (a charge failed, retrying), halted (the provider gave up), cancelled or completed. |
+| `idempotency_key` | text | Yes |  | Stops the same set-up being made twice. Unique per restaurant. |
+| `period_days` | integer | Yes |  | Days of access one charge adds. |
+| `amount_paise` | bigint (paise) | Yes |  | What one charge costs. |
+| `lines` | jsonb | Yes |  | What each charge buys, one entry per outlet and product. |
+| `charge_count` | integer | Yes |  | How many charges have been applied. |
+| `next_charge_at` | timestamptz | No |  | When the provider will charge next, as it last told us. |
+| `cancel_requested_at` | timestamptz | No |  | When the owner stopped autopay. |
+| `created_by_user_id` | uuid | No |  | The owner who set it up. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 

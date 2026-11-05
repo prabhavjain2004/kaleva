@@ -4,6 +4,7 @@ import type { Tx } from "@/lib/db";
 import { forSystem, withScope } from "@/lib/db/scope";
 import { serverEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
+import { isUuid } from "@/lib/id";
 import { defineService } from "@/lib/http/pipeline";
 import { logger } from "@/lib/observability/logger";
 import { idempotencyRecords } from "@/lib/idempotency/schema";
@@ -22,7 +23,10 @@ import {
   getBillingProvider,
   markWebhookProcessed,
   recordWebhookEvent,
+  type BillingProvider,
   type NormalisedBillingEvent,
+  type ParsedBillingEvent,
+  type WebhookMeta,
 } from "./billing-provider";
 import { readBillingConfig, type BillingConfig } from "./config";
 import { recordEntitlementEvent } from "./events";
@@ -45,6 +49,7 @@ import {
   promoCodes,
   promoRedemptions,
   type PaymentLine,
+  subscriptionAutopay,
   subscriptionPayments,
   subscriptionRefunds,
   subscriptions,
@@ -621,10 +626,481 @@ export const createCheckout = defineService(
   },
 );
 
+/* ---------- Autopay ---------- */
+
+/** One autopay charge adds this many days. It matches the 30-day period an outlet is paid for. */
+export const AUTOPAY_DAYS = 30;
+
+const LIVE_AUTOPAY = ["created", "authenticated", "active", "pending"] as const;
+
+export type AutopayView = {
+  id: string;
+  status: "authenticated" | "active" | "pending" | "halted";
+  amountPaise: number;
+  periodDays: number;
+  nextChargeAt: Date | null;
+  /** The owner switched autopay off. It carries on until the end of the cycle that is already paid for. */
+  cancelRequested: boolean;
+  chargeCount: number;
+  lines: { branchName: string; productName: string }[];
+};
+
+/** The autopay a restaurant has now, if any: approved, charging, retrying after a failure, or given up on by the provider. */
+export async function readAutopayView(tx: Tx, organizationId: string): Promise<AutopayView | null> {
+  const [row] = await tx
+    .select()
+    .from(subscriptionAutopay)
+    .where(
+      and(
+        eq(subscriptionAutopay.organizationId, organizationId),
+        inArray(subscriptionAutopay.status, ["authenticated", "active", "pending", "halted"]),
+      ),
+    )
+    .orderBy(desc(subscriptionAutopay.createdAt))
+    .limit(1);
+  if (!row) return null;
+  return {
+    id: row.id,
+    status: row.status as AutopayView["status"],
+    amountPaise: row.amountPaise,
+    periodDays: row.periodDays,
+    nextChargeAt: row.nextChargeAt,
+    cancelRequested: row.cancelRequestedAt !== null,
+    chargeCount: row.chargeCount,
+    lines: row.lines.map((l) => ({ branchName: l.branchName, productName: l.productName })),
+  };
+}
+
+/**
+ * Sets up autopay for the outlets and products the owner chose. The amount of one charge is the full 30-day price of each line,
+ * worked out here from the catalogue. The owner then approves it in the provider's own window; nothing is charged and no time is
+ * added until the provider confirms by webhook. Promo codes are for one-time payments only. A restaurant has one autopay at a
+ * time: to change what it covers, stop it and set it up again.
+ */
+export const startAutopay = defineService(
+  "subscriptions.startAutopay",
+  async (ctx: TenantContext, raw: unknown, idempotencyKey: string): Promise<{ autopayId: string; checkoutUrl: string }> => {
+    assertOwner(ctx);
+    if (!KEY_PATTERN.test(idempotencyKey)) throw AppError.validation("Try again.");
+    const input = parseCheckout(raw);
+    if (input.promoCode) {
+      throw AppError.validation("Promo codes work with one-time payments. Remove the code to set up autopay.", {
+        promoCode: ["Remove the code to set up autopay."],
+      });
+    }
+    if (input.lines.some((l) => l.durationDays !== AUTOPAY_DAYS)) {
+      throw AppError.validation(`Autopay is for ${AUTOPAY_DAYS} days at a time. Choose ${AUTOPAY_DAYS} days.`);
+    }
+    const provider = getBillingProvider();
+    const now = new Date();
+
+    const created = await forTenant(ctx, async (tx) => {
+      const [existing] = await tx
+        .select()
+        .from(subscriptionAutopay)
+        .where(and(eq(subscriptionAutopay.organizationId, ctx.orgId), eq(subscriptionAutopay.idempotencyKey, idempotencyKey)))
+        .limit(1);
+      if (existing) return { row: existing, fresh: false as const, startAt: null };
+
+      const config = await readBillingConfig(tx);
+      const quote = await buildQuote(tx, ctx.orgId, reachableBranchIds(ctx), input, now, config);
+      if (!provider.supportsAutopay || !provider.createAutopay || !provider.checkoutAvailable()) {
+        throw new AppError("unavailable", "Autopay is not available yet. You can pay once instead.");
+      }
+      const [live] = await tx
+        .select({ id: subscriptionAutopay.id })
+        .from(subscriptionAutopay)
+        .where(and(eq(subscriptionAutopay.organizationId, ctx.orgId), inArray(subscriptionAutopay.status, ["authenticated", "active", "pending"])))
+        .limit(1);
+      if (live) throw AppError.rule("Autopay is already on for this restaurant. Stop it first if you want to change what it covers.");
+      // A set-up that was never approved is dropped, so the owner can start again.
+      await tx
+        .update(subscriptionAutopay)
+        .set({ status: "cancelled", updatedAt: now })
+        .where(and(eq(subscriptionAutopay.organizationId, ctx.orgId), eq(subscriptionAutopay.status, "created")));
+
+      const lines: PaymentLine[] = quote.rawLines.map((l) => ({
+        branchId: l.branchId,
+        productId: l.productId,
+        productSlug: l.productSlug,
+        productName: l.productName,
+        branchName: l.branchName,
+        days: AUTOPAY_DAYS,
+        listPricePaise: l.listPricePaise,
+        discountPaise: 0,
+        amountPaise: l.listPricePaise,
+        periodStart: null,
+        periodEnd: null,
+      }));
+      const amountPaise = lines.reduce((sum, l) => sum + l.amountPaise, 0);
+      if (amountPaise <= 0) throw AppError.rule("There is nothing to charge. Choose the outlets and products you want to pay for.");
+
+      const [row] = await tx
+        .insert(subscriptionAutopay)
+        .values({
+          organizationId: ctx.orgId,
+          provider: provider.name,
+          status: "created",
+          idempotencyKey,
+          periodDays: AUTOPAY_DAYS,
+          amountPaise,
+          lines,
+          createdByUserId: ctx.userId,
+        })
+        .returning();
+      if (!row) throw new Error("Autopay insert returned no row");
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "billing.autopay_started",
+        entity: { type: "subscription_autopay", id: row.id },
+        after: { amountPaise, outlets: new Set(lines.map((l) => l.branchId)).size },
+      });
+      // The first charge waits for the soonest end of a trial or paid period among the chosen outlets, so nothing is paid twice for the same days.
+      const ends = (await loadOrganizationAccess(tx, ctx.orgId, reachableBranchIds(ctx), now)).outlets
+        .filter((o) => lines.some((l) => l.branchId === o.branchId))
+        .map((o) => (o.core && (o.core.state === "trial" || o.core.state === "active") ? o.core.endsAt : null))
+        .filter((d): d is Date => d !== null);
+      const startAt = ends.length > 0 ? new Date(Math.min(...ends.map((d) => d.getTime()))) : null;
+      return { row, fresh: true as const, startAt };
+    });
+
+    const row = created.row;
+    const checkoutUrl = `/app/plan/pay/autopay/${row.id}`;
+    if (!created.fresh) return { autopayId: row.id, checkoutUrl };
+    try {
+      const made = await provider.createAutopay!({
+        autopayId: row.id,
+        organizationId: ctx.orgId,
+        amountPaise: row.amountPaise,
+        periodDays: row.periodDays,
+        startAt: created.startAt,
+        description: "Kaleva subscription",
+      });
+      await forTenant(ctx, (tx) =>
+        tx
+          .update(subscriptionAutopay)
+          .set({ providerPlanId: made.providerPlanId, providerSubscriptionId: made.providerSubscriptionId, updatedAt: new Date() })
+          .where(eq(subscriptionAutopay.id, row.id)),
+      );
+      return { autopayId: row.id, checkoutUrl };
+    } catch (error) {
+      // Nothing was set up at the provider, so the attempt is closed and the owner can try again.
+      await forTenant(ctx, (tx) =>
+        tx.update(subscriptionAutopay).set({ status: "cancelled", updatedAt: new Date() }).where(eq(subscriptionAutopay.id, row.id)),
+      ).catch(() => undefined);
+      throw error;
+    }
+  },
+);
+
+/**
+ * Stops autopay, at once. The provider is told first, and Kaleva shows autopay as off only after the provider has confirmed, so it
+ * can never look stopped while still able to charge. If the provider cannot be reached, the owner is told and autopay stays on. The
+ * owner keeps every day already paid for: access is decided by the paid-through dates, not by the schedule. Only the owner can do this.
+ */
+export const cancelAutopay = defineService(
+  "subscriptions.cancelAutopay",
+  async (ctx: TenantContext): Promise<{ stopped: true }> => {
+    assertOwner(ctx);
+    const provider = getBillingProvider();
+    const found = await forTenant(ctx, async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(subscriptionAutopay)
+        .where(and(eq(subscriptionAutopay.organizationId, ctx.orgId), inArray(subscriptionAutopay.status, [...LIVE_AUTOPAY, "halted"])))
+        .orderBy(desc(subscriptionAutopay.createdAt))
+        .limit(1);
+      return row ?? null;
+    });
+    if (!found) throw AppError.notFound("Autopay is not switched on.");
+
+    if (found.providerSubscriptionId) {
+      try {
+        if (!provider.cancelAutopay) throw new AppError("unavailable", "We could not stop autopay just now. Please contact us at info@nexgenfc.tech.");
+        await provider.cancelAutopay(found.providerSubscriptionId);
+      } catch (error) {
+        // One the owner never approved can only be cleaned up later, if it is approved after all. Any other failure is shown, and autopay stays on.
+        if (found.status !== "created") throw error;
+      }
+    }
+    const now = new Date();
+    await forTenant(ctx, async (tx) => {
+      await tx
+        .update(subscriptionAutopay)
+        .set({ status: "cancelled", cancelRequestedAt: now, updatedAt: now })
+        .where(eq(subscriptionAutopay.id, found.id));
+      await audit(tx, {
+        organizationId: ctx.orgId,
+        actor: { type: "staff", id: ctx.userId },
+        action: "billing.autopay_stopped",
+        entity: { type: "subscription_autopay", id: found.id },
+        after: { previousStatus: found.status },
+      });
+    });
+    return { stopped: true };
+  },
+);
+
+export type AutopaySessionView =
+  | { state: "ready"; autopayId: string; subscriptionId: string; amountPaise: number; keyId: string; description: string }
+  | { state: "done" };
+
+/**
+ * What the pay page needs to open the provider's window for the owner to approve autopay: the subscription the server made, the
+ * amount of one charge, and the public key id (never the secret). Only the owner of the restaurant it belongs to can read it.
+ */
+export const getAutopayCheckoutSession = defineService(
+  "subscriptions.getAutopayCheckoutSession",
+  async (ctx: TenantContext, autopayId: string): Promise<AutopaySessionView> => {
+    assertOwner(ctx);
+    if (!isUuid(autopayId)) throw AppError.notFound("We could not find that autopay.");
+    const keyId = serverEnv().RAZORPAY_KEY_ID;
+    return forTenant(ctx, async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(subscriptionAutopay)
+        .where(and(eq(subscriptionAutopay.id, autopayId), eq(subscriptionAutopay.organizationId, ctx.orgId)))
+        .limit(1);
+      if (!row) throw AppError.notFound("We could not find that autopay.");
+      if (row.status === "authenticated" || row.status === "active" || row.status === "pending") return { state: "done" as const };
+      if (row.status !== "created" || row.provider !== "razorpay" || !row.providerSubscriptionId || !keyId) {
+        throw AppError.notFound("We could not find that autopay.");
+      }
+      return {
+        state: "ready" as const,
+        autopayId: row.id,
+        subscriptionId: row.providerSubscriptionId,
+        amountPaise: row.amountPaise,
+        keyId,
+        description: "Kaleva subscription, charged every 30 days. Stop any time.",
+      };
+    });
+  },
+);
+
+type AutopayStatusEvent = Extract<NormalisedBillingEvent, { type: "autopay.status" }>;
+type AutopayChargeEvent = Extract<NormalisedBillingEvent, { type: "autopay.charged" }>;
+
+/** Statuses an autopay can never leave, so a late message from the provider cannot bring it back. */
+const FINAL_AUTOPAY = new Set(["cancelled", "completed"]);
+
+/** Marks a payment row that was taken after autopay was stopped. It adds no time and is refunded. */
+const STOPPED_CHARGE_NOTE = "autopay-charge-after-stop";
+
+/**
+ * Records where the provider says an autopay has got to. A failed charge also tells the owner, once. If the owner had already
+ * dropped or stopped this autopay but the provider now says it is live (an approval that came in late), it is stopped at the
+ * provider, so it can never charge.
+ */
+async function applyAutopayStatus(tx: Tx, event: AutopayStatusEvent): Promise<Applied> {
+  const [auto] = await tx
+    .select()
+    .from(subscriptionAutopay)
+    .where(and(eq(subscriptionAutopay.id, event.autopayId), eq(subscriptionAutopay.organizationId, event.organizationId)))
+    .for("update");
+  if (!auto) return { outcome: "ignored" };
+  if (FINAL_AUTOPAY.has(auto.status)) {
+    const live = event.status === "authenticated" || event.status === "active" || event.status === "pending";
+    if (auto.status === "cancelled" && live && auto.providerSubscriptionId) {
+      await audit(tx, {
+        organizationId: auto.organizationId,
+        actor: { type: "system" },
+        action: "billing.autopay_zombie_stopped",
+        entity: { type: "subscription_autopay", id: auto.id },
+        after: { providerStatus: event.status },
+      });
+      return { outcome: "applied", followUp: { kind: "cancel_subscription", providerSubscriptionId: auto.providerSubscriptionId } };
+    }
+    return { outcome: "ignored" };
+  }
+  const now = new Date();
+  await tx
+    .update(subscriptionAutopay)
+    .set({ status: event.status, nextChargeAt: event.nextChargeAt ?? auto.nextChargeAt, updatedAt: now })
+    .where(eq(subscriptionAutopay.id, auto.id));
+  await audit(tx, {
+    organizationId: auto.organizationId,
+    actor: { type: "system" },
+    action: "billing.autopay_status",
+    entity: { type: "subscription_autopay", id: auto.id },
+    before: { status: auto.status },
+    after: { status: event.status },
+  });
+  if (event.status === "halted") {
+    await sendBillingNotice(tx, auto.organizationId, "payment_failed", `autopay-halted:${auto.id}`, null);
+  }
+  return { outcome: "applied" };
+}
+
+/**
+ * One autopay charge succeeded. It becomes an ordinary payment (so the invoice, the paid-through dates and refunds all work as for
+ * a one-time payment), and is applied once: the provider's payment id is unique, so a repeated message finds it and does nothing.
+ * The amount must equal what the owner approved, or no time is added.
+ *
+ * A charge that arrives after the owner stopped autopay adds no time and is refunded in full, automatically. If the refund cannot
+ * be made now, the event fails and the provider delivers it again, so the refund is tried again until it goes through.
+ */
+async function applyAutopayCharge(tx: Tx, event: AutopayChargeEvent): Promise<Applied> {
+  const [auto] = await tx
+    .select()
+    .from(subscriptionAutopay)
+    .where(and(eq(subscriptionAutopay.id, event.autopayId), eq(subscriptionAutopay.organizationId, event.organizationId)))
+    .for("update");
+  if (!auto) return { outcome: "ignored" };
+  const stopped = FINAL_AUTOPAY.has(auto.status) || auto.cancelRequestedAt !== null;
+  const refundOf = (paymentId: string): FollowUp => ({
+    kind: "refund",
+    organizationId: auto.organizationId,
+    paymentId,
+    providerPaymentId: event.providerPaymentId,
+    amountPaise: event.amountPaise,
+  });
+
+  const [already] = await tx
+    .select({ id: subscriptionPayments.id, status: subscriptionPayments.status, note: subscriptionPayments.note })
+    .from(subscriptionPayments)
+    .where(and(eq(subscriptionPayments.provider, auto.provider), eq(subscriptionPayments.providerPaymentId, event.providerPaymentId)))
+    .limit(1);
+  if (already) {
+    // A charge taken after the stop whose refund did not go through yet: try the refund again.
+    if (already.note === STOPPED_CHARGE_NOTE && already.status === "pending") return { outcome: "applied", followUp: refundOf(already.id) };
+    return { outcome: "applied" };
+  }
+
+  if (stopped) {
+    logger.warn("autopay charge arrived after autopay was stopped", { autopayId: auto.id });
+    const [late] = await tx
+      .insert(subscriptionPayments)
+      .values({
+        organizationId: auto.organizationId,
+        provider: auto.provider,
+        providerPaymentId: event.providerPaymentId,
+        method: "upi",
+        status: "pending",
+        idempotencyKey: `autopay-${event.providerPaymentId}`,
+        listTotalPaise: event.amountPaise,
+        discountPaise: 0,
+        totalPaise: event.amountPaise,
+        failureReason: "Taken after autopay was stopped. Being refunded.",
+        note: STOPPED_CHARGE_NOTE,
+        lines: [],
+      })
+      .onConflictDoNothing()
+      .returning({ id: subscriptionPayments.id });
+    if (!late) return { outcome: "applied" };
+    await audit(tx, {
+      organizationId: auto.organizationId,
+      actor: { type: "system" },
+      action: "billing.autopay_charge_after_stop",
+      entity: { type: "subscription_autopay", id: auto.id },
+      after: { amountPaise: event.amountPaise, providerPaymentId: event.providerPaymentId },
+    });
+    return { outcome: "applied", followUp: refundOf(late.id) };
+  }
+
+  if (event.amountPaise !== auto.amountPaise) {
+    logger.warn("autopay charge differs from what was approved", { autopayId: auto.id });
+    await audit(tx, {
+      organizationId: auto.organizationId,
+      actor: { type: "system" },
+      action: "billing.autopay_amount_mismatch",
+      entity: { type: "subscription_autopay", id: auto.id },
+      after: { approvedPaise: auto.amountPaise, chargedPaise: event.amountPaise },
+    });
+    return { outcome: "ignored" };
+  }
+
+  const [pay] = await tx
+    .insert(subscriptionPayments)
+    .values({
+      organizationId: auto.organizationId,
+      provider: auto.provider,
+      providerPaymentId: event.providerPaymentId,
+      method: "upi",
+      status: "pending",
+      idempotencyKey: `autopay-${event.providerPaymentId}`,
+      listTotalPaise: auto.amountPaise,
+      discountPaise: 0,
+      totalPaise: auto.amountPaise,
+      createdByUserId: auto.createdByUserId,
+      lines: auto.lines.map((l) => ({ ...l, periodStart: null, periodEnd: null })),
+    })
+    .onConflictDoNothing()
+    .returning();
+  if (!pay) return { outcome: "applied" };
+
+  const outcome = await applyPaymentSuccess(tx, pay.id, {
+    organizationId: auto.organizationId,
+    providerPaymentId: event.providerPaymentId,
+    amountPaise: event.amountPaise,
+    actor: { type: "system" },
+  });
+  await tx
+    .update(subscriptionAutopay)
+    .set({
+      status: "active",
+      chargeCount: auto.chargeCount + 1,
+      nextChargeAt: event.nextChargeAt ?? auto.nextChargeAt,
+      updatedAt: new Date(),
+    })
+    .where(eq(subscriptionAutopay.id, auto.id));
+  return { outcome: outcome === "applied" || outcome === "duplicate" ? "applied" : "ignored" };
+}
+
+/* ---------- The pay page ---------- */
+
+export type CheckoutSessionView =
+  | { state: "ready"; paymentId: string; orderId: string; amountPaise: number; keyId: string; description: string }
+  | { state: "paid" };
+
+/**
+ * What the pay page needs to open Razorpay's checkout for one payment: the order the server made, the amount the server worked
+ * out, and the public key id (never the secret). Only the owner of the restaurant the payment belongs to can read it. A payment
+ * that is already paid says so, and one that is not Razorpay's, or has no order, is not found.
+ */
+export const getCheckoutSession = defineService(
+  "subscriptions.getCheckoutSession",
+  async (ctx: TenantContext, paymentId: string): Promise<CheckoutSessionView> => {
+    assertOwner(ctx);
+    if (!isUuid(paymentId)) throw AppError.notFound("We could not find that payment.");
+    const keyId = serverEnv().RAZORPAY_KEY_ID;
+    return forTenant(ctx, async (tx) => {
+      const [pay] = await tx
+        .select()
+        .from(subscriptionPayments)
+        .where(and(eq(subscriptionPayments.id, paymentId), eq(subscriptionPayments.organizationId, ctx.orgId)))
+        .limit(1);
+      if (!pay) throw AppError.notFound("We could not find that payment.");
+      if (pay.appliedAt || pay.status === "succeeded") return { state: "paid" as const };
+      if (pay.provider !== "razorpay" || !pay.providerOrderId || !keyId || (pay.status !== "pending" && pay.status !== "failed")) {
+        throw AppError.notFound("We could not find that payment.");
+      }
+      return {
+        state: "ready" as const,
+        paymentId: pay.id,
+        orderId: pay.providerOrderId,
+        amountPaise: pay.totalPaise,
+        keyId,
+        description: "Kaleva subscription",
+      };
+    });
+  },
+);
+
 /* ---------- Webhooks ---------- */
 
-async function applyEvent(event: NormalisedBillingEvent): Promise<"applied" | "ignored"> {
-  return withScope(systemScope(event.organizationId), async (tx) => {
+/**
+ * Things to do after an event has been recorded, outside the database transaction because they call the provider. They run
+ * before the event is marked processed, so a failure makes the provider deliver the event again and they are tried again.
+ */
+type FollowUp =
+  | { kind: "cancel_subscription"; providerSubscriptionId: string }
+  | { kind: "refund"; organizationId: string; paymentId: string; providerPaymentId: string; amountPaise: number };
+type Applied = { outcome: "applied" | "ignored"; followUp?: FollowUp };
+
+async function applyEvent(event: NormalisedBillingEvent): Promise<Applied> {
+  return withScope(systemScope(event.organizationId), async (tx): Promise<Applied> => {
     switch (event.type) {
       case "payment.succeeded": {
         const outcome = await applyPaymentSuccess(tx, event.paymentId, {
@@ -633,11 +1109,11 @@ async function applyEvent(event: NormalisedBillingEvent): Promise<"applied" | "i
           amountPaise: event.amountPaise,
           actor: { type: "system" },
         });
-        return outcome === "applied" || outcome === "duplicate" ? "applied" : "ignored";
+        return { outcome: outcome === "applied" || outcome === "duplicate" ? "applied" : "ignored" };
       }
       case "payment.failed": {
         const failed = await markPaymentFailed(tx, event.organizationId, event.paymentId, event.reason);
-        return failed ? "applied" : "ignored";
+        return { outcome: failed ? "applied" : "ignored" };
       }
       case "payment.refunded": {
         const [pay] = await tx
@@ -645,12 +1121,96 @@ async function applyEvent(event: NormalisedBillingEvent): Promise<"applied" | "i
           .from(subscriptionPayments)
           .where(and(eq(subscriptionPayments.id, event.paymentId), eq(subscriptionPayments.organizationId, event.organizationId)))
           .for("update");
-        if (!pay) return "ignored";
+        if (!pay) return { outcome: "ignored" };
         await recordRefundRow(tx, pay, { amountPaise: event.amountPaise, reason: "Refunded by the payment provider", providerRefundId: event.providerRefundId, actor: { type: "system" }, revokeAccess: false });
-        return "applied";
+        return { outcome: "applied" };
       }
+      case "autopay.status":
+        return applyAutopayStatus(tx, event);
+      case "autopay.charged":
+        return applyAutopayCharge(tx, event);
     }
   });
+}
+
+/** Runs what an event asked for after its record is safe. A failure here is thrown, so the provider delivers the event again. */
+async function runFollowUp(provider: BillingProvider, followUp: FollowUp): Promise<void> {
+  if (followUp.kind === "cancel_subscription") {
+    if (!provider.cancelAutopay) throw new Error("This provider cannot stop autopay");
+    await provider.cancelAutopay(followUp.providerSubscriptionId);
+    return;
+  }
+  if (!provider.refundPayment) throw new Error("This provider cannot refund");
+  const refund = await provider.refundPayment(followUp.providerPaymentId, followUp.amountPaise, `autopay-stop-${followUp.paymentId}`);
+  await withScope(systemScope(followUp.organizationId), async (tx) => {
+    const [pay] = await tx
+      .select()
+      .from(subscriptionPayments)
+      .where(and(eq(subscriptionPayments.id, followUp.paymentId), eq(subscriptionPayments.organizationId, followUp.organizationId)))
+      .for("update");
+    if (!pay || pay.refundedPaise >= pay.totalPaise) return;
+    await recordRefundRow(tx, pay, {
+      amountPaise: followUp.amountPaise,
+      reason: "Autopay had been stopped, so this charge was refunded automatically",
+      providerRefundId: refund.providerRefundId,
+      actor: { type: "system" },
+      revokeAccess: false,
+    });
+    await tx
+      .update(subscriptionPayments)
+      .set({ failureReason: "Taken after autopay was stopped. Refunded in full.", updatedAt: new Date() })
+      .where(eq(subscriptionPayments.id, pay.id));
+  });
+}
+
+/**
+ * Finds the restaurant and payment an event is about, from the provider's own order or payment id. The lookup is by what the
+ * provider sent, inside the provider's own rows, so an event can only ever touch a payment that this provider order was made for.
+ */
+async function resolveEvent(providerName: string, event: ParsedBillingEvent): Promise<NormalisedBillingEvent | null> {
+  if (!("ref" in event)) return event;
+  if (event.type === "autopay.status" || event.type === "autopay.charged") {
+    const subscriptionId = event.ref.providerSubscriptionId;
+    if (!subscriptionId) return null;
+    const [auto] = await forSystem((tx) =>
+      tx
+        .select({ id: subscriptionAutopay.id, organizationId: subscriptionAutopay.organizationId })
+        .from(subscriptionAutopay)
+        .where(and(eq(subscriptionAutopay.provider, providerName), eq(subscriptionAutopay.providerSubscriptionId, subscriptionId)))
+        .limit(1),
+    );
+    if (!auto) return null;
+    const scope = { id: event.id, organizationId: auto.organizationId, autopayId: auto.id };
+    return event.type === "autopay.status"
+      ? { ...scope, type: "autopay.status", status: event.status, nextChargeAt: event.nextChargeAt }
+      : { ...scope, type: "autopay.charged", providerPaymentId: event.providerPaymentId, amountPaise: event.amountPaise, nextChargeAt: event.nextChargeAt };
+  }
+  const { orderId, providerPaymentId } = event.ref;
+  const match = orderId
+    ? eq(subscriptionPayments.providerOrderId, orderId)
+    : providerPaymentId
+      ? eq(subscriptionPayments.providerPaymentId, providerPaymentId)
+      : null;
+  if (!match) return null;
+  const [row] = await forSystem((tx) =>
+    tx
+      .select({ id: subscriptionPayments.id, organizationId: subscriptionPayments.organizationId })
+      .from(subscriptionPayments)
+      .where(and(eq(subscriptionPayments.provider, providerName), match))
+      .limit(1),
+  );
+  if (!row) return null;
+  const base = { id: event.id, organizationId: row.organizationId, paymentId: row.id };
+  switch (event.type) {
+    case "payment.succeeded":
+      return { ...base, type: "payment.succeeded", providerPaymentId: event.providerPaymentId, amountPaise: event.amountPaise };
+    case "payment.failed":
+      return { ...base, type: "payment.failed", reason: event.reason };
+    case "payment.refunded":
+      return { ...base, type: "payment.refunded", providerRefundId: event.providerRefundId, amountPaise: event.amountPaise };
+    default:
+      return null;
+  }
 }
 
 export type WebhookResult =
@@ -664,15 +1224,16 @@ export type WebhookResult =
  */
 export const handleBillingWebhook = defineService(
   "subscriptions.handleBillingWebhook",
-  async (rawBody: string, signature: string | null): Promise<WebhookResult> => {
+  async (rawBody: string, signature: string | null, meta: WebhookMeta = { eventId: null }): Promise<WebhookResult> => {
     const secret = serverEnv().BILLING_WEBHOOK_SECRET;
     if (!secret) throw new AppError("unavailable", "Billing webhooks are not configured.");
     const provider = getBillingProvider();
     if (!signature || !provider.verifyWebhookSignature(rawBody, signature, secret)) {
       throw AppError.unauthenticated("The signature is not valid.");
     }
-    const event = provider.parseWebhook(rawBody);
-    if (!event) return { outcome: "unparsed" };
+    const parsed = provider.parseWebhook(rawBody, meta);
+    if (!parsed) return { outcome: "unparsed" };
+    const event = parsed;
 
     const recorded = await forSystem((tx) =>
       recordWebhookEvent(tx, { provider: provider.name, eventId: event.id, eventType: event.type, payload: rawBody }),
@@ -680,9 +1241,13 @@ export const handleBillingWebhook = defineService(
     if (recorded.status === "processed") return { outcome: "duplicate", eventId: event.id };
 
     try {
-      const outcome = await applyEvent(event);
+      // An event that names the provider's own order or payment is matched to Kaleva's payment here. One that matches nothing of
+      // ours (another product on the same Razorpay account, say) is ignored.
+      const resolved = await resolveEvent(provider.name, event);
+      const applied: Applied = resolved ? await applyEvent(resolved) : { outcome: "ignored" };
+      if (applied.followUp) await runFollowUp(provider, applied.followUp);
       await forSystem((tx) => markWebhookProcessed(tx, recorded.id));
-      return { outcome, eventId: event.id };
+      return { outcome: applied.outcome, eventId: event.id };
     } catch (error) {
       await forSystem((tx) =>
         markWebhookProcessed(tx, recorded.id, error instanceof Error ? error.message.slice(0, 500) : "failed"),
@@ -707,6 +1272,15 @@ export async function recordRefundRow(
   },
 ): Promise<"recorded" | "duplicate"> {
   if (input.amountPaise <= 0) throw AppError.validation("Enter an amount above zero.");
+  // The provider tells us about a refund we may have made ourselves. Recognise it before the amount check, so it is not counted twice.
+  if (input.providerRefundId) {
+    const [known] = await tx
+      .select({ id: subscriptionRefunds.id })
+      .from(subscriptionRefunds)
+      .where(and(eq(subscriptionRefunds.paymentId, pay.id), eq(subscriptionRefunds.providerRefundId, input.providerRefundId)))
+      .limit(1);
+    if (known) return "duplicate";
+  }
   if (pay.refundedPaise + input.amountPaise > pay.totalPaise) {
     throw AppError.rule("A refund cannot be more than what was paid.");
   }
@@ -823,6 +1397,10 @@ export type BillingOverview = {
     lines: { branchName: string; productName: string; days: number; periodEnd: Date | null }[];
   }>;
   providerReady: boolean;
+  /** Whether the provider can charge on a schedule, so the pay form may offer autopay. */
+  autopayAvailable: boolean;
+  /** The autopay the restaurant has now, if any. */
+  autopay: AutopayView | null;
 };
 
 export const getBillingOverview = defineService(
@@ -871,6 +1449,8 @@ export const getBillingOverview = defineService(
           lines: readLines(p.lines).map((l) => ({ branchName: l.branchName, productName: l.productName, days: l.days, periodEnd: l.periodEnd })),
         })),
         providerReady: provider.checkoutAvailable(),
+        autopayAvailable: provider.supportsAutopay && provider.checkoutAvailable(),
+        autopay: await readAutopayView(tx, ctx.orgId),
       };
     });
   },

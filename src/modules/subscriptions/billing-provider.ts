@@ -1,8 +1,9 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { serverEnv } from "@/lib/env";
 import { devUiEnabled } from "@/lib/flags";
+import { RazorpayBillingProvider } from "./razorpay-provider";
+import { verifyHmacSignature } from "./webhook-signature";
 import { webhookEvents } from "./schema";
 
 /**
@@ -39,7 +40,47 @@ export type NormalisedBillingEvent =
       paymentId: string;
       providerRefundId: string;
       amountPaise: number;
+    }
+  | {
+      id: string;
+      type: "autopay.status";
+      organizationId: string;
+      /** Kaleva's id for the autopay. */
+      autopayId: string;
+      status: AutopayEventStatus;
+      nextChargeAt: Date | null;
+    }
+  | {
+      id: string;
+      type: "autopay.charged";
+      organizationId: string;
+      autopayId: string;
+      providerPaymentId: string;
+      amountPaise: number;
+      nextChargeAt: Date | null;
     };
+
+/** Where the provider says an autopay has got to. */
+export type AutopayEventStatus = "authenticated" | "active" | "pending" | "halted" | "cancelled" | "completed";
+
+/**
+ * How a provider names the payment an event is about, when the event carries the provider's own ids and not Kaleva's. The
+ * server looks the payment up by these ids, so an event can only ever touch a payment that this provider order was made for.
+ */
+export type ProviderRef = { orderId?: string; providerPaymentId?: string; providerSubscriptionId?: string };
+
+/** An event whose restaurant and payment are not known yet: they are found from `ref` before the event is applied. */
+export type UnresolvedBillingEvent =
+  | { id: string; type: "payment.succeeded"; ref: ProviderRef; providerPaymentId: string; amountPaise: number }
+  | { id: string; type: "payment.failed"; ref: ProviderRef; reason: string | null }
+  | { id: string; type: "payment.refunded"; ref: ProviderRef; providerRefundId: string; amountPaise: number }
+  | { id: string; type: "autopay.status"; ref: ProviderRef; status: AutopayEventStatus; nextChargeAt: Date | null }
+  | { id: string; type: "autopay.charged"; ref: ProviderRef; providerPaymentId: string; amountPaise: number; nextChargeAt: Date | null };
+
+export type ParsedBillingEvent = NormalisedBillingEvent | UnresolvedBillingEvent;
+
+/** What the webhook route passes along besides the body: the provider's unique id for this delivery, if it sends one. */
+export type WebhookMeta = { eventId: string | null };
 
 export interface PaymentOrderInput {
   /** Kaleva's payment id. Sent to the provider as the reference. */
@@ -50,28 +91,36 @@ export interface PaymentOrderInput {
   customerEmail: string | null;
 }
 
+export interface AutopayInput {
+  /** Kaleva's id for the autopay. Sent to the provider as the reference. */
+  autopayId: string;
+  organizationId: string;
+  /** What one charge costs. */
+  amountPaise: number;
+  /** Days between charges. */
+  periodDays: number;
+  /** When the first charge should happen. Null means as soon as the owner has approved. */
+  startAt: Date | null;
+  description: string;
+}
+
 export interface BillingProvider {
   readonly name: string;
+  /** Whether this provider can charge on a schedule. Only then does the pay screen offer autopay. */
+  readonly supportsAutopay: boolean;
+  /** Sets up a schedule of charges, to be approved by the owner in the provider's own window. */
+  createAutopay?(input: AutopayInput): Promise<{ providerPlanId: string; providerSubscriptionId: string }>;
+  /** Stops the schedule at once, so nothing more can be charged. Stopping one that has already stopped is not an error. */
+  cancelAutopay?(providerSubscriptionId: string): Promise<void>;
+  /** Hands money back for one payment. Refunding one that is already fully refunded is not an error (the id is then null). */
+  refundPayment?(providerPaymentId: string, amountPaise: number, reference: string): Promise<{ providerRefundId: string | null }>;
   /** Whether a checkout can be completed right now. False means the screens say online payment is not available yet. */
   checkoutAvailable(): boolean;
   createPaymentOrder(input: PaymentOrderInput): Promise<{ providerOrderId: string; checkoutUrl: string }>;
   /** True only when `signature` is the provider's signature of `rawBody` under `secret`. */
   verifyWebhookSignature(rawBody: string, signature: string, secret: string): boolean;
   /** Maps the provider's payload to a normalised event, or null for events we ignore. */
-  parseWebhook(rawBody: string): NormalisedBillingEvent | null;
-}
-
-/** HMAC SHA-256 of the raw body, compared in constant time (Tech_8.3.2). */
-export function verifyHmacSignature(rawBody: string, signature: string, secret: string): boolean {
-  if (!signature || !secret) return false;
-  const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
-  const a = Buffer.from(expected);
-  const b = Buffer.from(signature.trim().toLowerCase());
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-export function signWebhookBody(rawBody: string, secret: string): string {
-  return createHmac("sha256", secret).update(rawBody).digest("hex");
+  parseWebhook(rawBody: string, meta: WebhookMeta): ParsedBillingEvent | null;
 }
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
@@ -83,6 +132,7 @@ const reasonOf = (v: unknown): string | null => (typeof v === "string" ? v.slice
  */
 export class GenericBillingProvider implements BillingProvider {
   readonly name = "generic";
+  readonly supportsAutopay = false;
 
   checkoutAvailable(): boolean {
     return devUiEnabled(process.env) && Boolean(serverEnv().BILLING_WEBHOOK_SECRET);
@@ -99,7 +149,7 @@ export class GenericBillingProvider implements BillingProvider {
     return verifyHmacSignature(rawBody, signature, secret);
   }
 
-  parseWebhook(rawBody: string): NormalisedBillingEvent | null {
+  parseWebhook(rawBody: string, _meta?: WebhookMeta): NormalisedBillingEvent | null {
     let body: Record<string, unknown>;
     try {
       body = JSON.parse(rawBody) as Record<string, unknown>;
@@ -141,10 +191,20 @@ export class GenericBillingProvider implements BillingProvider {
 }
 
 export function getBillingProvider(): BillingProvider {
-  // One provider today. The setting exists so an adapter can be added without touching callers.
-  void serverEnv().BILLING_PROVIDER;
+  const env = serverEnv();
+  // Razorpay only when it is asked for by name. Nothing is guessed from the keys being present, so a developer machine with live
+  // keys in its environment never moves real money by accident.
+  if (env.BILLING_PROVIDER === "razorpay") {
+    return new RazorpayBillingProvider({
+      keyId: env.RAZORPAY_KEY_ID ?? null,
+      keySecret: env.RAZORPAY_KEY_SECRET ?? null,
+      webhookSecret: env.BILLING_WEBHOOK_SECRET ?? null,
+    });
+  }
   return new GenericBillingProvider();
 }
+
+export { signWebhookBody, verifyHmacSignature } from "./webhook-signature";
 
 export type RecordedWebhook = { id: string; status: "pending" | "processed" | "failed" };
 

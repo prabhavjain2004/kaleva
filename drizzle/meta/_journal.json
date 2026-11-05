@@ -281,6 +281,13 @@
       "when": 1793663520044,
       "tag": "0039_reservations_and_waitlist",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1793860191623,
+      "tag": "0040_subscription_autopay",
+      "breakpoints": true
     }
   ]
 }
