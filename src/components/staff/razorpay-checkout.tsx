@@ -38,6 +38,21 @@ function accent(): string | undefined {
   return /^#[0-9a-f]{3,8}$/i.test(value) ? value : undefined;
 }
 
+/**
+ * The browser keeps the security rules (Content-Security-Policy) of the page it first loaded, not of the page it was moved to
+ * without a fresh load. Razorpay's window is allowed only by the pay page's own rules, so when this page was reached by a move
+ * inside the app (pressing Pay, the back button) it must be loaded afresh once, or the browser blocks Razorpay's frame.
+ * `loadedUrl` is the address the document was first loaded from; the current address is `currentPath`.
+ */
+export function needsFullLoad(loadedUrl: string | undefined, currentPath: string): boolean {
+  if (!loadedUrl) return false;
+  try {
+    return new URL(loadedUrl, "https://placeholder.invalid").pathname !== currentPath;
+  } catch {
+    return false;
+  }
+}
+
 export type CheckoutTarget =
   /** A one-time payment: an order the server made for this amount. */
   | { kind: "order"; orderId: string; amountPaise: number }
@@ -96,6 +111,11 @@ export function RazorpayCheckout({
   }, [keyId, description, prefill, router, doneHref, target]);
 
   useEffect(() => {
+    const first = performance.getEntriesByType("navigation")[0];
+    if (needsFullLoad(first?.name, window.location.pathname)) {
+      window.location.reload();
+      return;
+    }
     let alive = true;
     loadCheckoutScript()
       .then(() => {
