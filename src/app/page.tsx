@@ -5,18 +5,13 @@ import { Logo } from "@/components/shared/logo";
 import { PublicHero } from "@/components/shared/public-hero";
 import { HeroDemo } from "@/components/landing/hero-demo";
 import { JsonLd } from "@/components/public/json-ld";
-import { PricingSection } from "@/components/public/pricing-section";
 import { SiteFooter } from "@/components/public/site-footer";
-import { listPublicPricing } from "@/modules/subscriptions";
 
 export const metadata: Metadata = {
   title: "Kaleva: guests order from their phones, your kitchen gets the ticket",
   description:
     "Guests scan the code on their table and order from their phones. Your team sees every order the moment it lands, from the kitchen to the bill.",
 };
-
-// Read on request: the prices in the pricing section come from the database.
-export const dynamic = "force-dynamic";
 
 const STEPS = [
   { title: "Scan", body: "A guest scans the code on the table. No app, no account." },
@@ -84,9 +79,7 @@ const QUESTIONS = [
   },
 ] as const;
 
-export default async function Home() {
-  // A catalogue that cannot be read shows a short message in the pricing section, never an error page.
-  const products = await listPublicPricing().catch(() => []);
+export default function Home() {
   return (
     <>
       <PublicHero className="rounded-b-[2rem] pb-12 lg:pb-16">
@@ -105,12 +98,12 @@ export default async function Home() {
               >
                 Features
               </a>
-              <a
-                href="#pricing"
+              <Link
+                href="/pricing"
                 className="hidden min-h-11 items-center px-2 text-base sm:inline-flex"
               >
                 Pricing
-              </a>
+              </Link>
               <Button
                 asChild
                 shape="pill"
@@ -228,7 +221,20 @@ export default async function Home() {
           </div>
         </section>
 
-        <PricingSection products={products} />
+        <section aria-labelledby="pricing-h" className="mx-auto max-w-6xl px-4 py-14">
+          <div className="flex flex-col items-start gap-4 rounded-3xl border border-border bg-surface px-6 py-10 shadow-sm sm:px-10">
+            <h2 id="pricing-h" className="font-display text-3xl font-bold">
+              Simple pricing, per outlet
+            </h2>
+            <p className="max-w-prose text-lg text-text-muted">
+              Pay for each outlet for the days you choose, with no limit on staff, orders, tables or
+              menu items.
+            </p>
+            <Button asChild size="lg" shape="pill">
+              <Link href="/pricing">See pricing</Link>
+            </Button>
+          </div>
+        </section>
 
         <section
           aria-labelledby="faq-h"
