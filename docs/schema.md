@@ -3,8 +3,8 @@
 Every table in the Kaleva database and every column in each table, with a one-line description of what it is for.
 
 - **Database:** PostgreSQL on Neon, schema `kaleva`.
-- **Size:** 105 tables, 1210 columns, 211 foreign-key constraints (the `__kaleva_migrations` table is included).
-- **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file is checked against the migrations by `pnpm db:doc-check` (every table, column, type, required flag and primary key compared). Last checked on 2026-11-05, after migration `0041_platform_merge_add`. If a migration changes a table, update the matching section here.
+- **Size:** 101 tables, 1183 columns, 206 foreign-key constraints (the `__kaleva_migrations` table is included).
+- **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file is checked against the migrations by `pnpm db:doc-check` (every table, column, type, required flag and primary key compared). Last checked on 2026-11-05, after migration `0042_platform_merge_drop`. If a migration changes a table, update the matching section here.
 
 ## How to read this
 
@@ -34,7 +34,7 @@ Every table in the Kaleva database and every column in each table, with a one-li
 - **Customers and loyalty**: [`org_customers`](#org_customers), [`customer_consents`](#customer_consents), [`loyalty_ledgers`](#loyalty_ledgers), [`loyalty_rules`](#loyalty_rules), [`coupons`](#coupons), [`coupon_redemptions`](#coupon_redemptions), [`guest_feedback`](#guest_feedback), [`customer_bill_links`](#customer_bill_links), [`customer_account_links`](#customer_account_links)
 - **Stock, purchasing and expenses**: [`ingredients`](#ingredients), [`stock_locations`](#stock_locations), [`stock_movements`](#stock_movements), [`recipes`](#recipes), [`suppliers`](#suppliers), [`purchase_orders`](#purchase_orders), [`purchase_order_lines`](#purchase_order_lines), [`supplier_invoices`](#supplier_invoices), [`expense_categories`](#expense_categories), [`expense_entries`](#expense_entries)
 - **Email**: [`email_jobs`](#email_jobs), [`email_unsubscribes`](#email_unsubscribes)
-- **Platform admin and subscriptions**: [`platform_admins`](#platform_admins), [`platform_sessions`](#platform_sessions), [`support_access_grants`](#support_access_grants), [`plans`](#plans), [`plan_prices`](#plan_prices), [`subscriptions`](#subscriptions), [`entitlement_overrides`](#entitlement_overrides), [`feature_flags`](#feature_flags), [`feature_flag_overrides`](#feature_flag_overrides), [`platform_settings`](#platform_settings), [`dashboards`](#dashboards), [`usage_records`](#usage_records), [`subscription_invoices`](#subscription_invoices), [`webhook_events`](#webhook_events), [`tenant_deletions`](#tenant_deletions), [`branch_entitlements`](#branch_entitlements), [`subscription_payments`](#subscription_payments), [`subscription_autopay`](#subscription_autopay), [`subscription_refunds`](#subscription_refunds), [`promo_codes`](#promo_codes), [`promo_redemptions`](#promo_redemptions), [`staff_pins`](#staff_pins)
+- **Platform admin and subscriptions**: [`platform_admins`](#platform_admins), [`platform_sessions`](#platform_sessions), [`support_access_grants`](#support_access_grants), [`plans`](#plans), [`subscriptions`](#subscriptions), [`entitlement_overrides`](#entitlement_overrides), [`platform_settings`](#platform_settings), [`dashboards`](#dashboards), [`usage_records`](#usage_records), [`subscription_invoices`](#subscription_invoices), [`webhook_events`](#webhook_events), [`tenant_deletions`](#tenant_deletions), [`branch_entitlements`](#branch_entitlements), [`subscription_payments`](#subscription_payments), [`subscription_autopay`](#subscription_autopay), [`subscription_refunds`](#subscription_refunds), [`promo_codes`](#promo_codes), [`staff_pins`](#staff_pins)
 
 ---
 
@@ -1669,7 +1669,7 @@ A person who asked to stop one kind of digest email for one restaurant.
 
 ## Platform admin and subscriptions
 
-Super Admin accounts, support access, plans and pricing, subscriptions, feature flags and deletion requests.
+Super Admin accounts, support access, plans and pricing, subscriptions, per-restaurant overrides and feature-flag switches, and deletion requests.
 
 ### platform_admins
 
@@ -1742,22 +1742,6 @@ The product catalogue: the core subscription and optional add-ons, edited by a S
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
-### plan_prices
-
-The price of a product per outlet for a number of days, tax included. Edited by a Super Admin.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `plan_id` | uuid | Yes | FK → `plans` | The product. |
-| `billing_cycle` | text | No |  | Legacy (monthly or annual). Not read. |
-| `duration_days` | integer | Yes |  | How many days one purchase covers, for example 30, 90, 180 or 360. |
-| `price_paise` | bigint (paise) | Yes |  | Price per outlet in paise. |
-| `currency` | text | Yes |  | Currency code (default INR). |
-| `active` | boolean | Yes |  | Whether this length can be bought. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
 ### subscriptions
 
 A restaurant's subscription and where it is in its life.
@@ -1795,35 +1779,9 @@ A per-restaurant exception that the platform sets: to a product's limits or feat
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
-### feature_flags
-
-A global on/off switch for a feature.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `key` | text | Yes |  | Name of the flag. |
-| `description` | text | No |  | What the flag controls. |
-| `default_bool` | boolean | Yes |  | Whether the flag is on by default. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### feature_flag_overrides
-
-A per-restaurant override of a feature flag.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `flag_key` | text | Yes |  | The flag being overridden. |
-| `enabled` | boolean | Yes |  | Whether the flag is on for this restaurant. |
-| `created_at` | timestamptz | Yes |  | When this row was created. |
-| `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
 ### platform_settings
 
-A system-wide choice a Super Admin makes on the platform console, such as which AI provider reads menu pictures. Global, not tenant data. The app can read it and never write it. It holds choices, never secrets: API keys stay in the environment.
+A system-wide choice a Super Admin makes on the platform console, such as which AI provider reads menu pictures, or the default of a feature flag (a key named `flag.<flag key>` with the value `on` or `off`; the built-in defaults are in code). Global, not tenant data. The app can read it and never write it. It holds choices, never secrets: API keys stay in the environment.
 
 | Column | Type | Required | Key | What it is for |
 |---|---|---|---|---|
@@ -1955,7 +1913,7 @@ A payment for subscription time. Created with the price it was quoted at, and tu
 | `list_total_paise` | bigint (paise) | Yes |  | The price before any promo code. |
 | `discount_paise` | bigint (paise) | Yes |  | What a promo code took off. |
 | `total_paise` | bigint (paise) | Yes |  | What the owner pays, tax included. |
-| `promo_code_id` | uuid | No | FK → `promo_codes` | The code used. |
+| `promo_code_id` | uuid | No | FK → `promo_codes` | The code used. A payment that used a code and has `applied_at` set is one redemption of it; redemptions are counted from these rows. |
 | `promo_code` | text | No |  | The code as shown to the owner. |
 | `refunded_paise` | bigint (paise) | Yes |  | How much has been handed back. |
 | `failure_reason` | text | No |  | Why it failed. |
@@ -2026,19 +1984,6 @@ Promo codes a Super Admin manages. A code is a temporary offer applied to one pa
 | `active` | boolean | Yes |  | Whether it works. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
-
-### promo_redemptions
-
-Which payment used which code, and what it took off. Written only when the payment is confirmed.
-
-| Column | Type | Required | Key | What it is for |
-|---|---|---|---|---|
-| `id` | uuid | Yes | PK | Unique ID of this row. |
-| `organization_id` | uuid | Yes | FK → `organizations` | The restaurant. |
-| `promo_code_id` | uuid | Yes | FK → `promo_codes` | The code. |
-| `payment_id` | uuid | Yes | FK → `subscription_payments` | The payment. |
-| `discount_paise` | bigint (paise) | Yes |  | What it took off. |
-| `created_at` | timestamptz | Yes |  | When it was used. |
 
 ### staff_pins
 

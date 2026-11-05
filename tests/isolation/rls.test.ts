@@ -29,8 +29,6 @@ const GLOBAL_TABLES = new Set([
   "platform_admins",
   "platform_sessions",
   "plans",
-  "plan_prices",
-  "feature_flags",
   "platform_settings",
   "promo_codes",
 ]);
@@ -396,7 +394,7 @@ describe("platform read scope (G15)", () => {
         and exists (select 1 from information_schema.columns col where col.table_schema = n.nspname and col.table_name = c.relname and col.column_name = 'organization_id')
         and p.polroles::regrole[]::text[] @> array['kaleva_platform']
         and pg_get_expr(p.polqual, p.polrelid) = 'true'
-        and c.relname not in ('subscriptions', 'entitlement_overrides', 'usage_records', 'subscription_invoices', 'tenant_deletions', 'audit_logs', 'organizations', 'support_access_grants', 'feature_flag_overrides', 'branch_entitlements', 'subscription_payments', 'subscription_refunds', 'promo_redemptions')`);
+        and c.relname not in ('subscriptions', 'entitlement_overrides', 'usage_records', 'subscription_invoices', 'tenant_deletions', 'audit_logs', 'organizations', 'support_access_grants', 'branch_entitlements', 'subscription_payments', 'subscription_refunds')`);
     expect(res.rows).toEqual([]);
   });
 });

@@ -75,7 +75,6 @@ export const DELETION_RETAIN = [
   "branch_entitlements",
   "subscription_payments",
   "subscription_refunds",
-  "promo_redemptions",
 ] as const;
 
 /** Kept, but personal details are removed from them. */
@@ -112,7 +111,6 @@ export const DELETION_PURGE = [
   "menu_items",
   "item_variants",
   "entitlement_overrides",
-  "feature_flag_overrides",
   "email_jobs",
   "email_unsubscribes",
   "export_jobs",

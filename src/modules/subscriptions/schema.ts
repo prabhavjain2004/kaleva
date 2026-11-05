@@ -68,31 +68,6 @@ export const plans = pgTable(
   ],
 );
 
-/** @deprecated Replaced by `plans.prices`. Kept only until the drop migration after the data is checked. Nothing reads it. */
-export const planPrices = pgTable(
-  "plan_prices",
-  {
-    id: id(),
-    planId: uuid("plan_id")
-      .notNull()
-      .references(() => plans.id, { onDelete: "cascade" }),
-    /** Legacy (monthly or annual). Replaced by `duration_days`; dropped in a later migration. */
-    billingCycle: text("billing_cycle"),
-    /** How many days one purchase at this price covers, for example 30, 90, 180 or 360. */
-    durationDays: integer("duration_days").notNull().default(30),
-    /** The price for one outlet for `duration_days`. No GST is added. */
-    pricePaise: paise("price_paise").notNull(),
-    currency: text("currency").notNull().default("INR"),
-    active: boolean("active").notNull().default(true),
-    ...timestamps(),
-  },
-  (t) => [
-    check("plan_prices_duration_chk", sql`${t.durationDays} between 1 and 3660`),
-    check("plan_prices_amount_chk", sql`${t.pricePaise} >= 0`),
-    uniqueIndex("plan_prices_plan_duration_uq").on(t.planId, t.durationDays),
-  ],
-);
-
 /**
  * Subscriptions (Tech_8.2.1, HLD_8.2.3).
  * Tracks the commercial subscription lifecycle of an organization.
@@ -168,47 +143,6 @@ export const entitlementOverrides = pgTable(
     check("entitlement_overrides_flag_chk", sql`${t.kind} <> 'flag' or ${t.limitValue} is null`),
     ...tenantPolicies("entitlement_overrides"),
     pgPolicy("entitlement_overrides_platform", {
-      for: "all",
-      to: kalevaPlatform,
-      using: sql`true`,
-      withCheck: sql`true`,
-    }),
-  ],
-);
-
-/**
- * @deprecated Replaced by the flag list in code (`flags.ts`) plus optional `platform_settings` rows named `flag.<key>`.
- * Kept only until the drop migration after the data is checked. Nothing reads it.
- */
-export const featureFlags = pgTable(
-  "feature_flags",
-  {
-    id: id(),
-    key: text("key").notNull(),
-    description: text("description"),
-    defaultBool: boolean("default_bool").notNull().default(false),
-    ...timestamps(),
-  },
-  (t) => [uniqueIndex("feature_flags_key_uq").on(t.key)],
-);
-
-/**
- * @deprecated Replaced by `entitlement_overrides` rows with kind `flag`. Kept only until the drop migration after the data is
- * checked. Nothing reads it.
- */
-export const featureFlagOverrides = pgTable(
-  "feature_flag_overrides",
-  {
-    id: id(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    flagKey: text("flag_key").notNull(),
-    enabled: boolean("enabled").notNull(),
-    ...timestamps(),
-  },
-  (t) => [
-    uniqueIndex("feature_flag_overrides_org_key_uq").on(t.organizationId, t.flagKey),
-    ...tenantPolicies("feature_flag_overrides"),
-    pgPolicy("feature_flag_overrides_platform", {
       for: "all",
       to: kalevaPlatform,
       using: sql`true`,
@@ -615,31 +549,3 @@ export const subscriptionRefunds = pgTable(
     platformAll("subscription_refunds"),
   ],
 );
-
-/**
- * @deprecated A redemption is now a `subscription_payments` row with `promo_code_id` set and `applied_at` set (it is counted once,
- * because `applied_at` is set once). Kept only until the drop migration after the data is checked. Nothing reads it.
- */
-export const promoRedemptions = pgTable(
-  "promo_redemptions",
-  {
-    id: id(),
-    organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
-    promoCodeId: uuid("promo_code_id")
-      .notNull()
-      .references(() => promoCodes.id, { onDelete: "restrict" }),
-    paymentId: uuid("payment_id")
-      .notNull()
-      .references(() => subscriptionPayments.id, { onDelete: "cascade" }),
-    discountPaise: paise("discount_paise").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    uniqueIndex("promo_redemptions_payment_uq").on(t.promoCodeId, t.paymentId),
-    index("promo_redemptions_org_idx").on(t.organizationId, t.promoCodeId),
-    ...tenantPolicies("promo_redemptions"),
-    ...systemPolicies("promo_redemptions"),
-    platformAll("promo_redemptions"),
-  ],
-);
-
