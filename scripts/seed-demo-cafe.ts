@@ -10,14 +10,19 @@
  */
 import "./env";
 import { randomBytes } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { withTransaction } from "../src/lib/db";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { loadTenantContext, type TenantContext } from "../src/modules/access";
 import { createVerifiedAccount, findUserByEmail } from "../src/modules/identity";
-import { attachGroup, createCategory, createGroup, createItem, setCategoryStatus, setItemStatus } from "../src/modules/menu";
+import { getAuth } from "../src/modules/identity/auth";
+import { accounts } from "../src/modules/identity/schema";
+import { listBranchesInScope, listMyOrganizations } from "../src/modules/tenancy";
+import { attachGroup, createCategory, getBuilderMenu, createGroup, createItem, setCategoryStatus, setItemStatus } from "../src/modules/menu";
 import { completeStep, createOrganization, saveProfile } from "../src/modules/onboarding";
 import { savePublicPageSettings, setHandle } from "../src/modules/publicpage";
-import { addTaxRate } from "../src/modules/taxes";
-import { bulkCreateTables } from "../src/modules/tables";
+import { addTaxRate, listTaxRates } from "../src/modules/taxes";
+import { bulkCreateTables, listTables } from "../src/modules/tables";
 
 const OWNER_EMAIL = (process.env.DEMO_CAFE_EMAIL ?? "demo.owner@nexgenfc.tech").toLowerCase();
 const OWNER_NAME = "Demo Cafe Owner";
@@ -109,20 +114,46 @@ function saveToLocalEnv(entries: Record<string, string>): void {
 
 let step = "start";
 try {
-  if (await findUserByEmail(OWNER_EMAIL)) {
-    console.log(`${OWNER_EMAIL} already has an account. Nothing was changed.`);
-    process.exit(0);
-  }
+  const existingUser = await findUserByEmail(OWNER_EMAIL);
   const generated = !process.env.DEMO_CAFE_PASSWORD;
   const password = process.env.DEMO_CAFE_PASSWORD ?? generatePassword();
 
-  // Saved before anything is created, so a run that stops half way never loses the password.
-  if (generated) saveToLocalEnv({ DEMO_CAFE_EMAIL: OWNER_EMAIL, DEMO_CAFE_PASSWORD: password });
-
-  step = "owner account";
-  const owner = await createVerifiedAccount({ name: OWNER_NAME, email: OWNER_EMAIL, password });
-  const { organizationId, branchId } = await createOrganization(owner.id, { name: CAFE_NAME, outletName: CAFE_NAME });
-  const ctx = (await loadTenantContext({ userId: owner.id, orgId: organizationId })) as TenantContext;
+  let ownerId: string;
+  let organizationId: string;
+  let branchId: string;
+  if (existingUser) {
+    // Only an unfinished run of this script is picked up again: the café exists but has no menu yet.
+    const mine = (await listMyOrganizations(existingUser.id)).find((o) => o.name === CAFE_NAME && o.isOwner);
+    if (!mine) {
+      console.log(`${OWNER_EMAIL} already has an account. Nothing was changed.`);
+      process.exit(0);
+    }
+    ownerId = existingUser.id;
+    organizationId = mine.organizationId;
+    const first = (await listBranchesInScope({ orgId: organizationId, userId: ownerId, branchIds: "*" }))[0];
+    if (!first) throw new Error("The café has no outlet");
+    branchId = first.id;
+    const before = (await loadTenantContext({ userId: ownerId, orgId: organizationId })) as TenantContext;
+    if ((await getBuilderMenu(before)).categories.length > 0) {
+      console.log(`${CAFE_NAME} is already set up. Nothing was changed.`);
+      process.exit(0);
+    }
+    console.log("Finishing an unfinished run, with a new password for the owner.");
+    if (generated) saveToLocalEnv({ DEMO_CAFE_EMAIL: OWNER_EMAIL, DEMO_CAFE_PASSWORD: password });
+    step = "owner password";
+    const hash = await (await getAuth().$context).password.hash(password);
+    await withTransaction((tx) => tx.update(accounts).set({ password: hash }).where(eq(accounts.userId, ownerId)));
+  } else {
+    // Saved before anything is created, so a run that stops half way never loses the password.
+    if (generated) saveToLocalEnv({ DEMO_CAFE_EMAIL: OWNER_EMAIL, DEMO_CAFE_PASSWORD: password });
+    step = "owner account";
+    ownerId = (await createVerifiedAccount({ name: OWNER_NAME, email: OWNER_EMAIL, password })).id;
+    step = "restaurant";
+    const created = await createOrganization(ownerId, { name: CAFE_NAME, outletName: CAFE_NAME });
+    organizationId = created.organizationId;
+    branchId = created.branchId;
+  }
+  const ctx = (await loadTenantContext({ userId: ownerId, orgId: organizationId })) as TenantContext;
 
   step = "restaurant profile";
   await saveProfile(ctx, {
@@ -136,9 +167,12 @@ try {
   });
 
   step = "tax rate";
-  await addTaxRate(ctx, { name: GST, ratePercent: 5 });
+  const rates = await listTaxRates(ctx);
+  if (!rates.history.some((r) => r.name === GST)) await addTaxRate(ctx, { name: GST, ratePercent: 5 });
   step = "tables";
-  await bulkCreateTables(ctx, branchId, { prefix: "Table ", from: 1, to: 8, seats: 4 });
+  if ((await listTables(ctx, branchId)).length === 0) {
+    await bulkCreateTables(ctx, branchId, { prefix: "Table ", from: 1, to: 8, seats: 4 });
+  }
 
   step = "menu";
   const groups = {
