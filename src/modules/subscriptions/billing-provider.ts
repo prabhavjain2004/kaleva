@@ -110,6 +110,8 @@ export interface BillingProvider {
   readonly supportsAutopay: boolean;
   /** Sets up a schedule of charges, to be approved by the owner in the provider's own window. */
   createAutopay?(input: AutopayInput): Promise<{ providerPlanId: string; providerSubscriptionId: string }>;
+  /** Where the provider says a schedule has got to, read directly. Null when that means nothing yet (not approved, paused). */
+  fetchAutopayStatus?(providerSubscriptionId: string): Promise<{ status: AutopayEventStatus; nextChargeAt: Date | null } | null>;
   /** Stops the schedule at once, so nothing more can be charged. Stopping one that has already stopped is not an error. */
   cancelAutopay?(providerSubscriptionId: string): Promise<void>;
   /** Hands money back for one payment. Refunding one that is already fully refunded is not an error (the id is then null). */

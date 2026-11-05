@@ -188,6 +188,37 @@ describe("createAutopay", () => {
   });
 });
 
+describe("fetchAutopayStatus", () => {
+  it("reads the subscription with a plain GET and maps its status and next charge", async () => {
+    const fn = stubFetch(Response.json({ id: "sub_ABC123", status: "authenticated", charge_at: 1900000000 }));
+    expect(await provider.fetchAutopayStatus("sub_ABC123")).toEqual({ status: "authenticated", nextChargeAt: new Date(1900000000 * 1000) });
+    const [url, init] = fn.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.razorpay.com/v1/subscriptions/sub_ABC123");
+    expect(init.method).toBe("GET");
+    expect(init.body).toBeUndefined();
+  });
+
+  it("says nothing for a subscription that is not approved yet, and drops one that expired", async () => {
+    stubFetch(Response.json({ id: "sub_ABC123", status: "created" }));
+    expect(await provider.fetchAutopayStatus("sub_ABC123")).toBeNull();
+    stubFetch(Response.json({ id: "sub_ABC123", status: "expired" }));
+    expect(await provider.fetchAutopayStatus("sub_ABC123")).toMatchObject({ status: "cancelled" });
+  });
+
+  it("ignores a reply about a different subscription, and refuses an id that is not Razorpay's shape", async () => {
+    stubFetch(Response.json({ id: "sub_OTHER", status: "active" }));
+    expect(await provider.fetchAutopayStatus("sub_ABC123")).toBeNull();
+    const fn = stubFetch(Response.json({}));
+    expect(await provider.fetchAutopayStatus("sub_x/../../orders")).toBeNull();
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("fails plainly when Razorpay cannot be reached", async () => {
+    stubFetch(new Response("down", { status: 500 }));
+    await expect(provider.fetchAutopayStatus("sub_ABC123")).rejects.toMatchObject({ code: "unavailable" });
+  });
+});
+
 describe("cancelAutopay", () => {
   it("stops it at once, never at the end of a cycle", async () => {
     const fn = stubFetch(Response.json({ status: "cancelled" }));

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { forSystem } from "@/lib/db/scope";
+import { eq } from "drizzle-orm";
 import { expect } from "vitest";
 import { createDashboard, deleteDashboard, getDashboard, listDashboards, updateDashboard } from "@/modules/dashboards";
 import {
@@ -287,6 +288,7 @@ import {
   getCheckoutSession,
   startAutopay,
   subscriptionAutopay,
+  syncAutopay,
   exportTenantData,
   getBillingOverview,
   getFeatureFlags,
@@ -1751,6 +1753,27 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
     negative: async (f) => {
       // The other restaurant has no autopay of its own, and cannot reach A's.
       await refused(cancelAutopay(f.bCtx), ["not_found"]);
+    },
+  },
+  "subscriptions.syncAutopay": {
+    negative: async (f) => {
+      // The other restaurant has no set-up waiting, so there is nothing for it to catch up, and A's stays as it was.
+      const [row] = await forSystem((tx) =>
+        tx
+          .insert(subscriptionAutopay)
+          .values({
+            organizationId: f.A.orgId,
+            provider: "razorpay",
+            status: "created",
+            idempotencyKey: `iso-sync-${Date.now()}`,
+            amountPaise: 100,
+            providerSubscriptionId: `sub_isosync${Date.now()}`,
+          })
+          .returning({ id: subscriptionAutopay.id }),
+      );
+      expect(await syncAutopay(f.bCtx)).toEqual({ changed: false });
+      const [after] = await forSystem((tx) => tx.select({ status: subscriptionAutopay.status }).from(subscriptionAutopay).where(eq(subscriptionAutopay.id, row!.id)));
+      expect(after?.status).toBe("created");
     },
   },
   "subscriptions.getAutopayCheckoutSession": {

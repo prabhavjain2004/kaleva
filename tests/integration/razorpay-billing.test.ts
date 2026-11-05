@@ -19,6 +19,7 @@ import {
   subscriptionInvoices,
   subscriptionPayments,
   subscriptionRefunds,
+  syncAutopay,
 } from "@/modules/subscriptions";
 import { forTenant } from "@/modules/access";
 import { makeTenant, type Tenant } from "../support/fixtures";
@@ -38,6 +39,8 @@ const saved = { ...process.env };
 let seq = 0;
 const requests: { url: string; body: Record<string, unknown> }[] = [];
 let refundsFail = false;
+/** What the faked Razorpay says when asked about a subscription. */
+let subscriptionStatus = "created";
 
 function fakeRazorpay() {
   vi.stubGlobal(
@@ -46,6 +49,9 @@ function fakeRazorpay() {
       const body = JSON.parse((init.body as string) ?? "{}") as Record<string, unknown>;
       requests.push({ url, body });
       const n = ++seq;
+      if (init.method === "GET" && url.includes("/v1/subscriptions/")) {
+        return Response.json({ id: url.split("/").pop(), status: subscriptionStatus, charge_at: 1900000000 });
+      }
       if (url.endsWith("/v1/orders")) return Response.json({ id: `order_T${n}abc`, amount: body.amount, currency: "INR" });
       if (url.endsWith("/v1/plans")) return Response.json({ id: `plan_T${String(n).padStart(13, "0")}` });
       if (url.endsWith("/v1/subscriptions")) return Response.json({ id: `sub_T${n}xyz`, status: "created" });
@@ -272,6 +278,29 @@ describe("autopay with Razorpay", () => {
 
     await deliver(subscribe(T.orgId, row.providerSubscriptionId!, "subscription.authenticated", { subscription: { status: "authenticated" } }));
     await expect(startAutopay(T.ownerCtx, oneOutlet(T), `auto-${seq++}-second`)).rejects.toMatchObject({ code: "rule_violation" });
+  });
+
+  it("finds an approval whose message never arrived, by asking Razorpay when the owner opens their plan", async () => {
+    const { T, started } = await setUp("auto-sync");
+    try {
+      // Razorpay has not approved it yet: nothing changes.
+      subscriptionStatus = "created";
+      expect(await syncAutopay(T.ownerCtx)).toEqual({ changed: false });
+      expect((await getBillingOverview(T.ownerCtx)).autopay).toBeNull();
+
+      // Approved, but no webhook came.
+      subscriptionStatus = "authenticated";
+      expect(await syncAutopay(T.ownerCtx)).toEqual({ changed: true });
+      expect((await getBillingOverview(T.ownerCtx)).autopay).toMatchObject({ status: "authenticated", amountPaise: POS_30 });
+      expect(await getAutopayCheckoutSession(T.ownerCtx, started.autopayId)).toEqual({ state: "done" });
+      // It adds no time: only a charge does.
+      expect((await core(T.orgId, T.branchId)).paidThrough).toBeNull();
+
+      // Nothing is waiting any more, so a second look changes nothing.
+      expect(await syncAutopay(T.ownerCtx)).toEqual({ changed: false });
+    } finally {
+      subscriptionStatus = "created";
+    }
   });
 
   it("makes one autopay for a repeated button press", async () => {

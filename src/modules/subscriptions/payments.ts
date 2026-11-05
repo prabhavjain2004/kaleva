@@ -1163,6 +1163,60 @@ async function runFollowUp(provider: BillingProvider, followUp: FollowUp): Promi
   });
 }
 
+/** A set-up older than this was abandoned, so it is not looked up again. */
+const SYNC_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Catches up an autopay that was set up but never marked approved. The provider's signed message is how an approval normally
+ * arrives, but a message can be lost (the event not switched on at the provider, a failed delivery). So when the owner opens their
+ * plan, a set-up still waiting for approval is checked with the provider directly, using Kaleva's own secret key, and the answer goes
+ * through the very same code as the webhook. Nothing the browser says is believed, and only the owner's own restaurant is looked at.
+ * If the provider cannot be reached it changes nothing and the owner's page still loads.
+ */
+export const syncAutopay = defineService(
+  "subscriptions.syncAutopay",
+  async (ctx: TenantContext): Promise<{ changed: boolean }> => {
+    assertOwner(ctx);
+    const provider = getBillingProvider();
+    if (!provider.fetchAutopayStatus) return { changed: false };
+    const waiting = await forTenant(ctx, async (tx) => {
+      const [row] = await tx
+        .select({ id: subscriptionAutopay.id, providerSubscriptionId: subscriptionAutopay.providerSubscriptionId, createdAt: subscriptionAutopay.createdAt })
+        .from(subscriptionAutopay)
+        .where(
+          and(
+            eq(subscriptionAutopay.organizationId, ctx.orgId),
+            eq(subscriptionAutopay.provider, provider.name),
+            eq(subscriptionAutopay.status, "created"),
+          ),
+        )
+        .orderBy(desc(subscriptionAutopay.createdAt))
+        .limit(1);
+      return row ?? null;
+    });
+    if (!waiting?.providerSubscriptionId || Date.now() - waiting.createdAt.getTime() > SYNC_WINDOW_MS) return { changed: false };
+
+    let reported: Awaited<ReturnType<NonNullable<BillingProvider["fetchAutopayStatus"]>>>;
+    try {
+      reported = await provider.fetchAutopayStatus(waiting.providerSubscriptionId);
+    } catch {
+      return { changed: false };
+    }
+    if (!reported) return { changed: false };
+
+    const applied = await applyEvent({
+      id: `sync:${waiting.id}:${reported.status}`,
+      type: "autopay.status",
+      organizationId: ctx.orgId,
+      autopayId: waiting.id,
+      status: reported.status,
+      nextChargeAt: reported.nextChargeAt,
+    });
+    if (applied.followUp) await runFollowUp(provider, applied.followUp);
+    return { changed: applied.outcome === "applied" };
+  },
+);
+
 /**
  * Finds the restaurant and payment an event is about, from the provider's own order or payment id. The lookup is by what the
  * provider sent, inside the provider's own rows, so an event can only ever touch a payment that this provider order was made for.

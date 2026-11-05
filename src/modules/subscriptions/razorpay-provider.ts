@@ -77,6 +77,7 @@ export class RazorpayBillingProvider implements BillingProvider {
    */
   private async call(
     path: string,
+    /** The request body. `undefined` makes it a read (GET) with no body. */
     body: unknown,
     failure: string,
     /** A refusal that means the thing is already as asked (already stopped, already refunded). It is returned, not thrown. */
@@ -86,13 +87,11 @@ export class RazorpayBillingProvider implements BillingProvider {
     if (!keyId || !keySecret) throw new AppError("unavailable", "Online payment is not available yet. Please contact Kaleva to renew.");
     let response: Response;
     try {
+      const auth = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`;
       response = await fetch(`${API}${path}`, {
-        method: "POST",
-        headers: {
-          Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
+        ...(body === undefined
+          ? { method: "GET", headers: { Authorization: auth } }
+          : { method: "POST", headers: { Authorization: auth, "Content-Type": "application/json" }, body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {
@@ -162,6 +161,23 @@ export class RazorpayBillingProvider implements BillingProvider {
     const subscriptionId = text(subscription.id);
     if (!subscriptionId || !subscriptionId.startsWith("sub_")) throw new AppError("unavailable", failure);
     return { providerPlanId: planId, providerSubscriptionId: subscriptionId };
+  }
+
+  /**
+   * Asks Razorpay where a subscription has got to. This is the same fact its webhook would tell us, read with Kaleva's own secret key
+   * instead of waiting for a message, so an approval whose message was lost (a webhook not switched on, a delivery that failed) is
+   * still found. A status that means nothing for Kaleva (not yet approved, paused) is null.
+   */
+  async fetchAutopayStatus(providerSubscriptionId: string): Promise<{ status: AutopayEventStatus; nextChargeAt: Date | null } | null> {
+    if (!/^sub_[A-Za-z0-9]+$/.test(providerSubscriptionId)) return null;
+    const subscription = await this.call(`/subscriptions/${providerSubscriptionId}`, undefined, "We could not check autopay just now.");
+    // The reply must be about the subscription asked for, never another one.
+    if (text(subscription.id) !== providerSubscriptionId) return null;
+    const raw = text(subscription.status);
+    // A subscription that ran out before it was approved is as good as dropped.
+    const status = raw === "expired" ? "cancelled" : raw ? SUBSCRIPTION_STATUS[`subscription.${raw}`] : undefined;
+    if (!status) return null;
+    return { status, nextChargeAt: fromUnix(subscription.charge_at) };
   }
 
   /**

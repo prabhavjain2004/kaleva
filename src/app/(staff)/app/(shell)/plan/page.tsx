@@ -11,7 +11,7 @@ import { AutopayCard } from "@/components/staff/autopay-card";
 import { PaymentConfirming } from "@/components/staff/payment-confirming";
 import { PlanNext, PlanStatus } from "@/components/staff/plan-status";
 import { canAdminOnly, requireTenantContext } from "@/modules/access";
-import { getBillingOverview, summarisePlan, type BillingOverview } from "@/modules/subscriptions";
+import { getBillingOverview, summarisePlan, syncAutopay, type BillingOverview } from "@/modules/subscriptions";
 import { ACCESS_STATE_LABELS, ACCESS_STATE_TONES, durationLabel } from "@/modules/subscriptions/client";
 import { formatInZone } from "@/lib/time";
 import { formatPaise } from "@/lib/money";
@@ -52,6 +52,9 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   const ctx = await requireTenantContext();
   if (ctx.kind !== "admin") return <NoAccess area="Your plan" />;
   const canManage = canAdminOnly(ctx, "subscription.manage");
+  // An approval whose message from the payment provider was lost is caught up here, before the page is read, so it never keeps asking
+  // the owner to set autopay up again. It changes nothing when there is nothing waiting or the provider cannot be reached.
+  if (canManage) await syncAutopay(ctx).catch(() => undefined);
   const overview = await getBillingOverview(ctx);
   const core = overview.products.find((p) => p.kind === "core");
   const addons = overview.products.filter((p) => p.kind === "addon" && p.sellable);
