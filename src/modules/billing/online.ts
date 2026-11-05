@@ -11,7 +11,7 @@ import { isUuid } from "@/lib/id";
 import { signValue, verifyValue } from "@/lib/signed";
 import { can, forTenant, type TenantContext } from "@/modules/access";
 import { audit } from "@/modules/audit";
-import { featureFlagOverrides, featureFlags, markWebhookProcessed, recordWebhookEvent, verifyHmacSignature } from "@/modules/subscriptions";
+import { isFlagEnabled, markWebhookProcessed, recordWebhookEvent, verifyHmacSignature } from "@/modules/subscriptions";
 import { tables } from "@/modules/tables/schema";
 import { organizations } from "@/modules/tenancy/schema";
 import { orders, tableSessions } from "@/modules/orders/schema";
@@ -158,18 +158,7 @@ async function hasOrderAwaitingConfirmation(tx: Tx, sessionId: string): Promise<
 async function onlinePaymentsEnabled(tx: Tx, orgId: string): Promise<boolean> {
   if (!serverEnv().PAYMENT_WEBHOOK_SECRET) return false;
   if (!getOnlinePaymentProvider().hasCheckout && !devUiEnabled(process.env)) return false;
-  const [override] = await tx
-    .select({ enabled: featureFlagOverrides.enabled })
-    .from(featureFlagOverrides)
-    .where(and(eq(featureFlagOverrides.organizationId, orgId), eq(featureFlagOverrides.flagKey, ONLINE_FLAG)))
-    .limit(1);
-  if (override) return override.enabled;
-  const [flag] = await tx
-    .select({ defaultBool: featureFlags.defaultBool })
-    .from(featureFlags)
-    .where(eq(featureFlags.key, ONLINE_FLAG))
-    .limit(1);
-  return flag?.defaultBool ?? false;
+  return isFlagEnabled(tx, orgId, ONLINE_FLAG);
 }
 
 /* ---------- Cashier: make a pay link (UX_8.4) ---------- */

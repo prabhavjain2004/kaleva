@@ -16,7 +16,6 @@ import {
   listCatalog,
   listPromos,
   loadOrganizationAccess,
-  planPrices,
   plans,
   quoteCheckout,
   readBillingSettings,
@@ -525,7 +524,7 @@ describe("privacy of plan data", () => {
   it("never exposes plan tables for writing to the runtime role", async () => {
     const T = await makeTenant("bill-readonly");
     await expect(
-      forTenant(T.ownerCtx, (tx) => tx.update(planPrices).set({ pricePaise: 1 })),
+      forTenant(T.ownerCtx, (tx) => tx.update(plans).set({ prices: [{ durationDays: 30, pricePaise: 1, active: true }] })),
     ).rejects.toThrow();
   });
 });

@@ -17,6 +17,14 @@ import { kalevaPlatform, systemPolicies, tenantPolicies } from "../../lib/db/rls
 import { branches, organizations } from "../tenancy/schema";
 
 /**
+ * One price a product is sold at: the price per outlet for a number of days, no GST added. The list lives on the product
+ * (`plans.prices`) because it is a small, bounded list that is always read and edited together with its product. At most
+ * `PLAN_PRICES_MAX` entries, each length at most once. The server is the only source of price: the client never sends one.
+ */
+export type PlanPrice = { durationDays: number; pricePaise: number; active: boolean };
+export const PLAN_PRICES_MAX = 50;
+
+/**
  * The product catalogue (Tech_8.2.1, HLD_8.2.1). A row is one thing Kaleva sells per outlet: the core POS
  * subscription, or an optional add-on such as Inventory. Names, descriptions and what can be bought are edited by a
  * Super Admin; nothing about them is hardcoded in the app. The table is still called `plans` so existing keys and
@@ -43,10 +51,16 @@ export const plans = pgTable(
     maxMonthlyOrders: integer("max_monthly_orders").notNull().default(500),
     /** List of enabled module keys, e.g. ["ordering", "kitchen", "billing", "reports", "inventory"] */
     features: text("features").array().notNull().default(sql`'{}'::text[]`),
+    /** What the product is sold for: one entry per length. Replaces the old `plan_prices` table. Validated on every save. */
+    prices: jsonb("prices").$type<PlanPrice[]>().notNull().default(sql`'[]'::jsonb`),
     ...timestamps(),
   },
   (t) => [
     uniqueIndex("plans_slug_uq").on(t.slug),
+    check(
+      "plans_prices_chk",
+      sql`jsonb_typeof(${t.prices}) = 'array' and jsonb_array_length(${t.prices}) <= ${sql.raw(String(PLAN_PRICES_MAX))}`,
+    ),
     check("plans_kind_chk", sql`${t.kind} in ('core', 'addon')`),
     check("plans_max_outlets_chk", sql`${t.maxOutlets} >= 1`),
     check("plans_max_staff_chk", sql`${t.maxStaff} >= 1`),
@@ -54,6 +68,7 @@ export const plans = pgTable(
   ],
 );
 
+/** @deprecated Replaced by `plans.prices`. Kept only until the drop migration after the data is checked. Nothing reads it. */
 export const planPrices = pgTable(
   "plan_prices",
   {
@@ -128,21 +143,29 @@ export const subscriptions = pgTable(
 );
 
 /**
- * Entitlement overrides (Tech_8.2.1).
- * Per-organization exceptions to standard plan limits or features.
+ * Overrides (Tech_8.2.1, Tech_8.1.2): a per-restaurant exception that the platform sets. `kind` says which sort.
+ * - `entitlement`: an exception to a product or module (`feature_key` is a product slug or module key).
+ * - `flag`: a feature-flag switch for this restaurant (`feature_key` is the flag key; `limit_value` stays empty).
+ * Both sorts are tenant-readable, platform-written and need the same row-level rules, so they share one table.
  */
+export const OVERRIDE_KINDS = ["entitlement", "flag"] as const;
+export type OverrideKind = (typeof OVERRIDE_KINDS)[number];
+
 export const entitlementOverrides = pgTable(
   "entitlement_overrides",
   {
     id: id(),
     organizationId: organizationId().references(() => organizations.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<OverrideKind>().notNull().default("entitlement"),
     featureKey: text("feature_key").notNull(),
     limitValue: integer("limit_value"),
     enabled: boolean("enabled").notNull().default(true),
     ...timestamps(),
   },
   (t) => [
-    uniqueIndex("entitlement_overrides_org_key_uq").on(t.organizationId, t.featureKey),
+    uniqueIndex("entitlement_overrides_org_kind_key_uq").on(t.organizationId, t.kind, t.featureKey),
+    check("entitlement_overrides_kind_chk", sql`${t.kind} in ('entitlement', 'flag')`),
+    check("entitlement_overrides_flag_chk", sql`${t.kind} <> 'flag' or ${t.limitValue} is null`),
     ...tenantPolicies("entitlement_overrides"),
     pgPolicy("entitlement_overrides_platform", {
       for: "all",
@@ -154,7 +177,8 @@ export const entitlementOverrides = pgTable(
 );
 
 /**
- * Global Feature Flags (Tech_8.1.2).
+ * @deprecated Replaced by the flag list in code (`flags.ts`) plus optional `platform_settings` rows named `flag.<key>`.
+ * Kept only until the drop migration after the data is checked. Nothing reads it.
  */
 export const featureFlags = pgTable(
   "feature_flags",
@@ -169,7 +193,8 @@ export const featureFlags = pgTable(
 );
 
 /**
- * Per-organization feature flag overrides (Tech_8.1.2).
+ * @deprecated Replaced by `entitlement_overrides` rows with kind `flag`. Kept only until the drop migration after the data is
+ * checked. Nothing reads it.
  */
 export const featureFlagOverrides = pgTable(
   "feature_flag_overrides",
@@ -492,6 +517,10 @@ export const subscriptionPayments = pgTable(
       .where(sql`${t.providerPaymentId} is not null`),
     index("subscription_payments_org_idx").on(t.organizationId, t.createdAt),
     index("subscription_payments_order_idx").on(t.provider, t.providerOrderId),
+    // A promo code is redeemed by a payment that used it and was applied. This index serves the redemption counts.
+    index("subscription_payments_promo_idx")
+      .on(t.promoCodeId, t.organizationId)
+      .where(sql`${t.promoCodeId} is not null and ${t.appliedAt} is not null`),
     check("subscription_payments_method_chk", sql`${t.method} in ('upi', 'manual')`),
     check(
       "subscription_payments_status_chk",
@@ -587,7 +616,10 @@ export const subscriptionRefunds = pgTable(
   ],
 );
 
-/** Which payment used which code, and what it took off (PRD section 9). */
+/**
+ * @deprecated A redemption is now a `subscription_payments` row with `promo_code_id` set and `applied_at` set (it is counted once,
+ * because `applied_at` is set once). Kept only until the drop migration after the data is checked. Nothing reads it.
+ */
 export const promoRedemptions = pgTable(
   "promo_redemptions",
   {

@@ -3,8 +3,8 @@
 Every table in the Kaleva database and every column in each table, with a one-line description of what it is for.
 
 - **Database:** PostgreSQL on Neon, schema `kaleva`.
-- **Size:** 105 tables, 1208 columns, 211 foreign-key constraints (the `__kaleva_migrations` table is included).
-- **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file is checked against the migrations by `pnpm db:doc-check` (every table, column, type, required flag and primary key compared). Last checked on 2026-11-02, after migration `0033_wave3_assignment_arrays_and_reconciliation`. If a migration changes a table, update the matching section here.
+- **Size:** 105 tables, 1210 columns, 211 foreign-key constraints (the `__kaleva_migrations` table is included).
+- **Source of truth:** the `schema.ts` files under `src/modules/*` and `src/lib/*`, applied through the migrations in `drizzle/`. This file is checked against the migrations by `pnpm db:doc-check` (every table, column, type, required flag and primary key compared). Last checked on 2026-11-05, after migration `0041_platform_merge_add`. If a migration changes a table, update the matching section here.
 
 ## How to read this
 
@@ -1738,6 +1738,7 @@ The product catalogue: the core subscription and optional add-ons, edited by a S
 | `max_staff` | integer | Yes |  | Legacy. Not read. |
 | `max_monthly_orders` | integer | Yes |  | Legacy. Not read. |
 | `features` | _text[] | Yes |  | Legacy. Not read. |
+| `prices` | jsonb | Yes |  | What the product is sold for: a list with one entry per length, each with `durationDays`, `pricePaise` (per outlet, tax included) and `active`. At most 50 entries, each length once. Validated on every save; an entry that fails validation is not sold. Replaces the old `plan_prices` table. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |
 | `updated_at` | timestamptz | Yes |  | When this row was last changed. |
 
@@ -1781,13 +1782,14 @@ A restaurant's subscription and where it is in its life.
 
 ### entitlement_overrides
 
-A per-restaurant exception to its plan's limits or features.
+A per-restaurant exception that the platform sets: to a product's limits or features, or a feature-flag switch for that restaurant.
 
 | Column | Type | Required | Key | What it is for |
 |---|---|---|---|---|
 | `id` | uuid | Yes | PK | Unique ID of this row. |
 | `organization_id` | uuid | Yes | FK → `organizations` | The restaurant this row belongs to. Keeps each restaurant's data separate. |
-| `feature_key` | text | Yes |  | The limit or feature being changed. |
+| `kind` | text | Yes |  | `entitlement` (an exception to a product or module) or `flag` (a feature-flag switch for this restaurant). Together with the restaurant and the key it is unique. |
+| `feature_key` | text | Yes |  | The limit or feature being changed, or the flag key when the kind is `flag`. |
 | `limit_value` | integer | No |  | New limit. Empty means no change to the limit. |
 | `enabled` | boolean | Yes |  | Whether the feature is on for this restaurant. |
 | `created_at` | timestamptz | Yes |  | When this row was created. |

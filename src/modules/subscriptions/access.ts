@@ -243,7 +243,13 @@ async function loadOverrides(tx: Tx, organizationId: string, slugs: string[]): P
   const rows = await tx
     .select({ key: entitlementOverrides.featureKey, enabled: entitlementOverrides.enabled })
     .from(entitlementOverrides)
-    .where(and(eq(entitlementOverrides.organizationId, organizationId), inArray(entitlementOverrides.featureKey, slugs)));
+    .where(
+      and(
+        eq(entitlementOverrides.organizationId, organizationId),
+        eq(entitlementOverrides.kind, "entitlement"),
+        inArray(entitlementOverrides.featureKey, slugs),
+      ),
+    );
   return new Map(rows.map((r) => [r.key, r.enabled]));
 }
 

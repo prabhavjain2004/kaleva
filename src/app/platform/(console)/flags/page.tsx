@@ -10,8 +10,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { PageHeader } from "@/components/shared/page";
+import { eq } from "drizzle-orm";
 import { withPlatformRole } from "@/lib/db/scope";
-import { featureFlags, featureFlagOverrides } from "@/modules/subscriptions";
+import { DEFAULT_FLAGS, entitlementOverrides, loadFlagDefaults } from "@/modules/subscriptions";
 import { currentPlatformAdmin } from "@/modules/platform";
 import { redirect } from "next/navigation";
 import { ActionForm, TextField, SwitchField } from "@/components/shared/action-form";
@@ -23,42 +24,21 @@ export const metadata: Metadata = {
 };
 export const dynamic = "force-dynamic";
 
-const DEFAULT_FLAGS = [
-  {
-    key: "customer_phone_verification",
-    description: "Customer OTP challenge at checkout",
-    defaultBool: false,
-  },
-  {
-    key: "kitchen_station_routing",
-    description: "Multi-counter item ticket split routing",
-    defaultBool: true,
-  },
-  {
-    key: "online_payments_upi",
-    description: "Direct UPI & Card payments on customer mobile checkout",
-    defaultBool: false,
-  },
-  {
-    key: "inventory_auto_deduct",
-    description: "Automatic stock deduction upon order confirmation",
-    defaultBool: false,
-  },
-];
-
 export default async function PlatformFlagsPage() {
   const admin = await currentPlatformAdmin();
   if (!admin) redirect("/platform/login");
 
   const { flagsList, overridesList } = await withPlatformRole({}, async (tx) => {
-    // Seed default flags if table is empty
-    for (const f of DEFAULT_FLAGS) {
-      await tx.insert(featureFlags).values(f).onConflictDoNothing({ target: featureFlags.key });
-    }
-
-    const fList = await tx.select().from(featureFlags);
-    const oList = await tx.select().from(featureFlagOverrides);
-    return { flagsList: fList, overridesList: oList };
+    // The flags and their built-in defaults are in code. A platform setting can change a default for everyone.
+    const defaults = await loadFlagDefaults(tx);
+    const oList = await tx
+      .select({ flagKey: entitlementOverrides.featureKey })
+      .from(entitlementOverrides)
+      .where(eq(entitlementOverrides.kind, "flag"));
+    return {
+      flagsList: DEFAULT_FLAGS.map((f) => ({ ...f, defaultBool: defaults.get(f.key) ?? f.defaultBool })),
+      overridesList: oList,
+    };
   });
 
   return (
@@ -89,7 +69,7 @@ export default async function PlatformFlagsPage() {
               {flagsList.map((flag) => {
                 const count = overridesList.filter((o) => o.flagKey === flag.key).length;
                 return (
-                  <TableRow key={flag.id}>
+                  <TableRow key={flag.key}>
                     <TableCell className="font-mono font-medium">{flag.key}</TableCell>
                     <TableCell className="text-text-muted">{flag.description}</TableCell>
                     <TableCell>

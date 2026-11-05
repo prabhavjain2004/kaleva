@@ -1,5 +1,4 @@
 import { and, eq } from "drizzle-orm";
-import type { Tx } from "@/lib/db";
 import { forSystem, withPlatformRole } from "@/lib/db/scope";
 import { emitEvent } from "@/lib/outbox";
 import { formatInZone } from "@/lib/time";
@@ -12,7 +11,8 @@ import { organizations } from "@/modules/tenancy/schema";
 import { setOrganizationStatus } from "@/modules/tenancy";
 import { assertAddonAllowed, assertCoreAllowed, loadOrganizationAccess, type AccessMode } from "./access";
 import { getServiceInvoice, listServiceInvoices, type ServiceInvoiceView } from "./invoices";
-import { featureFlagOverrides, featureFlags, subscriptions, tenantDeletions } from "./schema";
+import { DEFAULT_FLAGS, isFlagEnabled, isKnownFlag, loadFlagDefaults } from "./flags";
+import { entitlementOverrides, subscriptions, tenantDeletions } from "./schema";
 import type { FeatureFlagView } from "./types";
 
 /**
@@ -87,46 +87,29 @@ export const getSubscriptionBanner = defineService(
   },
 );
 
-export const DEFAULT_FLAGS: Array<{ key: string; description: string; defaultBool: boolean }> = [
-  { key: "customer_phone_verification", description: "Customer OTP challenge at checkout", defaultBool: false },
-  { key: "kitchen_station_routing", description: "Multi-counter item ticket split routing", defaultBool: true },
-  { key: "online_payments_upi", description: "Direct UPI & Card payments on customer mobile checkout", defaultBool: false },
-  { key: "inventory_auto_deduct", description: "Automatic stock deduction upon order confirmation", defaultBool: false },
-];
-
-export async function ensureDefaultFlags(tx: Tx): Promise<void> {
-  for (const f of DEFAULT_FLAGS) {
-    await tx
-      .insert(featureFlags)
-      .values(f)
-      .onConflictDoNothing({ target: featureFlags.key });
-  }
-}
-
 /**
- * Feature Flags (Tech_8.1.2).
+ * Feature Flags (Tech_8.1.2). The flags and their built-in defaults are in `flags.ts`.
  */
 export const getFeatureFlags = defineService(
   "subscriptions.getFeatureFlags",
   async (ctx: TenantContext): Promise<FeatureFlagView[]> => {
     return forTenant(ctx, async (tx) => {
-      await ensureDefaultFlags(tx);
-      const flags = await tx.select().from(featureFlags);
+      const defaults = await loadFlagDefaults(tx);
       const overrides = await tx
-        .select()
-        .from(featureFlagOverrides)
-        .where(eq(featureFlagOverrides.organizationId, ctx.orgId));
+        .select({ key: entitlementOverrides.featureKey, enabled: entitlementOverrides.enabled })
+        .from(entitlementOverrides)
+        .where(and(eq(entitlementOverrides.organizationId, ctx.orgId), eq(entitlementOverrides.kind, "flag")));
 
-      const overrideMap = new Map(overrides.map((o) => [o.flagKey, o.enabled]));
+      const overrideMap = new Map(overrides.map((o) => [o.key, o.enabled]));
 
-      return flags.map((f) => {
+      return DEFAULT_FLAGS.map((f) => {
+        const defaultBool = defaults.get(f.key) ?? f.defaultBool;
         const hasOverride = overrideMap.has(f.key);
-        const effectiveValue = hasOverride ? (overrideMap.get(f.key) as boolean) : f.defaultBool;
         return {
           key: f.key,
           description: f.description,
-          defaultBool: f.defaultBool,
-          effectiveValue,
+          defaultBool,
+          effectiveValue: hasOverride ? (overrideMap.get(f.key) as boolean) : defaultBool,
           hasOverride,
         };
       });
@@ -137,29 +120,7 @@ export const getFeatureFlags = defineService(
 export const evaluateFeatureFlag = defineService(
   "subscriptions.evaluateFeatureFlag",
   async (ctx: TenantContext, flagKey: string): Promise<boolean> => {
-    return forTenant(ctx, async (tx) => {
-      await ensureDefaultFlags(tx);
-      const [override] = await tx
-        .select({ enabled: featureFlagOverrides.enabled })
-        .from(featureFlagOverrides)
-        .where(
-          and(
-            eq(featureFlagOverrides.organizationId, ctx.orgId),
-            eq(featureFlagOverrides.flagKey, flagKey),
-          ),
-        )
-        .limit(1);
-
-      if (override) return override.enabled;
-
-      const [flag] = await tx
-        .select({ defaultBool: featureFlags.defaultBool })
-        .from(featureFlags)
-        .where(eq(featureFlags.key, flagKey))
-        .limit(1);
-
-      return flag?.defaultBool ?? false;
-    });
+    return forTenant(ctx, (tx) => isFlagEnabled(tx, ctx.orgId, flagKey));
   },
 );
 
@@ -171,16 +132,20 @@ export const setFeatureFlagOverride = defineService(
     flagKey: string,
     enabled: boolean,
   ): Promise<void> => {
+    // Fail closed: a typo in the key would otherwise save an override that nothing ever reads.
+    if (!isKnownFlag(flagKey)) throw AppError.validation("That feature flag does not exist.");
     await withPlatformRole({ orgId }, async (tx) => {
       await tx
-        .insert(featureFlagOverrides)
+        .insert(entitlementOverrides)
         .values({
           organizationId: orgId,
-          flagKey,
+          kind: "flag",
+          featureKey: flagKey,
+          limitValue: null,
           enabled,
         })
         .onConflictDoUpdate({
-          target: [featureFlagOverrides.organizationId, featureFlagOverrides.flagKey],
+          target: [entitlementOverrides.organizationId, entitlementOverrides.kind, entitlementOverrides.featureKey],
           set: { enabled, updatedAt: new Date() },
         });
 

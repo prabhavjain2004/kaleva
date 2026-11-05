@@ -42,12 +42,11 @@ import {
   type QuoteLine,
   type QuoteLineInput,
 } from "./pricing";
+import { activePlanPrices } from "./prices";
 import {
   branchEntitlements,
-  planPrices,
   plans,
   promoCodes,
-  promoRedemptions,
   type PaymentLine,
   subscriptionAutopay,
   subscriptionPayments,
@@ -91,11 +90,10 @@ type PriceRow = { planId: string; durationDays: number; pricePaise: number };
 
 async function loadPrices(tx: Tx, productIds: string[]): Promise<PriceRow[]> {
   if (productIds.length === 0) return [];
-  const rows = await tx
-    .select({ planId: planPrices.planId, durationDays: planPrices.durationDays, pricePaise: planPrices.pricePaise })
-    .from(planPrices)
-    .where(and(inArray(planPrices.planId, productIds), eq(planPrices.active, true)));
-  return rows;
+  const rows = await tx.select({ id: plans.id, prices: plans.prices }).from(plans).where(inArray(plans.id, productIds));
+  return rows.flatMap((r) =>
+    activePlanPrices(r.prices).map((price) => ({ planId: r.id, durationDays: price.durationDays, pricePaise: price.pricePaise })),
+  );
 }
 
 function priceOf(rows: PriceRow[], productId: string, durationDays: number): number | null {
@@ -232,16 +230,23 @@ async function buildQuote(
         .select({ n: sql<number>`count(*)::int` })
         .from(subscriptionPayments)
         .where(and(eq(subscriptionPayments.organizationId, organizationId), sql`${subscriptionPayments.appliedAt} is not null`));
+      // A redemption is a payment that used the code and was applied. `applied_at` is set once, so a payment counts once.
       const [mine] = await tx
         .select({ n: sql<number>`count(*)::int` })
-        .from(promoRedemptions)
-        .where(and(eq(promoRedemptions.organizationId, organizationId), eq(promoRedemptions.promoCodeId, promoRule.id)));
+        .from(subscriptionPayments)
+        .where(
+          and(
+            eq(subscriptionPayments.organizationId, organizationId),
+            eq(subscriptionPayments.promoCodeId, promoRule.id),
+            sql`${subscriptionPayments.appliedAt} is not null`,
+          ),
+        );
       // Redemptions by every restaurant: a row-level policy would hide other restaurants' rows, so a system read counts them.
       const total = await forSystem(async (sys) => {
         const [row] = await sys
           .select({ n: sql<number>`count(*)::int` })
-          .from(promoRedemptions)
-          .where(eq(promoRedemptions.promoCodeId, promoRule!.id));
+          .from(subscriptionPayments)
+          .where(and(eq(subscriptionPayments.promoCodeId, promoRule!.id), sql`${subscriptionPayments.appliedAt} is not null`));
         return row?.n ?? 0;
       });
       const outcome = applyPromo(lines, promoRule, { paidPayments: paid?.n ?? 0, orgRedemptions: mine?.n ?? 0, totalRedemptions: total }, now);
@@ -420,13 +425,8 @@ export async function applyPaymentSuccess(
     );
   }
 
-  if (pay.promoCodeId) {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`promo:${pay.promoCodeId}`}))`);
-    await tx
-      .insert(promoRedemptions)
-      .values({ organizationId: pay.organizationId, promoCodeId: pay.promoCodeId, paymentId: pay.id, discountPaise: pay.discountPaise })
-      .onConflictDoNothing();
-  }
+  // The redemption of a promo code is recorded by the update below: `applied_at` is set once, under the lock taken on this payment's
+  // row at the top of the function, so a repeated webhook cannot count a code twice.
 
   const refreshed = lines;
   const periodStart = refreshed.map((l) => l.periodStart).filter((d): d is Date => d !== null).reduce<Date>((a, d) => (d < a ? d : a), now);

@@ -161,7 +161,7 @@ function ProductCard({ product }: { product: CatalogProduct }) {
                 </tr>
               ) : (
                 product.prices.map((p) => (
-                  <tr key={p.id} className="border-b border-border/60">
+                  <tr key={p.durationDays} className="border-b border-border/60">
                     <td className="py-2 pr-3">{durationLabel(p.durationDays)}</td>
                     <td className="py-2 pr-3 font-mono">{formatPaise(p.pricePaise)}</td>
                     <td className="py-2 pr-3 font-mono text-text-muted">{formatPaise(Math.round((p.pricePaise * 30) / p.durationDays))}</td>

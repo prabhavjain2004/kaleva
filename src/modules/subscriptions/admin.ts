@@ -11,12 +11,11 @@ import { loadOrganizationAccess, type BranchAccess } from "./access";
 import { recordEntitlementEvent } from "./events";
 import { applyPaymentSuccess, recordRefundRow } from "./payments";
 import { addDays, continueFrom, normalisePromoCode } from "./pricing";
+import { readPlanPrices, withPlanPrice } from "./prices";
 import {
   branchEntitlements,
-  planPrices,
   plans,
   promoCodes,
-  promoRedemptions,
   subscriptionPayments,
 } from "./schema";
 import { syncSubscriptionSummary } from "./summary";
@@ -77,7 +76,7 @@ export type CatalogProduct = {
   active: boolean;
   sellable: boolean;
   sortOrder: number;
-  prices: { id: string; durationDays: number; pricePaise: number; active: boolean }[];
+  prices: { durationDays: number; pricePaise: number; active: boolean }[];
 };
 
 export const listCatalog = defineService(
@@ -85,7 +84,6 @@ export const listCatalog = defineService(
   async (): Promise<CatalogProduct[]> =>
     withPlatformRole({}, async (tx) => {
       const rows = await tx.select().from(plans).orderBy(desc(plans.active), asc(plans.sortOrder), asc(plans.name));
-      const priceRows = await tx.select().from(planPrices).orderBy(asc(planPrices.durationDays));
       return rows.map((p) => ({
         id: p.id,
         slug: p.slug,
@@ -95,9 +93,7 @@ export const listCatalog = defineService(
         active: p.active,
         sellable: p.sellable,
         sortOrder: p.sortOrder,
-        prices: priceRows
-          .filter((r) => r.planId === p.id)
-          .map((r) => ({ id: r.id, durationDays: r.durationDays, pricePaise: r.pricePaise, active: r.active })),
+        prices: readPlanPrices(p.prices),
       }));
     }),
   { tenantScoped: false },
@@ -218,25 +214,25 @@ export const savePrice = defineService(
   async (adminId: string, raw: unknown): Promise<void> => {
     const input = parse(priceSchema, raw);
     await withPlatformRole({}, async (tx) => {
-      const [product] = await tx.select({ id: plans.id, name: plans.name }).from(plans).where(eq(plans.id, input.productId)).limit(1);
+      // Locked, because the price list is rewritten as a whole: two saves at once must not lose one of them.
+      const [product] = await tx
+        .select({ id: plans.id, name: plans.name, prices: plans.prices })
+        .from(plans)
+        .where(eq(plans.id, input.productId))
+        .for("update");
       if (!product) throw AppError.notFound("We could not find that product.");
-      const [before] = await tx
-        .select()
-        .from(planPrices)
-        .where(and(eq(planPrices.planId, input.productId), eq(planPrices.durationDays, input.durationDays)))
-        .limit(1);
+      const before = readPlanPrices(product.prices).find((p) => p.durationDays === input.durationDays);
       await tx
-        .insert(planPrices)
-        .values({
-          planId: input.productId,
-          durationDays: input.durationDays,
-          pricePaise: input.pricePaise,
-          active: input.active,
+        .update(plans)
+        .set({
+          prices: withPlanPrice(product.prices, {
+            durationDays: input.durationDays,
+            pricePaise: input.pricePaise,
+            active: input.active,
+          }),
+          updatedAt: new Date(),
         })
-        .onConflictDoUpdate({
-          target: [planPrices.planId, planPrices.durationDays],
-          set: { pricePaise: input.pricePaise, active: input.active, updatedAt: new Date() },
-        });
+        .where(eq(plans.id, product.id));
       await audit(tx, {
         organizationId: null,
         actor: { type: "platform", id: adminId },
@@ -276,9 +272,10 @@ export const listPromos = defineService(
     withPlatformRole({}, async (tx) => {
       const rows = await tx.select().from(promoCodes).orderBy(desc(promoCodes.createdAt));
       const counts = await tx
-        .select({ id: promoRedemptions.promoCodeId, n: sql<number>`count(*)::int` })
-        .from(promoRedemptions)
-        .groupBy(promoRedemptions.promoCodeId);
+        .select({ id: subscriptionPayments.promoCodeId, n: sql<number>`count(*)::int` })
+        .from(subscriptionPayments)
+        .where(sql`${subscriptionPayments.promoCodeId} is not null and ${subscriptionPayments.appliedAt} is not null`)
+        .groupBy(subscriptionPayments.promoCodeId);
       const byId = new Map(counts.map((c) => [c.id, c.n]));
       return rows.map((r) => ({
         id: r.id,

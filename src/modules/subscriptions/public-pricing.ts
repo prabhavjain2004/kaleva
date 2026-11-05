@@ -1,7 +1,8 @@
 import { asc, eq } from "drizzle-orm";
 import { withScope } from "@/lib/db/scope";
 import { defineService } from "@/lib/http/pipeline";
-import { planPrices, plans } from "./schema";
+import { activePlanPrices } from "./prices";
+import { plans } from "./schema";
 
 /** One thing Kaleva sells, as a visitor to the public site sees it. */
 export type PublicProduct = {
@@ -26,11 +27,6 @@ export const listPublicPricing = defineService(
         .from(plans)
         .where(eq(plans.active, true))
         .orderBy(asc(plans.sortOrder), asc(plans.name));
-      const prices = await tx
-        .select()
-        .from(planPrices)
-        .where(eq(planPrices.active, true))
-        .orderBy(asc(planPrices.durationDays));
       return products
         .filter((p) => p.sellable)
         .map((p) => ({
@@ -38,9 +34,7 @@ export const listPublicPricing = defineService(
           name: p.name,
           description: p.description,
           kind: p.kind === "addon" ? ("addon" as const) : ("core" as const),
-          prices: prices
-            .filter((r) => r.planId === p.id)
-            .map((r) => ({ durationDays: r.durationDays, pricePaise: r.pricePaise })),
+          prices: activePlanPrices(p.prices).map((r) => ({ durationDays: r.durationDays, pricePaise: r.pricePaise })),
         }))
         .filter((p) => p.prices.length > 0);
     }),

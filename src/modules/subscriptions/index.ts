@@ -4,6 +4,7 @@ export * from "./billing-provider";
 export * from "./access";
 export * from "./config";
 export * from "./pricing";
+export * from "./prices";
 export * from "./payments";
 export * from "./admin";
 export * from "./public-pricing";
@@ -29,5 +30,5 @@ export {
   getMyInvoice,
 } from "./service";
 export type { SubscriptionBannerView } from "./service";
-export { isFlagEnabled } from "./flags";
+export { DEFAULT_FLAGS, isFlagEnabled, isKnownFlag, loadFlagDefaults } from "./flags";
 export * from "./notice-rules";

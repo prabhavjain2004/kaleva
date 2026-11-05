@@ -121,9 +121,15 @@ export const getPlatformOverview = defineService(
           join organizations o on o.id = be.organization_id and o.status <> 'deleted'
           where be.paid_through > now() or be.trial_ends_at > now()
           group by p.name order by count desc`),
-          tx.execute(sql`select coalesce(sum(pp.price_paise), 0)::bigint as mrr
+          tx.execute(sql`select coalesce(sum(price.paise), 0)::bigint as mrr
           from branch_entitlements be
-          join plan_prices pp on pp.plan_id = be.product_id and pp.duration_days = 30 and pp.active
+          join plans p on p.id = be.product_id
+          cross join lateral (
+            select (e.value->>'pricePaise')::bigint as paise
+            from jsonb_array_elements(p.prices) e(value)
+            where (e.value->>'durationDays')::int = 30 and (e.value->>'active')::boolean
+            limit 1
+          ) price
           where be.source <> 'trial' and be.paid_through > now() and be.cancelled_at is null`),
           tx.execute(sql`select coalesce(sum(count), 0)::int as total from usage_records
           where metric = 'monthly_orders' and period = ${period}`),
@@ -301,9 +307,9 @@ export const getRestaurantProfile = defineService(
           where organization_id = ${organizationId}
             and ((metric = 'monthly_orders' and period = ${usagePeriod()}) or metric in ('outlets', 'staff'))`),
         tx.execute(sql`select feature_key, limit_value, enabled from entitlement_overrides
-          where organization_id = ${organizationId} order by feature_key`),
-        tx.execute(sql`select flag_key, enabled from feature_flag_overrides
-          where organization_id = ${organizationId} order by flag_key`),
+          where organization_id = ${organizationId} and kind = 'entitlement' order by feature_key`),
+        tx.execute(sql`select feature_key as flag_key, enabled from entitlement_overrides
+          where organization_id = ${organizationId} and kind = 'flag' order by feature_key`),
         tx.execute(sql`select invoice_number, amount_paise, status, description, paid_at from subscription_invoices
           where organization_id = ${organizationId} order by created_at desc limit 6`),
         activityRows(tx, { limit: 15, organizationId }),
