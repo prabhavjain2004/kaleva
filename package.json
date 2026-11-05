@@ -29,6 +29,7 @@
     "db:verify": "tsx scripts/check-migrations.ts",
     "db:doc-check": "tsx scripts/db-doc-check.ts",
     "platform:create-admin": "tsx scripts/create-platform-admin.ts",
+    "demo:seed-cafe": "tsx scripts/seed-demo-cafe.ts",
     "secrets:generate": "tsx scripts/secrets-generate.ts"
   },
   "dependencies": {
