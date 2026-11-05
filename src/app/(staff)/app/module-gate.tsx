@@ -19,7 +19,7 @@ export async function planLacks(ctx: TenantContext, feature: string): Promise<bo
 }
 
 const ADDON_BODY: Record<string, string> = {
-  inventory: "Inventory is an add-on. The owner can switch it on under Settings, Plan and subscription, and it appears here.",
+  inventory: "Inventory is an add-on. The owner can switch it on under Your plan, and it appears here.",
   crm: "CRM is an add-on that is not on sale yet. It appears here once it is switched on for your restaurant.",
 };
 

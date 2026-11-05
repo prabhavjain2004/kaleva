@@ -7,6 +7,7 @@ export * from "./pricing";
 export * from "./payments";
 export * from "./admin";
 export * from "./public-pricing";
+export * from "./plan-summary";
 export * from "./summary";
 export * from "./invoices";
 export * from "./usage";

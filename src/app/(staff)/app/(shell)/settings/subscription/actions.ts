@@ -17,7 +17,7 @@ import {
  * products, how many days and which promo code, and the server prices it from the catalogue.
  */
 
-const BILLING_PATH = "/app/settings/subscription";
+const BILLING_PATH = "/app/plan";
 
 /** Reads the checkout form: each ticked outlet gets the core subscription, and each ticked add-on box adds that add-on. */
 function readCheckout(fd: FormData) {

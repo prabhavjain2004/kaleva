@@ -9,9 +9,11 @@ import { PageHeader } from "@/components/shared/page";
 import { LiveRefresh } from "@/components/staff/live-refresh";
 import { OpenNowCard } from "@/components/staff/open-now-card";
 import { ServiceAlertsStrip } from "@/components/staff/service-alerts-strip";
+import { TrialWelcome } from "@/components/staff/plan-status";
 import { SetupChecklist } from "@/components/staff/setup-checklist";
 import { can, reachableBranchIds, requireTenantContext } from "@/modules/access";
 import { getOnboarding, getSetupChecklist } from "@/modules/onboarding";
+import { getSubscriptionBanner } from "@/modules/subscriptions";
 import { canChangeHours, getOpenNowState } from "@/modules/outlets";
 import {
   getTableBoard,
@@ -22,7 +24,7 @@ import {
 } from "@/modules/orders";
 import { getUnpaidClosuresReport } from "@/modules/reports";
 import { listBranchesInScope, readOrganization } from "@/modules/tenancy";
-import { businessDate as businessDateAt } from "@/lib/time";
+import { businessDate as businessDateAt, formatInZone } from "@/lib/time";
 import { UnpaidClosures } from "@/components/staff/unpaid-closures";
 import { publicPageUrl } from "@/lib/public-url";
 import { setOpenNowAction } from "../settings/actions";
@@ -37,11 +39,13 @@ export default async function DashboardPage() {
   const sees = ctx.kind === "admin" || can(ctx, "settings.view");
   const { active } = await resolveActiveOutlet(ctx);
 
-  const [org, outlets, checklist, onboarding] = await Promise.all([
+  const [org, outlets, checklist, onboarding, plan] = await Promise.all([
     readOrganization(scope),
     listBranchesInScope(scope),
     sees ? getSetupChecklist(ctx) : Promise.resolve(null),
     ctx.kind === "admin" ? getOnboarding(ctx) : Promise.resolve(null),
+    // Only the owner side sees the plan. A lookup that fails must never take the overview down.
+    ctx.kind === "admin" ? getSubscriptionBanner(ctx).catch(() => null) : Promise.resolve(null),
   ]);
 
   const canViewRequests = active ? can(ctx, "service.requests.view", { branchId: active.id }) : false;
@@ -104,6 +108,14 @@ export default async function DashboardPage() {
           </>
         }
       />
+
+      {/* The free trial, while there is plenty of time left. Closer to the end the banner above every screen takes over. */}
+      {plan && plan.mode === "full" && plan.inTrial && plan.at && plan.daysLeft !== null && plan.daysLeft > 7 ? (
+        <TrialWelcome
+          daysLeft={plan.daysLeft}
+          endsAt={formatInZone(plan.at, undefined, { dateStyle: "medium", timeStyle: "short" })}
+        />
+      ) : null}
 
       {/* Waiter calls & bill requests top strip (UX_5.4.1) */}
       {serviceRequests.length > 0 ? (

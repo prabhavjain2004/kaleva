@@ -282,14 +282,16 @@ export const requestDeletionAction = staffFormAction("settings.requestDeletion",
   const reason = formText(fd, "reason");
   const confirmedName = formText(fd, "confirmedName");
   await requestTenantDeletion(ctx, { reason, confirmedName });
-  revalidatePath("/app/settings/subscription");
+  revalidatePath("/app/settings/data");
+  revalidatePath("/app/plan");
   revalidatePath("/app", "layout");
   return { status: "ok", message: "Deletion scheduled with a 30-day grace period. You can cancel anytime before it expires." };
 });
 
 export const cancelDeletionAction = staffFormAction("settings.cancelDeletion", async (ctx) => {
   await cancelTenantDeletion(ctx);
-  revalidatePath("/app/settings/subscription");
+  revalidatePath("/app/settings/data");
+  revalidatePath("/app/plan");
   revalidatePath("/app", "layout");
   return { status: "ok", message: "Deletion cancelled. Your restaurant is active." };
 });

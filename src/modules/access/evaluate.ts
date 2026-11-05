@@ -145,6 +145,7 @@ export const SHIPPED_ROUTES: ReadonlySet<string> = new Set([
   "/app/tables",
   "/app/menu",
   "/app/billing",
+  "/app/plan",
   "/app/reports",
   "/app/business",
   "/app/inventory",
@@ -277,6 +278,14 @@ const NAV: Array<NavItem & { anyOf: PermissionId[]; admin?: boolean; addon?: Add
     anyOf: ["billing.view"],
   },
   {
+    key: "plan",
+    label: "Your plan",
+    href: "/app/plan",
+    group: "Money",
+    anyOf: [],
+    admin: true,
+  },
+  {
     key: "business",
     label: "Stakeholder overview",
     href: "/app/business",
@@ -350,6 +359,7 @@ const NAV: Array<NavItem & { anyOf: PermissionId[]; admin?: boolean; addon?: Add
 /** In the business view the floor screens step aside: the person looks over the business, they do not run an outlet. */
 const BUSINESS_MODE_KEYS: ReadonlySet<string> = new Set([
   "business",
+  "plan",
   "reports",
   "menu",
   "setup",

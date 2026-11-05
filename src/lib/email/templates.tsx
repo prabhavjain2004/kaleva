@@ -330,7 +330,7 @@ export function subscriptionNoticeMessage(input: {
   deadline?: string;
   dedupeKey?: string;
 }): Promise<EmailMessage> {
-  const manage = { label: "Open billing", url: `${appUrl()}/app/settings/subscription` };
+  const manage = { label: "Open billing", url: `${appUrl()}/app/plan` };
   const copy: Record<
     SubscriptionNoticeKind,
     { subject: string; title: string; body: string[]; tag: string }
@@ -381,7 +381,7 @@ export function subscriptionNoticeMessage(input: {
       tag: "subscription-payment-received",
       subject: `${input.restaurant}: we received your Kaleva payment`,
       title: "Payment received",
-      body: ["Thank you. Your subscription is active. Your invoice is under Plan and subscription."],
+      body: ["Thank you. Your subscription is active. Your invoice is under Your plan."],
     },
     renewal_reminder: {
       tag: "subscription-renewal-reminder",

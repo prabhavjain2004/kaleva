@@ -328,7 +328,7 @@ export async function assertPosAllowed(
   throw AppError.rule(
     audience === "guest"
       ? "Online ordering is paused for this restaurant right now. Please ask a member of staff."
-      : "This outlet's subscription has ended, so new orders are paused. Open tables can still be billed and closed. Renew under Settings, Plan and subscription to take new orders.",
+      : "This outlet's subscription has ended, so new orders are paused. Open tables can still be billed and closed. Renew under Your plan to take new orders.",
     { reason: SUBSCRIPTION_ENDED_REASON },
   );
 }
@@ -347,7 +347,7 @@ export async function assertAddonAllowed(
   throw AppError.rule(
     inGrace
       ? `The ${productSlug} module is paused until the subscription payment is made.`
-      : `The ${productSlug} module is not active for this outlet. Switch it on under Settings, Plan and subscription.`,
+      : `The ${productSlug} module is not active for this outlet. Switch it on under Your plan.`,
     { featureKey: productSlug },
   );
 }
@@ -356,7 +356,7 @@ export async function assertAddonAllowed(
 export async function assertCoreAllowed(tx: Tx, organizationId: string, branchIds: string[] | "*"): Promise<void> {
   const { outlets } = await loadOrganizationAccess(tx, organizationId, branchIds);
   if (outlets.some((o) => o.mode !== "restricted")) return;
-  throw AppError.rule("The subscription has ended. Renew under Settings, Plan and subscription.", {
+  throw AppError.rule("The subscription has ended. Renew under Your plan.", {
     reason: SUBSCRIPTION_ENDED_REASON,
   });
 }

@@ -27,7 +27,8 @@ export default async function SettingsLayout({ children }: { children: React.Rea
     ...(ctx.kind === "admin"
       ? [
           { href: "/app/settings/pins", label: "Shared-device PINs" },
-          { href: "/app/settings/subscription", label: "Plan and subscription" },
+          { href: "/app/plan", label: "Plan and subscription" },
+          { href: "/app/settings/data", label: "Your data" },
         ]
       : []),
   ];

@@ -3,7 +3,7 @@ import { Alert } from "@/components/ui/alert";
 import { formatInZone } from "@/lib/time";
 import type { SubscriptionBannerView } from "@/modules/subscriptions";
 
-const BILLING = "/app/settings/subscription";
+const BILLING = "/app/plan";
 
 /**
  * The subscription notice at the top of the staff app (UX_8.2). It shows for Admins only, and only when there is something to
@@ -21,7 +21,7 @@ export function SubscriptionBanner({ view }: { view: SubscriptionBannerView | nu
   if (view.mode === "restricted") {
     return (
       <Alert tone="danger" className="mb-4 print:hidden" title="New orders are paused">
-        The payment time for an outlet has ended. Open tables can still be billed and closed, and your records are safe. {link("Renew now")}
+        The payment time for an outlet has ended. Open tables can still be billed and closed, and your records are safe. {link("Pay now")}
       </Alert>
     );
   }
@@ -29,7 +29,7 @@ export function SubscriptionBanner({ view }: { view: SubscriptionBannerView | nu
     return (
       <Alert tone="warning" className="mb-4 print:hidden" title="Your subscription has expired">
         Please pay by {formatInZone(view.at, undefined, { dateStyle: "medium", timeStyle: "short" })} to avoid interruption to
-        your restaurant. {link("Renew now")}
+        your restaurant. {link("Pay now")}
       </Alert>
     );
   }
@@ -38,7 +38,7 @@ export function SubscriptionBanner({ view }: { view: SubscriptionBannerView | nu
     return (
       <Alert tone="info" className="mb-4 print:hidden">
         {view.inTrial ? `Your free trial ends ${when}. ` : `Your subscription is paid until ${when}. `}
-        {link(view.inTrial ? "Choose how to pay" : "Renew")}
+        {link(view.inTrial ? "See your plan and pay" : "Renew")}
       </Alert>
     );
   }
