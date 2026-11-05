@@ -9,5 +9,5 @@ export const BUSINESS = {
   email: "info@nexgenfc.tech",
   phone: "+91 88230 04349",
   phoneHref: "tel:+918823004349",
-  addressLines: ["Ankur Colony, Makroniya", "Sagar, 470004 (M.P.)", "India"],
+  addressLines: ["Ankur Colony, Makroniya", "Sagar, 470004 (M.P.)"],
 } as const;

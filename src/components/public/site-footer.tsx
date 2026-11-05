@@ -41,7 +41,6 @@ export function SiteFooter() {
           >
             {BUSINESS.legalName}
           </a>
-          . {BUSINESS.addressLines.slice(0, 2).join(", ")}. {BUSINESS.email}, {BUSINESS.phone}.
         </p>
       </div>
     </footer>
