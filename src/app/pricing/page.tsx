@@ -35,15 +35,9 @@ export default async function PricingPage() {
               <Link href="/sign-in">Sign in</Link>
             </Button>
           </div>
-          <div className="flex flex-col gap-4">
-            <h1 className="max-w-[18ch] font-display text-4xl leading-[1.05] font-bold text-balance sm:text-6xl">
-              Simple pricing, per outlet
-            </h1>
-            <p className="max-w-prose text-lg opacity-90">
-              Pay for each outlet for the days you choose. There is no limit on staff, orders,
-              tables or menu items.
-            </p>
-          </div>
+          <h1 className="font-display text-4xl leading-[1.05] font-bold text-balance sm:text-6xl">
+            Simple pricing
+          </h1>
         </div>
       </PublicHero>
       <main id="content">

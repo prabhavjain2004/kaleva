@@ -227,8 +227,7 @@ export default function Home() {
               Simple pricing, per outlet
             </h2>
             <p className="max-w-prose text-lg text-text-muted">
-              Pay for each outlet for the days you choose, with no limit on staff, orders, tables or
-              menu items.
+              One plan, priced per outlet.
             </p>
             <Button asChild size="lg" shape="pill">
               <Link href="/pricing">See pricing</Link>
