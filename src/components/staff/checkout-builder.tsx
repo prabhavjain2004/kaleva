@@ -49,7 +49,8 @@ export function CheckoutBuilder(props: CheckoutProps) {
   const [quote, quoteAction, quoting] = useActionState<ActionState<QuoteView>, FormData>(quoteCheckoutAction, IDLE as ActionState<QuoteView>);
   const [payState, payAction, paying] = useActionState(startCheckoutAction, IDLE);
   const [autoState, autoAction, startingAuto] = useActionState(startAutopayAction, IDLE);
-  const [mode, setMode] = useState<"once" | "autopay">("once");
+  // Autopay is the first choice and the one selected, when the provider can do it. The owner still approves it in the payment window.
+  const [mode, setMode] = useState<"once" | "autopay">(props.autopayAvailable ? "autopay" : "once");
   const [attempt, setAttempt] = useState(0);
   const [seen, setSeen] = useState(payState);
   const [days, setDays] = useState(String(props.durations.find((d) => d.durationDays === 30)?.durationDays ?? props.durations[0]?.durationDays ?? 30));
@@ -80,8 +81,8 @@ export function CheckoutBuilder(props: CheckoutProps) {
           <div className="grid gap-3 sm:grid-cols-2">
             {(
               [
-                { value: "once", title: "Pay once", body: "Pay for the days you choose. Nothing is charged again until you pay again." },
                 { value: "autopay", title: "Pay automatically", body: "We charge every 30 days from your UPI or card. Stop any time." },
+                { value: "once", title: "Pay once", body: "Pay for the days you choose. Nothing is charged again until you pay again." },
               ] as const
             ).map((o) => (
               <div key={o.value} className="relative">
