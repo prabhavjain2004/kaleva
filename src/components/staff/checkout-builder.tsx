@@ -36,6 +36,8 @@ export type CheckoutProps = {
   providerReady: boolean;
   /** Whether the provider can charge on a schedule. Only then is "Pay automatically" offered. */
   autopayAvailable: boolean;
+  /** Autopay is already on for this restaurant. Setting it up again is not offered: the owner stops it first to change what it covers. */
+  autopayLive?: boolean;
   /** A fresh random value per page load, made on the server. Each attempt adds a number to it. */
   keySeed: string;
 };
@@ -50,7 +52,8 @@ export function CheckoutBuilder(props: CheckoutProps) {
   const [payState, payAction, paying] = useActionState(startCheckoutAction, IDLE);
   const [autoState, autoAction, startingAuto] = useActionState(startAutopayAction, IDLE);
   // Autopay is the first choice and the one selected, when the provider can do it. The owner still approves it in the payment window.
-  const [mode, setMode] = useState<"once" | "autopay">(props.autopayAvailable ? "autopay" : "once");
+  const autopayOffered = props.autopayAvailable && !props.autopayLive;
+  const [mode, setMode] = useState<"once" | "autopay">(autopayOffered ? "autopay" : "once");
   const [attempt, setAttempt] = useState(0);
   const [seen, setSeen] = useState(payState);
   const [days, setDays] = useState(String(props.durations.find((d) => d.durationDays === 30)?.durationDays ?? props.durations[0]?.durationDays ?? 30));
@@ -63,7 +66,7 @@ export function CheckoutBuilder(props: CheckoutProps) {
   const key = `${props.keySeed}-${attempt}`;
 
   const data = quote.status === "ok" ? quote.data : undefined;
-  const autopay = mode === "autopay";
+  const autopay = autopayOffered && mode === "autopay";
   const AUTOPAY_DAYS = 30;
 
   if (props.durations.length === 0) {
@@ -75,7 +78,14 @@ export function CheckoutBuilder(props: CheckoutProps) {
       <input type="hidden" name="idempotencyKey" value={key} />
       <input type="hidden" name="coreSlug" value={props.coreSlug} />
 
-      {props.autopayAvailable ? (
+      {props.autopayAvailable && props.autopayLive ? (
+        <p className="rounded-(--card-radius) border border-border bg-surface-muted p-4 text-text-muted">
+          Autopay is on, so you do not need to pay. To change what it covers, stop autopay above and set it up again. You can still pay
+          once below for extra days.
+        </p>
+      ) : null}
+
+      {autopayOffered ? (
         <fieldset className="flex flex-col gap-3">
           <legend className="mb-1 text-lg font-semibold">How would you like to pay?</legend>
           <div className="grid gap-3 sm:grid-cols-2">

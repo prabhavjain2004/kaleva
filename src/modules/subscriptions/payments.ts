@@ -642,7 +642,7 @@ export type AutopayView = {
   /** The owner switched autopay off. It carries on until the end of the cycle that is already paid for. */
   cancelRequested: boolean;
   chargeCount: number;
-  lines: { branchName: string; productName: string }[];
+  lines: { branchId: string; productSlug: string; branchName: string; productName: string }[];
 };
 
 /** The autopay a restaurant has now, if any: approved, charging, retrying after a failure, or given up on by the provider. */
@@ -667,7 +667,7 @@ export async function readAutopayView(tx: Tx, organizationId: string): Promise<A
     nextChargeAt: row.nextChargeAt,
     cancelRequested: row.cancelRequestedAt !== null,
     chargeCount: row.chargeCount,
-    lines: row.lines.map((l) => ({ branchName: l.branchName, productName: l.productName })),
+    lines: row.lines.map((l) => ({ branchId: l.branchId, productSlug: l.productSlug, branchName: l.branchName, productName: l.productName })),
   };
 }
 

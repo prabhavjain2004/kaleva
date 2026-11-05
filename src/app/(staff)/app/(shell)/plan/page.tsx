@@ -66,6 +66,10 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   // After approving autopay, the owner waits for the provider's message that it is switched on.
   const autopayOn = overview.autopay !== null && overview.autopay.status !== "halted";
   const autopayWaiting = confirming === "autopay" && !autopayOn;
+  // Autopay that will keep charging. While it does, the pay form does not offer to set it up again, and the add-ons it covers are
+  // shown as covered, not as "will not renew" (a charge switches their renewal back on).
+  const autopayLive = autopayOn && overview.autopay !== null && !overview.autopay.cancelRequested;
+  const coveredByAutopay = new Set(autopayLive ? (overview.autopay?.lines ?? []).map((l) => `${l.branchId}|${l.productSlug}`) : []);
 
   const summary = summarisePlan({
     cores: overview.outlets.map((o) => o.core).filter((c): c is Product => c !== null),
@@ -136,13 +140,20 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
                           <span className="font-medium">{a.name}</span>
                           <span className="text-text-muted">
                             {statusLine(a)}
-                            {a.cancelled && a.state !== "expired" ? ". Will not renew." : ""}
+                            {a.kind === "addon" && coveredByAutopay.has(`${o.branchId}|${a.slug}`)
+                              ? ". Covered by autopay."
+                              : a.cancelled && a.state !== "expired"
+                                ? ". Will not renew."
+                                : ""}
                             {a.kind === "addon" && o.mode === "grace" ? ". Paused until you pay." : ""}
                           </span>
                         </span>
                         <span className="flex flex-wrap items-center gap-3">
                           <Badge tone={ACCESS_STATE_TONES[a.state] ?? "neutral"}>{ACCESS_STATE_LABELS[a.state] ?? a.state}</Badge>
-                          {canManage && a.kind === "addon" && a.state !== "expired" ? (
+                          {canManage &&
+                          a.kind === "addon" &&
+                          a.state !== "expired" &&
+                          !coveredByAutopay.has(`${o.branchId}|${a.slug}`) ? (
                             <ActionForm
                               action={setAddonRenewalAction}
                               submit={a.cancelled ? "Renew again" : "Stop renewing"}
@@ -171,7 +182,9 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
               Pay or renew
             </h2>
             <p className="max-w-prose text-text-muted">
-              Pay once for the days you choose, or pay automatically every 30 days and stop any time.
+              {autopayLive
+                ? "Pay once for extra days."
+                : "Pay once for the days you choose, or pay automatically every 30 days and stop any time."}
               {addons.length > 0 ? ` Add ${addons.map((a) => a.name).join(" or ")} for the outlets that need it.` : ""}
             </p>
           </div>
@@ -191,6 +204,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
                 canPay={canManage}
                 providerReady={overview.providerReady}
                 autopayAvailable={overview.autopayAvailable}
+                autopayLive={autopayLive}
                 keySeed={randomUUID().replace(/-/g, "")}
               />
             </CardContent>
