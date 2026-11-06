@@ -2,7 +2,7 @@
 import "@/modules/menu";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AlertCircle, Bell, CookingPot, Hourglass, Plus, Utensils } from "lucide-react";
+import { AlertCircle, Bell, CookingPot, Hourglass, Utensils } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/shared/page";
@@ -45,7 +45,6 @@ export default async function DashboardPage() {
   const canViewOrders = active ? can(ctx, "orders.view", { branchId: active.id }) : false;
   const canViewTickets = active ? can(ctx, "tickets.view", { branchId: active.id }) : false;
   const canViewSessions = active ? can(ctx, "sessions.view", { branchId: active.id }) : false;
-  const canCreateOrder = active ? can(ctx, "orders.create", { branchId: active.id }) : false;
 
   const canOpenNow = active ? canChangeHours(ctx, active.id) : false;
   const [openNow, serviceRequests, pendingOrders, tickets, tableBoard] = await Promise.all([
@@ -72,21 +71,11 @@ export default async function DashboardPage() {
         title={org?.name ?? "Overview"}
         description={active ? `Today at ${active.name}.` : "Today at a glance."}
         actions={
-          <>
-            {canCreateOrder ? (
-              <Button asChild>
-                <Link href="/app/orders/new">
-                  <Plus aria-hidden="true" />
-                  New order
-                </Link>
-              </Button>
-            ) : null}
-            {onboarding && !onboarding.completed ? (
-              <Button asChild variant={canCreateOrder ? "outline" : "primary"}>
-                <Link href="/app/setup">Continue setup</Link>
-              </Button>
-            ) : null}
-          </>
+          onboarding && !onboarding.completed ? (
+            <Button asChild>
+              <Link href="/app/setup">Continue setup</Link>
+            </Button>
+          ) : null
         }
       />
 

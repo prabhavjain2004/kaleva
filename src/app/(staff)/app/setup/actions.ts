@@ -5,13 +5,14 @@ import { AppError } from "@/lib/errors";
 import { formBool, formStrings, formText } from "@/lib/http/form";
 import { staffFormAction } from "@/modules/access";
 import "@/modules/menu";
-import { completeStep, getOnboarding, saveProfile, stepDefinition, wantsCounter, wantsTables, type StepId } from "@/modules/onboarding";
+import { completeStep, saveProfile, stepDefinition, type StepId } from "@/modules/onboarding";
 import { getOutletSettings, listOutlets, saveHours, saveOrderingSettings, saveOutletDetails, saveTaxMode } from "@/modules/outlets";
 import { setHandle } from "@/modules/publicpage";
 import { createStation, listStations, slugKey } from "@/modules/stations";
-import { bulkCreateTableGroups, createArea, createCounterQr, listAreas, listTables } from "@/modules/tables";
+import { bulkCreateTableGroups, countTablesWithLiveQr, createArea, listAreas } from "@/modules/tables";
 import { readTableGroups, type TableGroupDraft } from "@/modules/tables/client";
 import { saveTaxDetails } from "@/modules/taxes";
+import { forTenant } from "@/modules/access";
 
 /**
  * The onboarding wizard's Server Actions (Tech_2.1.1). Each step saves what was entered through the same services the
@@ -44,7 +45,6 @@ export const saveAboutStepAction = staffFormAction("setup.saveAbout", async (ctx
     venueType: formText(fd, "venueType") || undefined,
     outletBand: formText(fd, "outletBand") || undefined,
     menuSameness: formText(fd, "menuSameness") || undefined,
-    serviceStyle: formText(fd, "serviceStyle") || undefined,
   });
   await setHandle(ctx, handle);
   await next(ctx, "about");
@@ -124,12 +124,7 @@ function readDrafts(raw: string): TableGroupDraft[] {
 
 export const saveTablesStepAction = staffFormAction("setup.saveTables", async (ctx, fd) => {
   const outlet = await firstOutlet(ctx);
-  const { profile } = await getOnboarding(ctx);
-  // A counter restaurant gets its one QR code and no tables. A restaurant with both gets both (counter-service.md D1).
-  if (wantsCounter(profile.serviceStyle)) await createCounterQr(ctx, outlet.id);
-  if (!wantsTables(profile.serviceStyle)) await next(ctx, "tables");
-  // Only real tables count here: the Counter QR is not a table.
-  const existing = (await listTables(ctx, outlet.id)).filter((t) => t.hasLiveQr).length;
+  const existing = await forTenant(ctx, (tx) => countTablesWithLiveQr(tx));
   if (existing === 0) {
     const read = readTableGroups(readDrafts(formText(fd, "groups")));
     if ("error" in read) throw AppError.validation(read.error, { groups: [read.error] });

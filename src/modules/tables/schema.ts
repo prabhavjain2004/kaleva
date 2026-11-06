@@ -37,22 +37,12 @@ export const tables = pgTable(
     label: text("label").notNull(),
     seats: integer("seats").notNull().default(4),
     status: text("status").notNull().default("enabled"),
-    /**
-     * `table` is a real seat group with a QR code. `walk_up` and `takeaway` are hidden service points, one of each per
-     * outlet, that staff-placed orders without a table belong to. They never show in the tables list and have no QR.
-     */
-    kind: text("kind").notNull().default("table"),
     ...timestamps(),
   },
   (t) => [
     // The outlet must belong to the same restaurant: a row can never point at another restaurant's outlet.
     foreignKey({ name: "tables_branch_org_fk", columns: [t.branchId, t.organizationId], foreignColumns: [branches.id, branches.organizationId] }).onDelete("cascade"),
     unique("tables_id_org_uq").on(t.id, t.organizationId),
-    check("tables_kind_chk", sql`${t.kind} in ('table', 'walk_up', 'takeaway')`),
-    // At most one hidden service point of each kind per outlet.
-    uniqueIndex("tables_branch_service_point_uq")
-      .on(t.branchId, t.kind)
-      .where(sql`${t.kind} <> 'table'`),
     uniqueIndex("tables_branch_label_uq").on(t.branchId, sql`lower(${t.label})`),
     index("tables_org_idx").on(t.organizationId),
     index("tables_area_idx").on(t.areaId),

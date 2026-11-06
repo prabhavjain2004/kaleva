@@ -57,11 +57,6 @@ export const tableSessions = pgTable(
     staleAlertedAt: timestamp("stale_alerted_at", { withTimezone: true }),
     /** Recorded when a session is closed manually with unpaid amount (Tech_5.8.3). */
     unpaidPaise: paise("unpaid_paise").notNull().default(0),
-    /**
-     * A solo session belongs to one walk-up or takeaway order and is never shared. Many can be live on the same hidden
-     * service point, so the one-live-session rule below leaves them out.
-     */
-    solo: boolean("solo").notNull().default(false),
     isTest: isTestColumn(),
     ...timestamps(),
   },
@@ -80,7 +75,7 @@ export const tableSessions = pgTable(
     // One live session per table, enforced by the database (HLD_4.6.3).
     uniqueIndex("table_sessions_one_live_uq")
       .on(t.tableId)
-      .where(sql`${t.status} <> 'closed' and not ${t.solo}`),
+      .where(sql`${t.status} <> 'closed'`),
     index("table_sessions_branch_status_idx").on(t.branchId, t.status),
     index("table_sessions_org_idx").on(t.organizationId, t.openedAt),
     check("table_sessions_status_chk", sql`${t.status} in ('open', 'bill_requested', 'closed')`),
@@ -148,8 +143,6 @@ export const branchCounters = pgTable(
     branchId: uuid("branch_id").notNull(),
     businessDate: date("business_date", { mode: "string" }).notNull(),
     lastNumber: integer("last_number").notNull().default(0),
-    /** The last counter token given out: 1 to 999, then back to 1 (counter-service.md D4). */
-    lastToken: integer("last_token").notNull().default(0),
   },
   (t) => [
     primaryKey({ name: "branch_counters_pk", columns: [t.branchId, t.businessDate] }),
@@ -185,11 +178,6 @@ export const orders = pgTable(
     participantId: uuid("participant_id").notNull(),
     /** Short number said out loud: per outlet and business day (HLD_4.7.3). */
     orderNumber: integer("order_number").notNull(),
-    /**
-     * The small number a counter guest is called by: 1 to 999, counting up each business day and wrapping to 1. Only walk-up and
-     * takeaway orders have one. It is free again once the order is collected (counter-service.md D4, D5).
-     */
-    tokenNumber: integer("token_number"),
     businessDate: date("business_date", { mode: "string" }).notNull(),
     status: text("status").notNull(),
     statusChangedAt: timestamp("status_changed_at", { withTimezone: true }).notNull().defaultNow(),
@@ -228,13 +216,6 @@ export const orders = pgTable(
       foreignColumns: [sessionParticipants.id, sessionParticipants.organizationId],
     }),
     uniqueIndex("orders_number_uq").on(t.branchId, t.businessDate, t.orderNumber),
-    // No two orders being made or waiting to be collected share a token, whichever day they were placed.
-    uniqueIndex("orders_token_active_uq")
-      .on(t.branchId, t.tokenNumber)
-      .where(
-        sql`${t.tokenNumber} is not null and ${t.status} in ('pending_confirmation', 'confirmed', 'in_preparation', 'ready')`,
-      ),
-    check("orders_token_chk", sql`${t.tokenNumber} is null or ${t.tokenNumber} between 1 and 999`),
     // A retried submission finds the order it already made (Tech_4.7.4).
     uniqueIndex("orders_idempotency_uq").on(t.organizationId, t.idempotencyKey),
     index("orders_session_idx").on(t.tableSessionId, t.placedAt),

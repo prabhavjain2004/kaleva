@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isHiddenPath } from "@/lib/hidden-features";
 import { isNoReferrerPath, securityHeaders } from "@/lib/security/headers";
 
 /**
@@ -17,13 +16,6 @@ export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const dev = process.env.NODE_ENV === "development";
   const https = request.nextUrl.protocol === "https:" || request.headers.get("x-forwarded-proto") === "https";
-
-  if (isHiddenPath(pathname)) {
-    // Switched-off screens answer like a page that does not exist (braindump A97).
-    const response = NextResponse.rewrite(new URL("/_hidden-feature", request.url), { status: 404 });
-    apply(response, securityHeaders({ pathname, nonce: "x", dev, https }), pathname);
-    return response;
-  }
 
   if (pathname === "/app" || pathname.startsWith("/app/")) {
     if (!STAFF_COOKIES.some((c) => request.cookies.has(c))) {

@@ -10,7 +10,6 @@ import {
   ClockAlert,
   HelpCircle,
   Pencil,
-  Plus,
   Volume2,
   VolumeX,
   X,
@@ -46,14 +45,11 @@ export function OrdersInbox({
   initialOrders,
   branchId,
   canConfirm,
-  canCreate,
   orderConfirmationRequired,
 }: {
   initialOrders: PendingOrderView[];
   branchId: string;
   canConfirm: boolean;
-  /** May place an order for a guest from the New order screen. */
-  canCreate: boolean;
   orderConfirmationRequired: boolean;
 }) {
   const router = useRouter();
@@ -169,7 +165,7 @@ export function OrdersInbox({
       } else if ((e.key === "c" || e.key === "C") && canConfirm && orders[focusedIndex]) {
         e.preventDefault();
         void handleConfirm(orders[focusedIndex].id);
-      } else if ((e.key === "d" || e.key === "D") && canConfirm && orders[focusedIndex]) {
+      } else if ((e.key === "d" || e.key === "D") && orders[focusedIndex]) {
         e.preventDefault();
         setDeclineTarget(orders[focusedIndex]);
       }
@@ -277,15 +273,7 @@ export function OrdersInbox({
           </Button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {canCreate ? (
-            <Button asChild>
-              <Link href="/app/orders/new">
-                <Plus aria-hidden="true" />
-                New order
-              </Link>
-            </Button>
-          ) : null}
+        <div className="flex items-center gap-2">
           {!audioUnlocked ? (
             <Button
               type="button"
@@ -412,48 +400,46 @@ export function OrdersInbox({
                     />
                   </TicketSlip.Footer>
 
-                  {/* Actions. Only people who may confirm orders are offered them (UX_1.2.2). */}
-                  {canConfirm ? (
-                    <div className="flex items-center gap-2 border-t border-border bg-surface-sunken/40 p-3">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDeclineTarget(order);
-                        }}
-                        className="text-text-muted hover:text-state-late"
-                      >
-                        Decline
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openEditModal(order);
-                        }}
-                      >
-                        <Pencil className="size-3.5" aria-hidden="true" />
-                        <span>Edit</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleConfirm(order.id);
-                        }}
-                        disabled={submitting}
-                        className="ml-auto font-semibold"
-                      >
-                        <Check className="size-4" aria-hidden="true" />
-                        <span>Confirm order</span>
-                      </Button>
-                    </div>
-                  ) : null}
+                  {/* Actions */}
+                  <div className="flex items-center gap-2 border-t border-border bg-surface-sunken/40 p-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeclineTarget(order);
+                      }}
+                      className="text-text-muted hover:text-state-late"
+                    >
+                      Decline
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEditModal(order);
+                      }}
+                    >
+                      <Pencil className="size-3.5" aria-hidden="true" />
+                      <span>Edit</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleConfirm(order.id);
+                      }}
+                      disabled={submitting}
+                      className="ml-auto font-semibold"
+                    >
+                      <Check className="size-4" aria-hidden="true" />
+                      <span>Confirm order</span>
+                    </Button>
+                  </div>
                 </TicketSlip>
               </div>
             );

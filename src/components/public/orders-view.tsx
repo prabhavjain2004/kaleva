@@ -10,13 +10,7 @@ import { TicketSlip } from "@/components/shared/ticket-slip";
 import { formatInZone } from "@/lib/time";
 import { useT } from "@/components/public/locale-context";
 import type { MessageKey } from "@/lib/i18n";
-import {
-  counterStatusWord,
-  customerStatusWord,
-  STAFF_ORDER_NAME,
-  type OrderView,
-  type SessionTracking,
-} from "@/modules/orders/client";
+import { customerStatusWord, type OrderView, type SessionTracking } from "@/modules/orders/client";
 
 /** Internal status to the shared chip look. `settled` reads as served. */
 const CHIP: Record<string, StatusState> = {
@@ -53,24 +47,18 @@ export function OrderSlip({
     hour: "numeric",
     minute: "2-digit",
   });
-  // A counter order is known by its small token, and has only two steps for the guest: being made, then ready.
-  const token = order.tokenNumber;
   return (
-    <TicketSlip aria-label={token !== null ? `Token ${token}` : `Order ${orderNumberText(order.orderNumber)}`}>
+    <TicketSlip aria-label={`Order ${orderNumberText(order.orderNumber)}`}>
       <TicketSlip.Header
-        number={token !== null ? String(token) : orderNumberText(order.orderNumber)}
+        number={orderNumberText(order.orderNumber)}
         label={
-          order.placedBy.mine
-            ? (tableLabel ?? "Your order")
-            : order.placedBy.name === STAFF_ORDER_NAME
-              ? "Added by the restaurant"
-              : `${order.placedBy.name}'s order`
+          order.placedBy.mine ? (tableLabel ?? "Your order") : `${order.placedBy.name}'s order`
         }
         time={time}
         trailing={
           <StatusChip
             state={CHIP[order.status] ?? "confirmed"}
-            label={token !== null ? counterStatusWord(order.status) : statusLabel(t, order.status)}
+            label={statusLabel(t, order.status)}
           />
         }
       />
@@ -125,11 +113,8 @@ export function OrdersView({
   tableLabel,
   onAddMore,
   canOrder,
-  allowAddMore = true,
   actions,
 }: {
-  /** False at the counter, where a guest collects an order before placing the next one. */
-  allowAddMore?: boolean;
   tracking: SessionTracking | null;
   /** The time of the last refresh, so waiting times are worked out from data and not from the clock during render. */
   nowMs: number;
@@ -178,7 +163,7 @@ export function OrdersView({
         ))}
       </ol>
       <div className="sticky bottom-0 flex flex-wrap gap-2 border-t border-border bg-bg py-3 pb-safe">
-        {canOrder && allowAddMore ? (
+        {canOrder ? (
           <Button
             onClick={onAddMore}
             className="bg-restaurant-accent text-restaurant-on-accent hover:opacity-90"

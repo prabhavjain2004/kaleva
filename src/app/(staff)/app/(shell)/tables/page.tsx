@@ -38,7 +38,6 @@ export default async function TablesPage() {
   const canTransfer = can(ctx, "sessions.transfer", { branchId: active.id });
   const canClose = can(ctx, "sessions.close", { branchId: active.id });
   const canUnlock = can(ctx, "sessions.unlock_ordering", { branchId: active.id });
-  const canCreateOrder = can(ctx, "orders.create", { branchId: active.id });
 
   const [areas, tables, boardItems] = await Promise.all([
     listAreas(ctx, active.id),
@@ -127,7 +126,6 @@ export default async function TablesPage() {
               canTransfer={canTransfer}
               canClose={canClose}
               canUnlock={canUnlock}
-              canCreateOrder={canCreateOrder}
             />
           )}
         </TabsContent>

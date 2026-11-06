@@ -139,7 +139,7 @@ export const listTables = defineService("tables.listTables", async (ctx: TenantC
       .select({ t: tables, areaName: areas.name, live: sql<boolean>`exists (select 1 from qr_credentials q where q.table_id = ${tables.id} and q.revoked_at is null)` })
       .from(tables)
       .leftJoin(areas, eq(areas.id, tables.areaId))
-      .where(and(eq(tables.branchId, branchId), eq(tables.kind, "table")))
+      .where(eq(tables.branchId, branchId))
       .orderBy(asc(areas.sortOrder), asc(areas.name));
     // The database sorts labels as text ("Table 10" before "Table 2"), so labels are ordered here. Areas keep the order above.
     const areaRank = new Map<string | null, number>();
@@ -332,7 +332,7 @@ export const listQrCards = defineService("tables.listQrCards", async (ctx: Tenan
   const rows = await forTenant(ctx, async (tx) => {
     await assertBranchVisible(tx, branchId);
     const q = tx
-      .select({ id: tables.id, label: tables.label, kind: tables.kind, enc: qrCredentials.tokenEncrypted })
+      .select({ id: tables.id, label: tables.label, enc: qrCredentials.tokenEncrypted })
       .from(tables)
       .innerJoin(qrCredentials, and(eq(qrCredentials.tableId, tables.id), isNull(qrCredentials.revokedAt)))
       .where(wanted ? and(eq(tables.branchId, branchId), inArray(tables.id, wanted)) : eq(tables.branchId, branchId))
@@ -343,30 +343,9 @@ export const listQrCards = defineService("tables.listQrCards", async (ctx: Tenan
   return Promise.all(
     rows.map(async (r) => {
       const url = qrUrl(openQrToken(r.enc));
-      // The hidden service point is shown to the owner as the Counter, not as "Walk-up".
-      return { tableId: r.id, label: r.kind === "walk_up" ? COUNTER_QR_LABEL : r.label, url, svg: await renderQrSvg(url) };
+      return { tableId: r.id, label: r.label, url, svg: await renderQrSvg(url) };
     }),
   );
-});
-
-export const COUNTER_QR_LABEL = "Counter";
-
-/** The Counter QR of an outlet for the owner to see and print, or null when it has not been made yet. Needs QR management. */
-export const getCounterQr = defineService("tables.getCounterQr", async (ctx: TenantContext, branchId: string): Promise<TableQr | null> => {
-  requireTables(ctx, branchId, "qr");
-  const found = await forTenant(ctx, async (tx) => {
-    await assertBranchVisible(tx, branchId);
-    const [row] = await tx
-      .select({ id: tables.id, enc: qrCredentials.tokenEncrypted })
-      .from(tables)
-      .innerJoin(qrCredentials, and(eq(qrCredentials.tableId, tables.id), isNull(qrCredentials.revokedAt)))
-      .where(and(eq(tables.branchId, branchId), eq(tables.kind, "walk_up")))
-      .limit(1);
-    return row ?? null;
-  });
-  if (!found) return null;
-  const url = qrUrl(openQrToken(found.enc));
-  return { tableId: found.id, label: COUNTER_QR_LABEL, url, svg: await renderQrSvg(url) };
 });
 
 /**
@@ -418,14 +397,7 @@ export async function countTablesWithLiveQr(tx: Tx): Promise<number> {
 }
 
 /** What a scan of a table QR code finds: where it is and which table. Nothing about people. */
-export type ScannedTable = {
-  organizationId: string;
-  branchId: string;
-  tableId: string;
-  label: string;
-  /** `table` for a real table. `walk_up` for the Counter QR, whose orders are separate, small-numbered and collected (counter-service.md). */
-  kind: "table" | "walk_up" | "takeaway";
-};
+export type ScannedTable = { organizationId: string; branchId: string; tableId: string; label: string };
 
 /**
  * Finds the table a scanned QR token belongs to (Tech_4.4.1). The token is hashed and the database lets this one lookup read
@@ -453,110 +425,23 @@ export const resolveQrToken = defineService(
     // Now that the restaurant is known, read the table inside that restaurant only.
     return withScope({ orgId: found.organizationId, branchIds: [found.branchId], readOnly: true }, async (tx) => {
       const [table] = await tx
-        .select({ id: tables.id, label: tables.label, status: tables.status, kind: tables.kind })
+        .select({ id: tables.id, label: tables.label, status: tables.status })
         .from(tables)
         .where(eq(tables.id, found.tableId))
         .limit(1);
       if (!table || table.status !== "enabled") return null;
-      return {
-        organizationId: found.organizationId,
-        branchId: found.branchId,
-        tableId: table.id,
-        label: table.label,
-        kind: table.kind as ScannedTable["kind"],
-      };
+      return { organizationId: found.organizationId, branchId: found.branchId, tableId: table.id, label: table.label };
     });
   },
   { tenantScoped: false },
 );
 
-export type ServicePointKind = "walk_up" | "takeaway";
-
-const SERVICE_POINT_LABELS: Record<ServicePointKind, string> = { walk_up: "Walk-up", takeaway: "Takeaway" };
-
-/**
- * The hidden service point that walk-up or takeaway orders of an outlet belong to, created the first time it is needed. It is a
- * row in `tables` so that menus, tickets, bills and receipts keep working unchanged, but it has no QR code and never shows in
- * the tables list. Safe to call again and again, also from two requests at once.
- */
-export async function ensureServicePoint(
-  tx: Tx,
-  at: { organizationId: string; branchId: string; kind: ServicePointKind },
-): Promise<{ id: string; label: string }> {
-  const find = async () => {
-    const [row] = await tx
-      .select({ id: tables.id, label: tables.label })
-      .from(tables)
-      .where(and(eq(tables.branchId, at.branchId), eq(tables.kind, at.kind)))
-      .limit(1);
-    return row ?? null;
-  };
-  const existing = await find();
-  if (existing) return existing;
-  // A real table may already be called "Takeaway". The service point then takes a longer name instead of failing.
-  for (const label of [SERVICE_POINT_LABELS[at.kind], `${SERVICE_POINT_LABELS[at.kind]} counter`]) {
-    const [created] = await tx
-      .insert(tables)
-      .values({ organizationId: at.organizationId, branchId: at.branchId, label, seats: 1, kind: at.kind })
-      .onConflictDoNothing()
-      .returning({ id: tables.id, label: tables.label });
-    if (created) return created;
-    // Another request created it first.
-    const raced = await find();
-    if (raced) return raced;
-  }
-  throw AppError.conflict("We could not set up the counter for this outlet. Try again.");
-}
-
-/**
- * The Counter QR of an outlet: the hidden walk-up service point plus one live QR credential, created if missing. Guests scan it to
- * order without a table; each order is its own session with its own small token (counter-service.md D2, D3). Safe to call again.
- * Runs inside the caller's transaction and checks nothing itself: callers prove the person may manage QR codes first.
- */
-export async function ensureCounterQr(tx: Tx, at: { organizationId: string; branchId: string }): Promise<{ tableId: string }> {
-  const point = await ensureServicePoint(tx, { ...at, kind: "walk_up" });
-  const live = await liveCredential(tx, point.id);
-  if (!live) {
-    try {
-      await addCredential(tx, at.organizationId, at.branchId, point.id);
-    } catch (e) {
-      // Another request made the code first. Either way the counter has exactly one live code.
-      if (!isUniqueViolation(e)) throw e;
-    }
-  }
-  return { tableId: point.id };
-}
-
-/** Creates the Counter QR for an outlet on request. Needs QR management; the outlet must be one the caller can reach. */
-export const createCounterQr = defineService(
-  "tables.createCounterQr",
-  async (ctx: TenantContext, branchId: string): Promise<{ created: boolean }> => {
-    requireTables(ctx, branchId, "qr");
-    return forTenant(ctx, async (tx) => {
-      await assertBranchVisible(tx, branchId);
-      const [existing] = await tx
-        .select({ id: tables.id })
-        .from(tables)
-        .innerJoin(qrCredentials, and(eq(qrCredentials.tableId, tables.id), isNull(qrCredentials.revokedAt)))
-        .where(and(eq(tables.branchId, branchId), eq(tables.kind, "walk_up")))
-        .limit(1);
-      if (existing) return { created: false };
-      await ensureCounterQr(tx, { organizationId: ctx.orgId, branchId });
-      await audit(tx, { organizationId: ctx.orgId, branchId, actor: { type: "staff", id: ctx.userId }, action: "qr.counter_created", entity: { type: "branch", id: branchId }, requestId: ctx.requestId ?? null });
-      return { created: true };
-    });
-  },
-);
-
 /** One table inside an existing transaction, for the order flow, which has already proved the restaurant (Tech_4.7.2). */
-export async function readTableRow(
-  tx: Tx,
-  tableId: string,
-): Promise<{ id: string; branchId: string; label: string; status: string; kind: "table" | "walk_up" | "takeaway" } | null> {
+export async function readTableRow(tx: Tx, tableId: string): Promise<{ id: string; branchId: string; label: string; status: string } | null> {
   const [row] = await tx
-    .select({ id: tables.id, branchId: tables.branchId, label: tables.label, status: tables.status, kind: tables.kind })
+    .select({ id: tables.id, branchId: tables.branchId, label: tables.label, status: tables.status })
     .from(tables)
     .where(eq(tables.id, tableId))
     .limit(1);
-  return row ? { ...row, kind: row.kind as "table" | "walk_up" | "takeaway" } : null;
+  return row ?? null;
 }

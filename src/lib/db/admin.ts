@@ -78,16 +78,7 @@ export async function dropSchema(admin: Pool, schema: string): Promise<void> {
   await admin.query(`drop schema if exists ${quoteIdent(schema)} cascade`);
 }
 
-export type Migration = {
-  tag: string;
-  sql: string;
-  /** SHA-256 of the file with LF line endings. This is what a new migration records. */
-  hash: string;
-  /** The same file with LF and with CRLF line endings. A migration applied from a Windows checkout was recorded with the CRLF one. */
-  equivalentHashes: string[];
-};
-
-const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+export type Migration = { tag: string; sql: string; hash: string };
 
 export function readMigrations(dir = join(process.cwd(), "drizzle")): Migration[] {
   const journal = JSON.parse(readFileSync(join(dir, "meta", "_journal.json"), "utf8")) as {
@@ -98,11 +89,7 @@ export function readMigrations(dir = join(process.cwd(), "drizzle")): Migration[
     // drizzle-kit qualifies foreign key targets with "public". The application schema is named,
     // so references must resolve through the search_path instead. The hash covers the file as committed.
     const sql = raw.replaceAll('"public".', "");
-    // Git may check the same file out with LF or CRLF line endings (core.autocrlf on Windows). The text is the same, so both
-    // count as the file as committed. Anything else that differs is a real change and is refused.
-    const lf = raw.replace(/\r\n/g, "\n");
-    const hash = sha256(lf);
-    return { tag, sql, hash, equivalentHashes: [hash, sha256(lf.replace(/\n/g, "\r\n"))] };
+    return { tag, sql, hash: createHash("sha256").update(raw).digest("hex") };
   });
 }
 
@@ -206,7 +193,7 @@ export async function migrateSchema(
     for (const m of migrations) {
       const existing = doneMap.get(m.tag);
       if (existing) {
-        if (existing !== m.hash && !m.equivalentHashes.includes(existing)) {
+        if (existing !== m.hash) {
           throw new Error(
             `Migration ${m.tag} was changed after it was applied. Add a new migration instead.`,
           );

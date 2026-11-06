@@ -146,10 +146,8 @@ import {
   bulkCreateTableGroups,
   bulkCreateTables,
   createArea,
-  createCounterQr,
   createTable,
   deleteArea,
-  getCounterQr,
   getTableQr,
   listAreas,
   listQrCards,
@@ -216,20 +214,14 @@ import {
   confirmOrder,
   declineOrder,
   editAndConfirmOrder,
-  getCounterBoard,
   getSessionTracking,
   getTableBoard,
-  listOrderableTables,
   listPendingOrders,
   listServiceRequests,
   listTickets,
-  loadStaffOrderMenu,
   manualCloseTableSession,
-  markCounterOrderCollected,
-  markCounterOrderReady,
   markOrderServed,
   placeOrder,
-  placeStaffOrder,
   reassignTicket,
   requestBill,
   resolveServiceRequest,
@@ -553,9 +545,6 @@ export const REGISTRY: Record<string, Entry> = {
     negative: async (f) => refused(updateTable(f.bCtx, f.aTableId, { label: "hijack" })),
   },
   "tables.getTableQr": { negative: async (f) => refused(getTableQr(f.bCtx, f.aTableId)) },
-  // The Counter QR (counter-service.md): B cannot make or read A's counter code.
-  "tables.createCounterQr": { negative: async (f) => refused(createCounterQr(f.bCtx, f.A.branchId)) },
-  "tables.getCounterQr": { negative: async (f) => refused(getCounterQr(f.bCtx, f.A.branchId)) },
   "tables.listQrCards": { negative: async (f) => refused(listQrCards(f.bCtx, f.A.branchId)) },
   "tables.rotateQr": { negative: async (f) => refused(rotateQr(f.bCtx, f.aTableId)) },
   "tables.revokeQr": { negative: async (f) => refused(revokeQr(f.bCtx, f.aTableId)) },
@@ -1170,14 +1159,6 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
       await refused(markOrderServed(f.bCtx, f.aOrderId));
     },
   },
-  // The counter board (counter-service.md): B cannot see A's counter or move A's orders.
-  "orders.getCounterBoard": { negative: async (f) => refused(getCounterBoard(f.bCtx, f.A.branchId)) },
-  "orders.markCounterOrderReady": { negative: async (f) => refused(markCounterOrderReady(f.bCtx, f.aOrderId)) },
-  "orders.markCounterOrderCollected": {
-    negative: async (f) => refused(markCounterOrderCollected(f.bCtx, f.aOrderId)),
-  },
-  "counter.markReadyAction": { coveredBy: "orders.markCounterOrderReady" },
-  "counter.markCollectedAction": { coveredBy: "orders.markCounterOrderCollected" },
   "tickets.listTickets": {
     negative: async (f) => {
       await refused(listTickets(f.bCtx, f.A.branchId));
@@ -1233,47 +1214,6 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
       await refused(getTableBoard(f.bCtx, f.A.branchId));
     },
   },
-  // Staff placing orders for guests (New order screen)
-  "orders.placeStaffOrder": {
-    negative: async (f) => {
-      const cart = { lines: [{ itemId: f.aTikkaId, variantId: f.aTikkaVariantId, quantity: 1 }] };
-      // B cannot place a takeaway order at A's outlet...
-      await refused(
-        placeStaffOrder(f.bCtx, "isolation-staff-a-" + Date.now(), {
-          branchId: f.A.branchId,
-          serviceType: "takeaway",
-          cart,
-        }),
-      );
-      // ...nor order for A's table from B's own outlet, nor sell A's dishes at B's outlet.
-      await refused(
-        placeStaffOrder(f.bCtx, "isolation-staff-b-" + Date.now(), {
-          branchId: f.B.branchId,
-          serviceType: "dine_in",
-          tableId: f.aTableId,
-          cart,
-        }),
-      );
-      await refused(
-        placeStaffOrder(f.bCtx, "isolation-staff-c-" + Date.now(), {
-          branchId: f.B.branchId,
-          serviceType: "walk_up",
-          cart,
-        }),
-        ["rule_violation"],
-      );
-    },
-  },
-  "orders.listOrderableTables": {
-    negative: async (f) => {
-      await refused(listOrderableTables(f.bCtx, f.A.branchId));
-    },
-  },
-  "orders.loadStaffOrderMenu": {
-    negative: async (f) => {
-      await refused(loadStaffOrderMenu(f.bCtx, f.A.branchId));
-    },
-  },
   "orders.transferTableSession": {
     negative: async (f) => {
       await refused(transferTableSession(f.bCtx, f.aSessionId, f.aTableId));
@@ -1304,7 +1244,6 @@ Mains,Probe,veg,10,${f.aTaxRateName}`,
   "orders.editAndConfirmOrderAction": { coveredBy: "orders.editAndConfirmOrder" },
   "orders.cancelOrderAction": { coveredBy: "orders.cancelOrder" },
   "orders.markOrderServedAction": { coveredBy: "orders.markOrderServed" },
-  "orders.placeStaffOrderAction": { coveredBy: "orders.placeStaffOrder" },
   "kitchen.transitionTicketAction": { coveredBy: "tickets.transitionTicket" },
   "kitchen.reassignTicketAction": { coveredBy: "tickets.reassignTicket" },
   "kitchen.serveOrderAction": { coveredBy: "orders.markOrderServed" },

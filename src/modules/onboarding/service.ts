@@ -25,7 +25,6 @@ import {
   MENU_START_VALUES,
   OUTLET_BAND_VALUES,
   PREP_STYLE_VALUES,
-  SERVICE_STYLE_VALUES,
   TEAM_SIZE_VALUES,
   VENUE_TYPE_VALUES,
   describeMinutesLeft,
@@ -214,7 +213,6 @@ export const profileSchema = z.object({
   outletBand: z.enum(OUTLET_BAND_VALUES).optional(),
   menuSameness: z.enum(MENU_SAMENESS_VALUES).optional(),
   prepStyle: z.enum(PREP_STYLE_VALUES).optional(),
-  serviceStyle: z.enum(SERVICE_STYLE_VALUES).optional(),
   teamSize: z.enum(TEAM_SIZE_VALUES).optional(),
   menuStart: z.enum(MENU_START_VALUES).optional(),
 });

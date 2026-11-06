@@ -7,20 +7,9 @@ import { assertBranchVisible } from "@/modules/tenancy";
 import { audit } from "@/modules/audit";
 import { compareTableLabels } from "@/modules/tables";
 import { areas, tables } from "@/modules/tables/schema";
-import { SERVICE_POINT_AREA, STAFF_ORDER_NAME } from "./service-point";
-import {
-  orders,
-  preparationTickets,
-  serviceRequests,
-  sessionParticipants,
-  tableSessions,
-} from "./schema";
+import { orders, preparationTickets, serviceRequests, tableSessions } from "./schema";
 
 export type TableBoardItemView = {
-  /** A table, or a walk-up or takeaway order that has no table. */
-  kind: "table" | "walk_up" | "takeaway";
-  /** Who a walk-up or takeaway order is for, when staff typed a name. */
-  guestName: string | null;
   tableId: string;
   tableLabel: string;
   seats: number;
@@ -49,12 +38,15 @@ export const getTableBoard = defineService(
         throw AppError.forbidden("You do not have permission to view tables.");
       }
 
-      // Fetch all tables in branch. The hidden walk-up and takeaway rows are not tables; their orders get cards of their own below.
-      const branchRows = await tx.select().from(tables).where(eq(tables.branchId, branchId));
-      const branchTables = branchRows.filter((t) => t.kind === "table");
-      const servicePoints = new Map(branchRows.filter((t) => t.kind !== "table").map((t) => [t.id, t]));
+      // Fetch all tables in branch
+      const branchTables = await tx
+        .select()
+        .from(tables)
+        .where(eq(tables.branchId, branchId));
       // Sorted here, not in SQL, so "Table 2" comes before "Table 10".
       branchTables.sort((a, b) => compareTableLabels(a.label, b.label));
+
+      if (branchTables.length === 0) return [];
 
       const areaIds = branchTables.map((t) => t.areaId).filter((id): id is string => Boolean(id));
       const areaRows =
@@ -74,11 +66,7 @@ export const getTableBoard = defineService(
           ),
         );
 
-      const sessionByTable = new Map(liveSessions.filter((s) => !s.solo).map((s) => [s.tableId, s]));
-      // Oldest walk-up or takeaway order first, so the one waiting longest is on top.
-      const soloSessions = liveSessions
-        .filter((s) => s.solo)
-        .sort((a, b) => a.openedAt.getTime() - b.openedAt.getTime());
+      const sessionByTable = new Map(liveSessions.map((s) => [s.tableId, s]));
       const sessionIds = liveSessions.map((s) => s.id);
 
       // Orders for active sessions
@@ -88,8 +76,6 @@ export const getTableBoard = defineService(
               .select({
                 id: orders.id,
                 sessionId: orders.tableSessionId,
-                orderNumber: orders.orderNumber,
-                tokenNumber: orders.tokenNumber,
                 status: orders.status,
                 totalPaise: orders.totalPaise,
                 placedAt: orders.placedAt,
@@ -131,65 +117,12 @@ export const getTableBoard = defineService(
 
       const now = Date.now();
 
-      const soloIds = soloSessions.map((s) => s.id);
-      const soloPeople =
-        soloIds.length > 0
-          ? await tx
-              .select({
-                sessionId: sessionParticipants.tableSessionId,
-                name: sessionParticipants.displayName,
-              })
-              .from(sessionParticipants)
-              .where(inArray(sessionParticipants.tableSessionId, soloIds))
-          : [];
-      const soloNameBySession = new Map(soloPeople.map((p) => [p.sessionId, p.name]));
-
-      const soloItems = soloSessions.flatMap((session): TableBoardItemView[] => {
-        const point = servicePoints.get(session.tableId);
-        if (!point) return [];
-        const ords = ordersBySession.get(session.id) ?? [];
-        const activeOrds = ords.filter(
-          (o) => o.status !== "rejected" && o.status !== "cancelled" && o.status !== "settled",
-        );
-        const totalPaise = ords
-          .filter((o) => o.status !== "rejected" && o.status !== "cancelled")
-          .reduce((sum, o) => sum + o.totalPaise, 0);
-        // A counter guest is known by their token, so the card says that, not the long order number.
-        const first = ords.length > 0 ? ords.reduce((a, b) => (a.orderNumber <= b.orderNumber ? a : b)) : null;
-        const guest = soloNameBySession.get(session.id) ?? null;
-        return [
-          {
-            kind: point.kind as "walk_up" | "takeaway",
-            guestName: guest && guest !== STAFF_ORDER_NAME ? guest : null,
-            tableId: point.id,
-            tableLabel:
-              first === null
-                ? point.label
-                : first.tokenNumber !== null
-                  ? `${point.label} token ${first.tokenNumber}`
-                  : `${point.label} #${String(first.orderNumber).padStart(3, "0")}`,
-            seats: 0,
-            areaId: null,
-            areaName: SERVICE_POINT_AREA,
-            status: session.status === "bill_requested" ? "bill_requested" : "ordering",
-            sessionId: session.id,
-            openOrderCount: activeOrds.length,
-            oldestOrderMinutes: null,
-            totalPaise,
-            hasCallWaiter: false,
-            hasBillRequest: false,
-          },
-        ];
-      });
-
-      const tableItems = branchTables.map((t): TableBoardItemView => {
+      return branchTables.map((t) => {
         const session = sessionByTable.get(t.id);
         const areaName = t.areaId ? (areaMap.get(t.areaId) ?? "Main floor") : "Main floor";
 
         if (!session) {
           return {
-            kind: "table",
-            guestName: null,
             tableId: t.id,
             tableLabel: t.label,
             seats: t.seats,
@@ -225,8 +158,6 @@ export const getTableBoard = defineService(
         const boardStatus = session.status === "bill_requested" ? "bill_requested" : "ordering";
 
         return {
-          kind: "table",
-          guestName: null,
           tableId: t.id,
           tableLabel: t.label,
           seats: t.seats,
@@ -241,8 +172,6 @@ export const getTableBoard = defineService(
           hasBillRequest: reqTypes.has("request_bill"),
         };
       });
-
-      return [...tableItems, ...soloItems];
     });
   },
 );
@@ -275,10 +204,6 @@ export const transferTableSession = defineService(
         throw AppError.rule("Cannot transfer a closed session.");
       }
 
-      if (session.solo) {
-        throw AppError.rule("A walk-up or takeaway order has no table to move.");
-      }
-
       const sourceTableId = session.tableId;
       if (sourceTableId === targetTableId) {
         return { sessionId, sourceTableId, targetTableId };
@@ -292,7 +217,6 @@ export const transferTableSession = defineService(
           and(
             eq(tables.id, targetTableId),
             eq(tables.branchId, session.branchId),
-            eq(tables.kind, "table"),
           ),
         )
         .limit(1);

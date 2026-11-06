@@ -1,4 +1,4 @@
-import { and, eq, inArray, or } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/lib/db";
 import { forVerifiedTable } from "@/lib/db/scope";
@@ -6,6 +6,7 @@ import { AppError } from "@/lib/errors";
 import { defineService } from "@/lib/http/pipeline";
 import { assertIdempotencyKey, withIdempotency } from "@/lib/idempotency";
 import { logger } from "@/lib/observability/logger";
+import { emitEvent } from "@/lib/outbox";
 import { businessDate } from "@/lib/time";
 import { customerSignInEnabled, rememberCustomerPhone, type CustomerIdentity } from "@/modules/identity";
 import { loadEffectiveMenu } from "@/modules/menu";
@@ -21,15 +22,11 @@ import {
   participantTokenHash,
   phoneLookupHash,
 } from "./participants";
+import { customerSchema, displayNameFrom, phoneOnlySchema } from "./phone";
 import {
-  counterCustomerSchema,
-  customerSchema,
-  displayNameFrom,
-  optionalPhoneSchema,
-  phoneOnlySchema,
-} from "./phone";
-import {
+  branchCounters,
   orderLines,
+  orderStatusHistory,
   orders,
   sessionParticipants,
   tableSessions,
@@ -38,13 +35,10 @@ import {
   assertAcceptsOrders,
   findParticipant,
   getOrCreateOpenSession,
-  openSoloSession,
   type LiveSession,
 } from "./sessions";
 import type { TableContext } from "./table-context";
-import { insertOrder } from "./create-order";
-import { priceUnderSessionTerms } from "./session-pricing";
-import { TOKEN_HOLDING_STATUSES } from "./token";
+import { createTicketsForOrder } from "./tickets";
 import { toOrderView, type OrderView } from "./views";
 
 /**
@@ -75,6 +69,25 @@ export type PlaceOrderResult = {
   newParticipant: boolean;
   participantName: string;
 };
+
+/** The next short order number for an outlet and business day. Numbers restart each day (Tech_4.7.3). */
+async function nextOrderNumber(
+  tx: Tx,
+  organizationId: string,
+  branchId: string,
+  date: string,
+): Promise<number> {
+  const [row] = await tx
+    .insert(branchCounters)
+    .values({ organizationId, branchId, businessDate: date, lastNumber: 1 })
+    .onConflictDoUpdate({
+      target: [branchCounters.branchId, branchCounters.businessDate],
+      set: { lastNumber: sql`${branchCounters.lastNumber} + 1` },
+    })
+    .returning({ n: branchCounters.lastNumber });
+  if (!row) throw new Error("Order counter returned no row");
+  return row.n;
+}
 
 function customerRequired(message: string, fields: Record<string, string[]> = {}): AppError {
   return new AppError("validation_failed", message, {
@@ -144,88 +157,6 @@ function guestFromGoogle(
   return { name: displayNameFrom(identity.name, identity.email), phone };
 }
 
-/** Name, and a number only if the guest gave one, from the typed form at the counter. */
-function counterGuestFromForm(customerInput: unknown): { name: string; phone: string | null } {
-  if (customerInput === undefined || customerInput === null) {
-    throw customerRequired("Add your name to place your order.");
-  }
-  const customer = counterCustomerSchema.safeParse(customerInput);
-  if (!customer.success) {
-    const fields: Record<string, string[]> = {};
-    for (const issue of customer.error.issues) {
-      (fields[String(issue.path[0] ?? "customer")] ??= []).push(issue.message);
-    }
-    throw new AppError("validation_failed", customer.error.issues[0]?.message ?? "Check your details.", {
-      fields,
-      details: { reason: "customer_required" },
-    });
-  }
-  return { name: customer.data.name, phone: customer.data.phone || null };
-}
-
-/** Name from the Google account. A number is used if the guest typed one or one is remembered, and never asked for. */
-function counterGuestFromGoogle(
-  identity: CustomerIdentity | null,
-  customerInput: unknown,
-): { name: string; phone: string | null } {
-  if (!identity) throw signInRequired();
-  let phone: string | null = null;
-  if (customerInput !== undefined && customerInput !== null) {
-    const typed = optionalPhoneSchema.safeParse(customerInput);
-    if (!typed.success) {
-      throw new AppError("validation_failed", typed.error.issues[0]?.message ?? "Check your number.", {
-        fields: { phone: [typed.error.issues[0]?.message ?? "Check your number."] },
-        details: { reason: "customer_required" },
-      });
-    }
-    phone = typed.data.phone || null;
-  }
-  return { name: displayNameFrom(identity.name, identity.email), phone: phone ?? rememberedPhone(identity) };
-}
-
-/**
- * A guest at the counter can have one order being made at a time (counter-service.md D10). Without prepayment this is the cheap
- * guard against orders placed from far away: the same Google account, the same phone, or the same device must collect the order
- * before placing another.
- */
-async function assertNoOpenCounterOrder(
-  tx: Tx,
-  at: {
-    branchId: string;
-    identityId: string | null;
-    deviceToken: string | null;
-    phoneHash: string | null;
-  },
-): Promise<void> {
-  const same = [
-    at.identityId ? eq(sessionParticipants.customerUserId, at.identityId) : undefined,
-    at.deviceToken ? eq(sessionParticipants.deviceTokenHash, participantTokenHash(at.deviceToken)) : undefined,
-    at.phoneHash ? eq(sessionParticipants.phoneHash, at.phoneHash) : undefined,
-  ].filter((c): c is NonNullable<typeof c> => c !== undefined);
-  if (same.length === 0) return;
-  const [open] = await tx
-    .select({ id: orders.id })
-    .from(orders)
-    .innerJoin(sessionParticipants, eq(sessionParticipants.id, orders.participantId))
-    .innerJoin(tableSessions, eq(tableSessions.id, orders.tableSessionId))
-    .where(
-      and(
-        eq(orders.branchId, at.branchId),
-        eq(tableSessions.solo, true),
-        inArray(orders.status, [...TOKEN_HOLDING_STATUSES]),
-        or(...same),
-      ),
-    )
-    .limit(1);
-  if (open) {
-    throw new AppError(
-      "rule_violation",
-      "You already have an order being made. Collect it, then you can order again.",
-      { details: { reason: "open_order_exists" } },
-    );
-  }
-}
-
 export const placeOrder = defineService(
   "orders.placeOrder",
   async (
@@ -289,18 +220,13 @@ export const placeOrder = defineService(
             );
           }
 
-          // The Counter QR: every order is its own session, called by a small token, and goes straight to the kitchen.
-          const counter = tableRow.kind === "walk_up";
-          const validToken =
-            participantToken && isParticipantToken(participantToken) ? participantToken : null;
-
           // Who is ordering, and in which session.
           let session: LiveSession | null = null;
           let participantId: string | null = null;
           let participantName = "";
           let newParticipant = false;
-          if (!counter && validToken) {
-            const known = await findParticipant(tx, table.tableId, validToken);
+          if (participantToken && isParticipantToken(participantToken)) {
+            const known = await findParticipant(tx, table.tableId, participantToken);
             if (known) {
               session = {
                 id: known.sessionId,
@@ -314,37 +240,18 @@ export const placeOrder = defineService(
           }
           if (!participantId) {
             // The first order of a visit needs a Google sign-in and a number (UX_4.5.1). Without Google configured it
-            // falls back to a typed name and number. At the counter the number is optional.
-            const guest: { name: string; phone: string | null } = counter
-              ? viaGoogle
-                ? counterGuestFromGoogle(identity, input.customer)
-                : counterGuestFromForm(input.customer)
-              : viaGoogle
-                ? guestFromGoogle(identity, input.customer)
-                : guestFromForm(input.customer);
-            if (counter) {
-              await assertNoOpenCounterOrder(tx, {
-                branchId: table.branchId,
-                identityId: viaGoogle ? (identity?.id ?? null) : null,
-                deviceToken: validToken,
-                phoneHash: guest.phone ? phoneLookupHash(guest.phone) : null,
-              });
-            }
-            session = counter
-              ? await openSoloSession(tx, {
-                  organizationId: table.organizationId,
-                  branchId: table.branchId,
-                  tableId: table.tableId,
-                  isTest: table.test,
-                })
-              : await getOrCreateOpenSession(tx, {
-                  organizationId: table.organizationId,
-                  branchId: table.branchId,
-                  tableId: table.tableId,
-                  isTest: table.test,
-                });
+            // falls back to a typed name and number.
+            const guest = viaGoogle
+              ? guestFromGoogle(identity, input.customer)
+              : guestFromForm(input.customer);
+            session = await getOrCreateOpenSession(tx, {
+              organizationId: table.organizationId,
+              branchId: table.branchId,
+              tableId: table.tableId,
+              isTest: table.test,
+            });
             // A real guest never joins a leftover test session; a test order never joins real guests.
-            if (!counter && session.isTest !== table.test) {
+            if (session.isTest !== table.test) {
               if (table.test) {
                 throw AppError.rule(
                   "This table has guests right now. Use a free table for your test order.",
@@ -375,9 +282,8 @@ export const placeOrder = defineService(
                 branchId: table.branchId,
                 tableSessionId: session.id,
                 displayName: guest.name,
-                // A guest at the counter who gave no number is stored with the same empty markers staff orders use.
-                phoneEncrypted: guest.phone ? encryptPhone(guest.phone) : "",
-                phoneHash: guest.phone ? phoneLookupHash(guest.phone) : "none",
+                phoneEncrypted: encryptPhone(guest.phone),
+                phoneHash: phoneLookupHash(guest.phone),
                 deviceTokenHash: participantTokenHash(token),
                 customerUserId: viaGoogle ? (identity?.id ?? null) : null,
               })
@@ -395,36 +301,151 @@ export const placeOrder = defineService(
           }
           if (!session || !participantId) throw new Error("No session for the order");
 
-          // A table already ordering keeps the tax and service-charge terms of its first order, so the bill matches what guests saw.
-          const terms = await priceUnderSessionTerms(tx, session.id, pricingSettings, priced, (p) =>
-            priceCart(input.cart, menu, p, now),
-          );
-
           const date = businessDate(now, branch.timezone, branch.businessDayCutoff);
-          const { orderId } = await insertOrder(tx, {
+          const number = await nextOrderNumber(tx, table.organizationId, table.branchId, date);
+          const initialStatus = settings.orderConfirmationRequired
+            ? "pending_confirmation"
+            : "confirmed";
+
+          const [order] = await tx
+            .insert(orders)
+            .values({
+              organizationId: table.organizationId,
+              branchId: table.branchId,
+              tableSessionId: session.id,
+              tableId: table.tableId,
+              participantId,
+              orderNumber: number,
+              businessDate: date,
+              status: initialStatus,
+              statusChangedAt: now,
+              confirmationRequired: settings.orderConfirmationRequired,
+              confirmationTimeoutMinutes: settings.confirmationTimeoutMinutes,
+              pricesIncludeTax: settings.pricesIncludeTax,
+              serviceChargeBps: pricingSettings.serviceChargeBps,
+              serviceChargeTaxable: pricingSettings.serviceChargeTaxable,
+              subtotalPaise: priced.totals.subtotalPaise,
+              serviceChargePaise: priced.totals.serviceChargePaise,
+              taxPaise: priced.totals.taxPaise,
+              roundOffPaise: priced.totals.roundOffPaise,
+              totalPaise: priced.totals.totalPaise,
+              idempotencyKey: key,
+              isTest: table.test,
+              placedAt: now,
+            })
+            .returning({ id: orders.id });
+          if (!order) throw new Error("Order insert returned no row");
+
+          const insertedLines = await tx
+            .insert(orderLines)
+            .values(
+              priced.lines.map((l, index) => ({
+                organizationId: table.organizationId,
+                branchId: table.branchId,
+                orderId: order.id,
+                lineNo: index + 1,
+                itemId: l.itemId,
+                itemName: l.itemName,
+                variantId: l.variantId,
+                variantName: l.variantName,
+                dietaryMark: l.dietaryMark,
+                stationKey: l.stationKey,
+                unitPricePaise: l.unitPricePaise,
+                modifiers: l.modifiers.map((m) => ({
+                  id: m.id,
+                  name: m.name,
+                  pricePaise: m.pricePaise,
+                })),
+                unitTotalPaise: l.unitTotalPaise,
+                quantity: l.quantity,
+                note: l.note,
+                lineAmountPaise: l.lineAmountPaise,
+                taxRateBps: l.taxRateBps,
+                taxPaise: l.taxPaise,
+                taxIncluded: l.taxIncluded,
+                serviceChargeSharePaise: l.serviceChargeSharePaise,
+              })),
+            )
+            .returning();
+
+          if (initialStatus === "confirmed") {
+            await createTicketsForOrder(
+              tx,
+              {
+                id: order.id,
+                organizationId: table.organizationId,
+                branchId: table.branchId,
+                orderNumber: number,
+                tableId: table.tableId,
+                isTest: table.test,
+              },
+              insertedLines.map((l) => ({
+                id: l.id,
+                stationKey: l.stationKey,
+                itemName: l.itemName,
+                variantName: l.variantName,
+                dietaryMark: l.dietaryMark,
+                quantity: l.quantity,
+                modifiers: l.modifiers,
+                note: l.note,
+              })),
+            );
+          }
+
+          const history = [
+            {
+              organizationId: table.organizationId,
+              branchId: table.branchId,
+              orderId: order.id,
+              fromStatus: null,
+              toStatus: "pending_confirmation",
+              actorType: "customer",
+              actorId: participantId,
+              occurredAt: now,
+            },
+            ...(initialStatus === "confirmed"
+              ? [
+                  {
+                    organizationId: table.organizationId,
+                    branchId: table.branchId,
+                    orderId: order.id,
+                    fromStatus: "pending_confirmation",
+                    toStatus: "confirmed",
+                    actorType: "system",
+                    actorId: "auto_accept",
+                    occurredAt: now,
+                  },
+                ]
+              : []),
+          ];
+          await tx.insert(orderStatusHistory).values(history);
+
+          const payload = {
+            orderId: order.id,
+            orderNumber: number,
+            tableId: table.tableId,
+            sessionId: session.id,
+            isTest: table.test,
+          };
+          await emitEvent(tx, {
             organizationId: table.organizationId,
             branchId: table.branchId,
-            tableId: table.tableId,
-            tableSessionId: session.id,
-            participantId,
-            isTest: table.test,
-            now,
-            businessDate: date,
-            idempotencyKey: key,
-            // The counter has no accept step: the order is on the board the moment it is placed (counter-service.md D6).
-            initialStatus:
-              !counter && settings.orderConfirmationRequired ? "pending_confirmation" : "confirmed",
-            placedBy: { type: "customer", id: participantId },
-            confirmedBy: { type: "system", id: "auto_accept" },
-            confirmation: {
-              required: !counter && settings.orderConfirmationRequired,
-              timeoutMinutes: settings.confirmationTimeoutMinutes,
-            },
-            pricing: terms.pricing,
-            priced: terms.priced,
-            issueToken: counter,
+            type: "order.created",
+            aggregateType: "order",
+            aggregateId: order.id,
+            payload,
           });
-          return { orderId, participantId, participantName, newParticipant };
+          if (initialStatus === "confirmed") {
+            await emitEvent(tx, {
+              organizationId: table.organizationId,
+              branchId: table.branchId,
+              type: "order.confirmed",
+              aggregateType: "order",
+              aggregateId: order.id,
+              payload: { ...payload, by: "auto_accept" },
+            });
+          }
+          return { orderId: order.id, participantId, participantName, newParticipant };
         },
       );
 

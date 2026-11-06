@@ -59,13 +59,6 @@ export const PREP_STYLES = [
   { value: "several_counters", label: "Several counters" },
 ] as const;
 
-/** How guests get their order (counter-service.md D1). "Served at a table" is what every restaurant had before this question. */
-export const SERVICE_STYLES = [
-  { value: "table", label: "Served at a table", description: "Guests sit down, scan the code on their table and we bring the food." },
-  { value: "counter", label: "Collected at the counter", description: "Guests walk up, order and collect. No fixed tables." },
-  { value: "both", label: "Both", description: "Some guests sit at tables, others order at the counter." },
-] as const;
-
 export const TEAM_SIZES = [
   { value: "just_me", label: "Just me" },
   { value: "small", label: "A small team (2 to 10)" },
@@ -84,19 +77,6 @@ export const VENUE_TYPE_VALUES = values(VENUE_TYPES);
 export const OUTLET_BAND_VALUES = values(OUTLET_BANDS);
 export const MENU_SAMENESS_VALUES = values(MENU_SAMENESS);
 export const PREP_STYLE_VALUES = values(PREP_STYLES);
-export const SERVICE_STYLE_VALUES = values(SERVICE_STYLES);
-
-export type ServiceStyle = (typeof SERVICE_STYLES)[number]["value"];
-
-/** Whether the Counter QR is wanted. A restaurant that never answered is a table restaurant. */
-export function wantsCounter(style: string | null | undefined): boolean {
-  return style === "counter" || style === "both";
-}
-
-/** Whether table QR codes are wanted. */
-export function wantsTables(style: string | null | undefined): boolean {
-  return style !== "counter";
-}
 export const TEAM_SIZE_VALUES = values(TEAM_SIZES);
 export const MENU_START_VALUES = values(MENU_STARTS);
 
@@ -120,37 +100,12 @@ export type OnboardingProfile = {
   venueType: string | null;
   outletBand: string | null;
   prepStyle: string | null;
-  serviceStyle: string | null;
   teamSize: string | null;
 };
 
-/** The answers that decide which steps are shown and how they read. */
-export type StepProfile = Pick<OnboardingProfile, "teamSize"> & Partial<Pick<OnboardingProfile, "serviceStyle">>;
-
-/**
- * The steps this restaurant sees. "Just me" skips the team step (question 6). The tables step reads differently for a counter
- * restaurant, which has one QR code instead of a table for every seat (counter-service.md D1).
- */
-export function visibleSteps(profile: StepProfile): StepDefinition[] {
-  return STEPS.filter((s) => s.shipped && !(s.id === "team" && profile.teamSize === "just_me")).map((s) => {
-    if (s.id !== "tables") return s;
-    if (profile.serviceStyle === "counter") {
-      return {
-        ...s,
-        title: "Counter QR code",
-        why: "We make the one QR code your guests scan to order. Stick it up where people queue. You can add tables later.",
-        minutes: 1,
-      };
-    }
-    if (profile.serviceStyle === "both") {
-      return {
-        ...s,
-        title: "Tables and counter QR code",
-        why: "We create your tables and their QR codes, and the one QR code for ordering at the counter.",
-      };
-    }
-    return s;
-  });
+/** The steps this restaurant sees. "Just me" skips the team step (question 6). */
+export function visibleSteps(profile: Pick<OnboardingProfile, "teamSize">): StepDefinition[] {
+  return STEPS.filter((s) => s.shipped && !(s.id === "team" && profile.teamSize === "just_me"));
 }
 
 export function isStepComplete(statuses: Partial<Record<string, StepStatus>>, id: string): boolean {
@@ -158,12 +113,12 @@ export function isStepComplete(statuses: Partial<Record<string, StepStatus>>, id
 }
 
 /** The first visible step that is not done or skipped, or null when all are. */
-export function nextStep(statuses: Partial<Record<string, StepStatus>>, profile: StepProfile): StepId | null {
+export function nextStep(statuses: Partial<Record<string, StepStatus>>, profile: Pick<OnboardingProfile, "teamSize">): StepId | null {
   return visibleSteps(profile).find((s) => !isStepComplete(statuses, s.id))?.id ?? null;
 }
 
 /** "About 6 minutes left": the sum of the steps still to do. */
-export function minutesLeft(statuses: Partial<Record<string, StepStatus>>, profile: StepProfile): number {
+export function minutesLeft(statuses: Partial<Record<string, StepStatus>>, profile: Pick<OnboardingProfile, "teamSize">): number {
   return visibleSteps(profile)
     .filter((s) => !isStepComplete(statuses, s.id))
     .reduce((sum, s) => sum + s.minutes, 0);

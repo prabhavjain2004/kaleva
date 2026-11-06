@@ -6,13 +6,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import {
-  NAME_ERROR,
-  PHONE_ERROR,
-  counterCustomerSchema,
-  customerSchema,
-  phoneOnlySchema,
-} from "@/modules/orders/client";
+import { NAME_ERROR, PHONE_ERROR, customerSchema, phoneOnlySchema } from "@/modules/orders/client";
 
 /**
  * "Who is ordering?" (UX_4.5.2). Asked once, after the first tap on Place order, never while browsing. The number is kept as
@@ -27,7 +21,6 @@ export function CustomerSheet({
   busy,
   serverErrors,
   signedInName = null,
-  phoneOptional = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -35,8 +28,6 @@ export function CustomerSheet({
   busy: boolean;
   serverErrors?: { name?: string; phone?: string };
   signedInName?: string | null;
-  /** At the counter nobody has time to type a number, so it may be left empty (counter-service.md D9). */
-  phoneOptional?: boolean;
 }) {
   const id = useId();
   const [name, setName] = useState("");
@@ -48,7 +39,7 @@ export function CustomerSheet({
     event.preventDefault();
     if (signedInName) {
       const parsed = phoneOnlySchema.safeParse({ phone });
-      if (!parsed.success && !(phoneOptional && phone.trim() === "")) {
+      if (!parsed.success) {
         setErrors({ phone: PHONE_ERROR });
         return;
       }
@@ -56,7 +47,7 @@ export function CustomerSheet({
       onSubmit({ phone: phone.trim() });
       return;
     }
-    const parsed = (phoneOptional ? counterCustomerSchema : customerSchema).safeParse({ name, phone: phone.trim() });
+    const parsed = customerSchema.safeParse({ name, phone });
     if (!parsed.success) {
       const next: { name?: string; phone?: string } = {};
       for (const issue of parsed.error.issues) {
@@ -79,10 +70,8 @@ export function CustomerSheet({
               {signedInName ? "Your mobile number" : "Who is ordering?"}
             </SheetTitle>
             <SheetDescription className="text-base text-text-muted">
-              {signedInName ? `Ordering as ${signedInName}. ` : ""}
-              {phoneOptional
-                ? "We call your name or token when your order is ready. Your mobile number is optional."
-                : "We use your number so the restaurant can reach you about this order."}
+              {signedInName ? `Ordering as ${signedInName}. ` : ""}We use your number so the restaurant can reach you about
+              this order.
             </SheetDescription>
           </div>
           {signedInName ? null : (
@@ -100,7 +89,7 @@ export function CustomerSheet({
               />
             </Field>
           )}
-          <Field label={phoneOptional ? "Mobile number (optional)" : "Mobile number"} htmlFor={`${id}-phone`} error={shown.phone}>
+          <Field label="Mobile number" htmlFor={`${id}-phone`} error={shown.phone}>
             <div className="flex items-stretch">
               <span
                 className="inline-flex items-center rounded-l-(--input-radius) border border-r-0 border-border-strong bg-surface-sunken px-3 text-base text-text-muted"

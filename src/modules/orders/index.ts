@@ -84,29 +84,6 @@ export {
 } from "./table-board";
 export { countWaitingOrders } from "./waiting-counter";
 export {
-  listOrderableTables,
-  loadStaffOrderMenu,
-  placeStaffOrder,
-  type OrderableTableView,
-  type StaffOrderResult,
-} from "./staff-order";
-export {
-  SERVICE_TYPES,
-  staffOrderSchema,
-  type ServiceType,
-  type StaffOrderInput,
-} from "./staff-order-input";
-export { SERVICE_POINT_AREA } from "./service-point";
-export {
-  getCounterBoard,
-  markCounterOrderCollected,
-  markCounterOrderReady,
-  type CollectedView,
-  type CounterBoardView,
-  type CounterCardView,
-} from "./counter";
-export { MAX_TOKEN, nextTokenAfter, pickFreeToken } from "./token";
-export {
   ORDER_STATUSES,
   SESSION_STATUSES,
   TICKET_STATUSES,

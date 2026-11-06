@@ -64,8 +64,7 @@ export default async function BillingPage({
     try {
       const selectedTable = boardItems.find((t) => t.sessionId === selectedSessionId);
       if (selectedTable) {
-        selectedTableLabel =
-          selectedTable.kind === "table" ? `Table ${selectedTable.tableLabel}` : selectedTable.tableLabel;
+        selectedTableLabel = `Table ${selectedTable.tableLabel}`;
       }
       activeBillData = await getOrCreateBillForSession(ctx, selectedSessionId);
       onlineSetup = await getOnlinePaymentSetup(ctx, activeBillData.id).catch(() => onlineSetup);
@@ -111,16 +110,16 @@ export default async function BillingPage({
           {/* Table Sessions Selector Bar */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-text-muted">Open bills:</span>
+              <span className="text-xs font-semibold text-text-muted">Active Dining Tables:</span>
               <span className="text-xs text-text-muted">
-                {activeSessions.length} {activeSessions.length === 1 ? "bill" : "bills"} with open orders
+                {activeSessions.length} {activeSessions.length === 1 ? "table" : "tables"} with open orders
               </span>
             </div>
 
             <div className="flex flex-wrap gap-2">
               {activeSessions.length === 0 ? (
                 <div className="w-full rounded-(--card-radius) border border-dashed border-border p-6 text-center text-sm text-text-muted">
-                  No tables, walk-up or takeaway orders are open right now.
+                  No tables currently have open dining sessions.
                 </div>
               ) : (
                 activeSessions.map((table) => {
@@ -129,7 +128,7 @@ export default async function BillingPage({
 
                   return (
                     <Link
-                      key={table.sessionId}
+                      key={table.tableId}
                       href={`/app/billing?session=${table.sessionId}`}
                       className={`flex items-center gap-2.5 rounded-(--button-radius) border px-3 py-2 text-sm font-medium transition-colors ${
                         isSelected
@@ -140,10 +139,7 @@ export default async function BillingPage({
                       }`}
                     >
                       <Table2 className="h-4 w-4" />
-                      <span>{table.kind === "table" ? `Table ${table.tableLabel}` : table.tableLabel}</span>
-                      {table.guestName ? (
-                        <span className="text-xs font-normal opacity-80">{table.guestName}</span>
-                      ) : null}
+                      <span>Table {table.tableLabel}</span>
                       {isBillReq ? (
                         <Badge tone="warning" className="text-[10px]">
                           Bill requested

@@ -18,8 +18,7 @@ import {
   saveTaxMode,
   setOpenNow,
 } from "@/modules/outlets";
-import { saveProfile, wantsCounter } from "@/modules/onboarding";
-import { createCounterQr } from "@/modules/tables";
+import { saveProfile } from "@/modules/onboarding";
 import { savePublicPageSettings, setHandle, setOutletHandle } from "@/modules/publicpage";
 import { createStation, deleteStation, renameStation } from "@/modules/stations";
 import { addTaxRate, saveServiceCharge, saveTaxDetails } from "@/modules/taxes";
@@ -36,15 +35,11 @@ const OUTLET_COOKIE = "kaleva-outlet";
 
 export const saveRestaurantAction = staffFormAction("settings.saveRestaurant", async (ctx, fd) => {
   const patch: Record<string, string> = { name: formText(fd, "name") };
-  for (const key of ["venueType", "outletBand", "menuSameness", "prepStyle", "serviceStyle", "teamSize"]) {
+  for (const key of ["venueType", "outletBand", "menuSameness", "prepStyle", "teamSize"]) {
     const v = formText(fd, key);
     if (v) patch[key] = v;
   }
   await saveProfile(ctx, patch);
-  // Choosing the counter gives every outlet its Counter QR code at once, so there is nothing more to set up (counter-service.md D1).
-  if (wantsCounter(patch["serviceStyle"])) {
-    for (const outlet of await listOutlets(ctx)) await createCounterQr(ctx, outlet.id);
-  }
   revalidatePath("/app", "layout");
   return { status: "ok", message: "Saved." };
 });

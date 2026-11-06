@@ -123,23 +123,6 @@ describe("templates", () => {
   });
 });
 
-describe("placing orders for guests", () => {
-  const templateCan = (key: string) => {
-    const t = PERMISSION_TEMPLATES.find((x) => x.key === key)!;
-    return staff([assignment({ permissions: t.permissions as PermissionId[] })]);
-  };
-  it("is allowed for managers, waiters and cashiers, and for Admins", () => {
-    for (const key of ["branch_manager", "waiter", "cashier"]) {
-      expect(can(templateCan(key), "orders.create", { branchId: "b1" })).toBe(true);
-    }
-    expect(can(admin(), "orders.create", { branchId: "b1" })).toBe(true);
-  });
-  it("is not allowed for kitchen staff, and not at an outlet they do not work in", () => {
-    expect(can(templateCan("kitchen_station"), "orders.create", { branchId: "b1" })).toBe(false);
-    expect(can(templateCan("waiter"), "orders.create", { branchId: "b2" })).toBe(false);
-  });
-});
-
 describe("can()", () => {
   it("lets Admins do everything in their organisation", () => {
     for (const p of PERMISSION_IDS) expect(can(admin(), p, { branchId: "any" })).toBe(true);

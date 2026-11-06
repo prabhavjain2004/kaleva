@@ -6,6 +6,7 @@ import { emitEvent } from "@/lib/outbox";
 import { can, forTenant, type TenantContext } from "@/modules/access";
 import { loadEffectiveMenu } from "@/modules/menu";
 import { priceCart, type PricingSettings } from "@/modules/pricing";
+import { loadServiceCharge } from "@/modules/taxes";
 import { assertBranchVisible, getBranchDetails, getBranchSettingsValues, isBranchOpen } from "@/modules/tenancy";
 import { tables } from "@/modules/tables/schema";
 import {
@@ -344,16 +345,16 @@ export const editAndConfirmOrder = defineService(
       if (!branch || !settings) throw AppError.notFound("Outlet settings not found.");
       const open = await isBranchOpen(tx, order.branchId, branch.timezone, now);
       const menu = await loadEffectiveMenu(tx, order.branchId, now);
+      const charge = await loadServiceCharge(tx, order.branchId);
 
-      // The revised order keeps the tax and service-charge terms it was placed under, whatever the outlet has changed since.
       const pricingSettings: PricingSettings = {
         timezone: branch.timezone,
         open,
         orderingEnabled: settings.orderingEnabled,
         tableEnabled: true,
-        pricesIncludeTax: order.pricesIncludeTax,
-        serviceChargeBps: order.serviceChargeBps,
-        serviceChargeTaxable: order.serviceChargeTaxable,
+        pricesIncludeTax: settings.pricesIncludeTax,
+        serviceChargeBps: charge.enabled ? charge.rateBp : 0,
+        serviceChargeTaxable: charge.taxable,
       };
 
       const priced = priceCart(

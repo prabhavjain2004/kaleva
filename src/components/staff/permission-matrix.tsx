@@ -58,19 +58,22 @@ export function PermissionMatrix({
     const inputId = `perm-${id.replace(/\./g, "-")}`;
     const dependent = (d.requires?.length ?? 0) > 0;
     return (
-      <li key={id} className={dependent ? "pl-6" : undefined}>
-        <div className="flex items-start gap-1">
+      <li
+        key={id}
+        className={dependent ? "ml-5 border-l-2 border-border pl-3 sm:ml-6" : undefined}
+      >
+        <div className="flex items-start gap-1 rounded-(--button-radius) pr-2 hover:bg-surface-sunken">
           <Checkbox
             id={inputId}
             checked={selected.has(id)}
             onCheckedChange={(v) => toggle(id, v === true)}
             aria-describedby={`${inputId}-d`}
           />
-          <div className="flex min-w-0 flex-1 flex-col py-2.5">
-            <Label htmlFor={inputId} className="text-base">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5 py-2.5">
+            <Label htmlFor={inputId} className="cursor-pointer text-base leading-snug">
               {d.label}
             </Label>
-            <p id={`${inputId}-d`} className="text-sm text-text-muted">
+            <p id={`${inputId}-d`} className="text-sm leading-snug text-text-muted">
               {d.description}
             </p>
             {id === "discounts.apply" && selected.has(id) ? (
@@ -108,24 +111,40 @@ export function PermissionMatrix({
     <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
       <div className="flex flex-col gap-6">
         {normal.map((g) => (
-          <fieldset
+          <section
             key={g.area}
-            className="rounded-(--card-radius) border border-border bg-surface p-4"
+            role="group"
+            aria-labelledby={`area-${g.area}`}
+            className="overflow-hidden rounded-(--card-radius) border border-border bg-surface"
           >
-            <legend className="px-1 text-lg font-semibold">{g.label}</legend>
-            <ul className="flex flex-col">{g.permissions.map(row)}</ul>
-          </fieldset>
+            <h2
+              id={`area-${g.area}`}
+              className="border-b border-border bg-surface-sunken px-4 py-3 text-lg font-semibold"
+            >
+              {g.label}
+            </h2>
+            <ul className="flex flex-col p-2">{g.permissions.map(row)}</ul>
+          </section>
         ))}
         {sensitive.length > 0 ? (
-          <fieldset className="rounded-(--card-radius) border border-warning bg-surface p-4">
-            <legend className="flex items-center gap-2 px-1 text-lg font-semibold">
-              <ShieldAlert className="size-5 text-warning" aria-hidden="true" /> Sensitive actions
-            </legend>
-            <p className="pb-2 text-sm text-text-muted">
-              These can move money, close tables or show private details. Grant them carefully.
-            </p>
-            <ul className="flex flex-col">{sensitive.map(row)}</ul>
-          </fieldset>
+          <section
+            role="group"
+            aria-labelledby="area-sensitive"
+            className="overflow-hidden rounded-(--card-radius) border border-warning bg-surface"
+          >
+            <div className="border-b border-warning bg-surface-sunken px-4 py-3">
+              <h2
+                id="area-sensitive"
+                className="flex items-center gap-2 text-lg font-semibold"
+              >
+                <ShieldAlert className="size-5 text-warning" aria-hidden="true" /> Sensitive actions
+              </h2>
+              <p className="pt-0.5 text-sm text-text-muted">
+                These can move money, close tables or show private details. Grant them carefully.
+              </p>
+            </div>
+            <ul className="flex flex-col p-2">{sensitive.map(row)}</ul>
+          </section>
         ) : null}
       </div>
 

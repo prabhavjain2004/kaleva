@@ -4,7 +4,7 @@ import * as React from "react";
 import { Printer, CheckCircle2, Receipt } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PublicHero } from "@/components/shared/public-hero";
-import { taxDisplayLines, type ReceiptViewData } from "@/modules/billing/client";
+import type { ReceiptViewData } from "@/modules/billing";
 
 function formatRupees(paise: number): string {
   const rs = Math.abs(paise) / 100;
@@ -54,9 +54,6 @@ export function CustomerReceiptView({
           <h1 className="text-xl font-bold tracking-tight uppercase font-sans text-text">
             {receipt.restaurantName}
           </h1>
-          {receipt.legalName && receipt.legalName.toLowerCase() !== receipt.restaurantName.toLowerCase() && (
-            <p className="text-xs font-medium text-text">{receipt.legalName}</p>
-          )}
           <p className="text-xs text-text-muted">{receipt.branchName}</p>
           {receipt.branchAddress && (
             <p className="text-xs text-text-muted">{receipt.branchAddress}</p>
@@ -124,10 +121,10 @@ export function CustomerReceiptView({
                     <span>-{formatRupees(line.discountPaise)}</span>
                   </div>
                 )}
-                {line.status === "comped" && (
+                {line.status === "comp" && (
                   <span className="text-[10px] font-bold text-success uppercase">[COMPED]</span>
                 )}
-                {line.status === "voided" && (
+                {line.status === "void" && (
                   <span className="text-[10px] font-bold text-danger uppercase">[VOIDED]</span>
                 )}
               </div>
@@ -156,10 +153,12 @@ export function CustomerReceiptView({
             </div>
           )}
 
-          {taxDisplayLines(receipt.taxBreakup).map((tax, idx) => (
+          {receipt.taxBreakup.map((tb, idx) => (
             <div key={idx} className="flex justify-between text-text-muted">
-              <span>{tax.label}:</span>
-              <span>{formatRupees(tax.taxPaise)}</span>
+              <span>
+                {tb.rateName} ({(tb.rateBp / 100).toFixed(1)}%):
+              </span>
+              <span>{formatRupees(tb.taxPaise)}</span>
             </div>
           ))}
 

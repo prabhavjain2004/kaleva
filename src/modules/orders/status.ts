@@ -44,26 +44,6 @@ export function customerStatusWord(status: string): string {
   return (CUSTOMER_STATUS_WORDS as Record<string, string>)[status] ?? "In progress";
 }
 
-/**
- * What a counter guest sees (counter-service.md D6): two steps, "Being made" and "Ready", then "Collected". The kitchen's
- * in-between steps are not shown to them.
- */
-export function counterStatusWord(status: string): string {
-  switch (status) {
-    case "ready":
-      return "Ready";
-    case "served":
-    case "settled":
-      return "Collected";
-    case "rejected":
-      return "Declined";
-    case "cancelled":
-      return "Cancelled";
-    default:
-      return "Being made";
-  }
-}
-
 /** Heading and sentence on the "order sent" screen, from the confirmation setting in force (UX_4.7.6). */
 export function orderSentCopy(confirmationRequired: boolean): { heading: string; body: string } {
   return confirmationRequired

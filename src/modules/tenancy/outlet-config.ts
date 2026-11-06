@@ -222,7 +222,6 @@ export type OrganizationProfile = {
   outletBand: string | null;
   menuSameness: string | null;
   prepStyle: string | null;
-  serviceStyle: string | null;
   teamSize: string | null;
   gstRegistered: boolean | null;
   menuStart: string | null;
@@ -242,7 +241,6 @@ export async function getOrganizationProfile(tx: Tx, organizationId: string): Pr
     outletBand: r.outletBand,
     menuSameness: r.menuSameness,
     prepStyle: r.prepStyle,
-    serviceStyle: r.serviceStyle,
     teamSize: r.teamSize,
     gstRegistered: r.gstRegistered,
     menuStart: r.menuStart,

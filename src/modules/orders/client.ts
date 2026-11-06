@@ -2,7 +2,6 @@
 export {
   NAME_ERROR,
   PHONE_ERROR,
-  counterCustomerSchema,
   customerSchema,
   maskPhoneNumber,
   normalizeIndianPhone,
@@ -11,7 +10,6 @@ export {
 export {
   CUSTOMER_STATUS_TONE,
   CUSTOMER_STATUS_WORDS,
-  counterStatusWord,
   customerStatusWord,
   orderSentCopy,
   type OrderStatusValue,
@@ -37,7 +35,3 @@ export type {
 export type { PreparationTicketView } from "./tickets";
 export type { ServiceRequestView } from "./service-requests";
 export type { TableBoardItemView } from "./table-board";
-export type { OrderableTableView, StaffOrderResult } from "./staff-order";
-export type { ServiceType } from "./staff-order-input";
-export type { CounterBoardView, CounterCardView } from "./counter";
-export { STAFF_ORDER_NAME } from "./service-point";
