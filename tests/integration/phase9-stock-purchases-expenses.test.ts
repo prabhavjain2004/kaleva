@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { withPlatformRole, withScope } from "@/lib/db/scope";
 import { clearOutboxConsumers } from "@/lib/outbox";
@@ -23,6 +23,7 @@ import {
   updateIngredient,
   wasteStock,
 } from "@/modules/inventory";
+import { branchItemOverrides } from "@/modules/menu/schema";
 import { processEmailJobs, registerMailConsumers } from "@/modules/mail";
 import { createPlatformAdmin } from "@/modules/platform";
 import {
@@ -225,6 +226,34 @@ describe("Stock follows orders (Tech_9.1.2)", () => {
     expect(lowMails.length).toBeGreaterThanOrEqual(1);
     expect(lowMails[0]!.text).toContain("Paneer block");
     expect(lowMails[0]!.text).toContain("unsubscribe");
+  });
+});
+
+describe("Dishes sold out from stock (issue 43)", () => {
+  it("marks a dish sold out only when the restaurant opts in and its ingredient reaches zero", async () => {
+    const eggId = (await createIngredient(ctx(), branch(), { name: "Egg tray", unit: "pcs", openingQuantity: 3 })).id;
+    await saveRecipe(ctx(), w.itemId, [{ ingredientId: eggId, quantity: 1 }]);
+    const soldOut = () =>
+      withScope({ orgId: w.T.orgId, branchIds: "*" }, async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(branchItemOverrides)
+          .where(and(eq(branchItemOverrides.branchId, branch()), eq(branchItemOverrides.itemId, w.itemId), isNull(branchItemOverrides.variantId)));
+        return row?.available === false;
+      });
+
+    // Opt-in is off: stock reaches zero and the dish stays on.
+    await setFeatureFlagOverride(admin.id, w.T.orgId, "inventory_auto_deduct", true);
+    await openBillAt(w, "SoldOut-off", 3);
+    await dispatchPendingOutboxEvents(100);
+    expect(await soldOut()).toBe(false);
+
+    // Opt-in is on: the order that takes stock from above zero to zero marks it sold out.
+    await adjustStock(ctx(), branch(), { ingredientId: eggId, countedQuantity: 2, reason: "Recount" });
+    await setFeatureFlagOverride(admin.id, w.T.orgId, "inventory_auto_sold_out", true);
+    await openBillAt(w, "SoldOut-on", 2);
+    await dispatchPendingOutboxEvents(100);
+    expect(await soldOut()).toBe(true);
   });
 });
 

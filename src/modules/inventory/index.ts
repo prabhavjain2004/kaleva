@@ -1,5 +1,6 @@
 export * from "./schema";
 export { AUTO_DEDUCT_FLAG, registerInventoryConsumer } from "./consumer";
+export { AUTO_SOLD_OUT_FLAG } from "./sold-out";
 export {
   addMovement,
   adjustStock,

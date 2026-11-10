@@ -6,6 +6,7 @@ import { orderLines } from "@/modules/orders/schema";
 import { isFlagEnabled } from "@/modules/subscriptions";
 import { ingredients, recipes, stockMovements } from "./schema";
 import { addMovement, onHandMilli } from "./service";
+import { AUTO_SOLD_OUT_FLAG, markSoldOutForIngredients, reachedZero } from "./sold-out";
 import { formatQuantity, parseMilli } from "./units";
 
 /**
@@ -14,6 +15,7 @@ import { formatQuantity, parseMilli } from "./units";
  * back if it is cancelled or rejected before preparation starts. Inventory never blocks an order,
  * so the balance may go below zero; low or negative stock is shown, not enforced. Each order uses
  * and restores its ingredients once however often its event is seen (unique index on the ledger).
+ * A second opt-in flag (`inventory_auto_sold_out`) also marks the dishes that need an ingredient sold out when it reaches zero.
  */
 export const AUTO_DEDUCT_FLAG = "inventory_auto_deduct";
 
@@ -55,6 +57,8 @@ async function consume(tx: Tx, event: OutboxEventRow, orderId: string): Promise<
   if (!branchId) return;
   const need = await needsForOrder(tx, orderId);
   const crossed: { name: string; onHand: string; unit: string }[] = [];
+  const depleted: string[] = [];
+  const soldOutOn = await isFlagEnabled(tx, event.organizationId, AUTO_SOLD_OUT_FLAG);
   for (const [ingredientId, milli] of need) {
     if (milli <= 0) continue;
     const before = await onHandMilli(tx, ingredientId, branchId);
@@ -69,6 +73,7 @@ async function consume(tx: Tx, event: OutboxEventRow, orderId: string): Promise<
       note: "Used by an order",
     });
     if (!written) continue;
+    if (soldOutOn && reachedZero(before, before - milli)) depleted.push(ingredientId);
     const [ing] = await tx.select().from(ingredients).where(eq(ingredients.id, ingredientId)).limit(1);
     if (!ing || !ing.active) continue;
     const threshold = parseMilli(ing.minStockThreshold);
@@ -77,6 +82,7 @@ async function consume(tx: Tx, event: OutboxEventRow, orderId: string): Promise<
       crossed.push({ name: ing.name, onHand: formatQuantity(after), unit: ing.unit });
     }
   }
+  if (depleted.length > 0) await markSoldOutForIngredients(tx, { organizationId: event.organizationId, branchId, ingredientIds: depleted });
   if (crossed.length > 0) {
     await emitEvent(tx, {
       organizationId: event.organizationId,

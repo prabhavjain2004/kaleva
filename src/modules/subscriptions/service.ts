@@ -92,6 +92,7 @@ export const DEFAULT_FLAGS: Array<{ key: string; description: string; defaultBoo
   { key: "kitchen_station_routing", description: "Multi-counter item ticket split routing", defaultBool: true },
   { key: "online_payments_upi", description: "Direct UPI & Card payments on customer mobile checkout", defaultBool: false },
   { key: "inventory_auto_deduct", description: "Automatic stock deduction upon order confirmation", defaultBool: false },
+  { key: "inventory_auto_sold_out", description: "Mark dishes sold out when an ingredient in their recipe reaches zero (needs automatic stock deduction)", defaultBool: false },
 ];
 
 export async function ensureDefaultFlags(tx: Tx): Promise<void> {
