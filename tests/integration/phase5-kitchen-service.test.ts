@@ -179,12 +179,21 @@ describe("Phase 5 — Kitchen, Confirmation and Service Integration", () => {
       staleSessionAlertHours: 3,
     });
 
+    // A fresh table: the first order at a table waits for staff even with auto-accept (#37), so staff confirm it first.
+    const autoTable = await setupTable(A, "T-auto");
     const guestKey = key();
-    const placed = await placeOrder(table1, null, guestKey, {
+    const first = await placeOrder(autoTable, null, guestKey, {
       cart: {
         lines: [{ itemId: tikkaItem.id, variantId: tikkaItem.variants[0]!.id, quantity: 1 }],
       },
       customer: { name: "Ananya", phone: "9876543210" },
+    });
+    expect(first.order.status).toBe("pending_confirmation");
+    await confirmOrder(A.ownerCtx, first.order.id);
+    const placed = await placeOrder(autoTable, participantTokenFor(guestKey, autoTable.tableId), key(), {
+      cart: {
+        lines: [{ itemId: tikkaItem.id, variantId: tikkaItem.variants[0]!.id, quantity: 1 }],
+      },
     });
 
     // Directly confirmed

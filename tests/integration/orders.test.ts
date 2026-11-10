@@ -18,6 +18,7 @@ import {
 } from "@/modules/menu";
 import {
   alertStaleSessions,
+  confirmOrder,
   getPhoneVerifier,
   getSessionTracking,
   placeOrder,
@@ -663,7 +664,13 @@ describe("the outlet's settings at the time of the order (Tech_5.1.3)", () => {
       staleSessionAlertHours: 4,
     });
     const k1 = key();
-    const auto = await placeOrder(t, null, k1, { cart: { lines: [line()] }, customer: customer() });
+    // Nothing proves a guest ordering by QR is at the restaurant (#37), so the first order at a table waits for staff even now.
+    const first = await placeOrder(t, null, k1, { cart: { lines: [line()] }, customer: customer() });
+    expect(first.order).toMatchObject({ status: "pending_confirmation", confirmationRequired: true });
+    await confirmOrder(A.ownerCtx, first.order.id);
+    // Once staff have confirmed an order at the table, later orders from it go straight through.
+    const token = participantTokenFor(k1, t.tableId);
+    const auto = await placeOrder(t, token, key(), { cart: { lines: [line()] } });
     expect(auto.order).toMatchObject({ status: "confirmed", confirmationRequired: false });
     const history = await inOrg<(typeof orderStatusHistory.$inferSelect)[]>(A, (tx) =>
       tx.select().from(orderStatusHistory).where(eq(orderStatusHistory.orderId, auto.order.id)),
@@ -686,7 +693,6 @@ describe("the outlet's settings at the time of the order (Tech_5.1.3)", () => {
       orderingEnabled: true,
       staleSessionAlertHours: 4,
     });
-    const token = participantTokenFor(k1, t.tableId);
     const later = await placeOrder(t, token, key(), { cart: { lines: [line()] } });
     expect(later.order).toMatchObject({
       status: "pending_confirmation",
@@ -697,6 +703,26 @@ describe("the outlet's settings at the time of the order (Tech_5.1.3)", () => {
       status: "confirmed",
       confirmationRequired: false,
     });
+  });
+
+  it("holds the first order at a table for staff even with automatic confirmation, and a second guest cannot skip it (#37)", async () => {
+    await saveOrderingSettings(A.ownerCtx, A.branchId, {
+      orderConfirmationRequired: false,
+      confirmationTimeoutMinutes: 5,
+      orderingEnabled: true,
+      staleSessionAlertHours: 4,
+    });
+    const t = await newTable(A);
+    const first = await placeOrder(t, null, key(), { cart: { lines: [line()] }, customer: customer() });
+    expect(first.order.status).toBe("pending_confirmation");
+    // Someone else with a photo of the QR is held too while nobody on staff has confirmed anything at this table.
+    const other = await placeOrder(t, null, key(), { cart: { lines: [line()] }, customer: customer() });
+    expect(other.order.status).toBe("pending_confirmation");
+    // Neither is in the kitchen: a waiting order never counts as a staff confirmation.
+    const kitchen = await inOrg<{ id: string }[]>(A, (tx) =>
+      tx.select({ id: preparationTickets.id }).from(preparationTickets).where(inArray(preparationTickets.orderId, [first.order.id, other.order.id])),
+    );
+    expect(kitchen).toHaveLength(0);
   });
 
   it("confirms the orders still waiting, and sends them to the kitchen, when confirmation is turned off", async () => {

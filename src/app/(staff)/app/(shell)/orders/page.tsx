@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { NoAccess } from "@/components/shared/page";
 import { OrdersBoard } from "@/components/staff/orders-board";
 import { can, requireTenantContext } from "@/modules/access";
-import { confirmAllOrders, listBranchOrders } from "@/modules/orders";
+import { listBranchOrders } from "@/modules/orders";
 import { getOrderConfirmationMode } from "@/modules/outlets";
 import { resolveActiveOutlet } from "../../active-outlet";
 
@@ -20,10 +20,6 @@ export default async function OrdersPage() {
   if (!canView && !canConfirm) return <NoAccess area="Orders" />;
 
   const { orderConfirmationRequired } = await getOrderConfirmationMode(ctx, active.id);
-
-  // Confirmation is off, so nothing should be waiting. Anything left over from before it was switched off would
-  // otherwise sit unseen with no way to reach the kitchen, so confirm it now. This is safe to repeat.
-  if (!orderConfirmationRequired && canConfirm) await confirmAllOrders(ctx, active.id);
 
   const board = canView ? await listBranchOrders(ctx, active.id) : { orders: [] };
 
