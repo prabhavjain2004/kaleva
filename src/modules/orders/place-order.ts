@@ -31,6 +31,7 @@ import {
 } from "./phone";
 import {
   orderLines,
+  orderStatusHistory,
   orders,
   sessionParticipants,
   tableSessions,
@@ -227,6 +228,27 @@ async function assertNoOpenCounterOrder(
   }
 }
 
+/**
+ * Nothing proves a guest ordering by QR is at the restaurant (#37), so when the outlet confirms orders automatically, the
+ * first order at a table still waits for a member of staff. Once staff have confirmed or entered an order in the session,
+ * the table is known to be real and later orders from it go straight through. Test orders and the counter are not held.
+ */
+async function sessionHasStaffConfirmedOrder(tx: Tx, sessionId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: orders.id })
+    .from(orders)
+    .innerJoin(orderStatusHistory, eq(orderStatusHistory.orderId, orders.id))
+    .where(
+      and(
+        eq(orders.tableSessionId, sessionId),
+        eq(orderStatusHistory.toStatus, "confirmed"),
+        eq(orderStatusHistory.actorType, "staff"),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
 export const placeOrder = defineService(
   "orders.placeOrder",
   async (
@@ -403,6 +425,11 @@ export const placeOrder = defineService(
             priceCart(input.cart, menu, p, now),
           );
 
+          const mustWait =
+            !counter &&
+            (settings.orderConfirmationRequired ||
+              (!table.test && !(await sessionHasStaffConfirmedOrder(tx, session.id))));
+
           const date = businessDate(now, branch.timezone, branch.businessDayCutoff);
           const { orderId } = await insertOrder(tx, {
             organizationId: table.organizationId,
@@ -415,12 +442,11 @@ export const placeOrder = defineService(
             businessDate: date,
             idempotencyKey: key,
             // The counter has no accept step: the order is on the board the moment it is placed (counter-service.md D6).
-            initialStatus:
-              !counter && settings.orderConfirmationRequired ? "pending_confirmation" : "confirmed",
+            initialStatus: mustWait ? "pending_confirmation" : "confirmed",
             placedBy: { type: "customer", id: participantId },
             confirmedBy: { type: "system", id: "auto_accept" },
             confirmation: {
-              required: !counter && settings.orderConfirmationRequired,
+              required: mustWait,
               timeoutMinutes: settings.confirmationTimeoutMinutes,
             },
             pricing: terms.pricing,

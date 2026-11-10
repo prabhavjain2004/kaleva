@@ -424,8 +424,9 @@ export function OrdersBoard({
       {!orderConfirmationRequired ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-(--card-radius) border border-border bg-surface-sunken px-4 py-3 text-sm">
           <p className="text-text-muted">
-            <span className="font-medium text-text">Orders are confirmed automatically.</span> Guest
-            orders go straight to the kitchen; this screen follows them from there.
+            <span className="font-medium text-text">Orders are confirmed automatically.</span> The first
+            order at each table waits here for you to confirm it, so nobody can order from far away. After that, orders
+            from the table go straight to the kitchen.
           </p>
           <Button asChild variant="outline" size="sm">
             <Link href="/app/kitchen">
